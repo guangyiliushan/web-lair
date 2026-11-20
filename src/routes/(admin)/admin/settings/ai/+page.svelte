@@ -104,7 +104,7 @@
 	/**
 	 * Provider dialog element. The kind Select lives inside this dialog and
 	 * must portal its layer INTO the dialog DOM, or the dialog's dismiss layer
-	 * reads the dropdown as an outside click (UX-1020-02).
+	 * reads the dropdown as an outside click.
 	 */
 	let providerDialogEl = $state<HTMLElement | null>(null);
 	let editing = $state<ProviderRow | null>(null);
@@ -125,7 +125,7 @@
 	let manualModelOpen = $state(false);
 	let manualModelId = $state('');
 	let deleteTarget = $state<ProviderRow | null>(null);
-	/** Write-only key dialog target (W2.5); the value never enters page state. */
+	/** Write-only key dialog target; the value never enters page state. */
 	let keyTarget = $state<ProviderRow | null>(null);
 
 	const enabledInDialog = $derived(
@@ -215,8 +215,8 @@
 	 * One mode select per slot, plus a model select that only matters when a
 	 * gateway is pinned:
 	 *
-	 *  - 关闭          -> nothing stored, the slot is off;
-	 *  - 使用默认聚合  -> stored as `{}`: the slot runs the pool from the top;
+	 *  - `关闭`          -> nothing stored, the slot is off;
+	 *  - `使用默认聚合`  -> stored as `{}`: the slot runs the pool from the top;
 	 *  - <provider>    -> stored as `{ provider, model }`: that exact pair runs
 	 *                     first, and the pool is still the fallback.
 	 *
@@ -1239,7 +1239,7 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<!-- ── Provider key (write-only, W2.5) ─────────────────────────────── -->
+<!-- ── Provider key (write-only) ────────────────────────────────────── -->
 <Dialog.Root
 	open={keyTarget !== null}
 	onOpenChange={(open) => {

@@ -3,10 +3,9 @@ import { render } from 'vitest-browser-svelte';
 import PresenceHeartbeat from './presence-heartbeat.svelte';
 
 /**
- * Browser specs for the site heartbeat mount (realtime R3 wiring; review
- * finding P1): the component previously had NO test surface at all — its
- * mount line in the (site) layout could be deleted, or the R-6 exclusion
- * filter dropped, with every gate still green. $app/state is mocked (the
+ * Browser specs for the site heartbeat mount: the component previously had NO test
+ * surface at all - its mount line in the (site) layout could be deleted, or the
+ * exclusion filter dropped, with every gate still green. $app/state is mocked (the
  * projects-grid precedent) with a mutable pathname.
  */
 const { pageState } = vi.hoisted(() => ({
@@ -43,7 +42,7 @@ describe('presence heartbeat mount', () => {
 		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 		expect(url).toBe('/api/presence/heartbeat');
 		const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-		// Site beats carry no content fields (register D2): token only.
+		// Site beats carry no content fields: token only.
 		expect(Object.keys(body)).toEqual(['token']);
 		expect(body.token).toBe(sessionStorage.getItem('wl.presence.token'));
 	});

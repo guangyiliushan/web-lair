@@ -1,6 +1,6 @@
 import { createAuthEndpoint, getSessionFromCtx } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
-import type { BetterAuthPlugin, User } from 'better-auth';
+import type { User } from 'better-auth';
 import { getRequestEvent } from '$app/server';
 import { env } from '$env/dynamic/private';
 import { eq } from 'drizzle-orm';
@@ -12,14 +12,10 @@ import { isTrustedNavigation } from '$lib/server/security/identity';
 import { resolveTailscaleIdentity } from '$lib/server/security/tailscale-auth';
 
 /**
- * Tailnet sign-in that produces a *real* better-auth session.
- *
- * The previous flow inserted a `session` row by hand on every request and never
- * issued a cookie (ledger §4.27 洞②). This endpoint uses the official API
- * surface instead — `internalAdapter.createSession` + `setSessionCookie`, the
- * exact pair the bundled `anonymous` plugin uses, and the redirect idiom from
- * the callback routes (`throw ctx.redirect(url)`).
- *
+ * Tailnet sign-in that produces a *real* better-auth session, through the
+ * official API surface — `internalAdapter.createSession` +
+ * `setSessionCookie`, the exact pair the bundled `anonymous` plugin uses,
+ * plus the redirect idiom from the callback routes (`throw ctx.redirect(url)`).
  * Three guards a custom endpoint must carry itself (the framework's own sign-in
  * routes get them from middleware / `session.create.before` hooks, neither of
  * which runs here):
@@ -29,7 +25,11 @@ import { resolveTailscaleIdentity } from '$lib/server/security/tailscale-auth';
  *     request has to prove it is same-origin itself (Fetch Metadata, fail closed);
  *  3. account state — banned / soft-deleted accounts are refused.
  */
-export function tailscaleSignIn(): BetterAuthPlugin {
+// Return type stays inferred on purpose: better-auth's InferAPI extracts each
+// plugin's endpoint map from its literal type, and annotating this as
+// BetterAuthPlugin widens the array element and collapses `auth.api` to the
+// base endpoint set (svelte-check loses hasPermission/createOrganization/...).
+export function tailscaleSignIn() {
 	return {
 		id: 'tailscale-sign-in',
 		endpoints: {

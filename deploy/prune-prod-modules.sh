@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Apply the curated prune manifest to a production dependency tree
-# (P1 / T1.4 fallback). Runs INSIDE the image build's prod-deps stage; it only
-# ever deletes under the given root (default /app), never in the repository.
+# Apply the curated prune manifest to a production dependency tree. Runs
+# INSIDE the image build's prod-deps stage; it only ever deletes under the
+# given root (default /app), never in the repository.
 #
 # Usage: deploy/prune-prod-modules.sh <manifest> [root=/app]
 #
 # Failure semantics:
 #   - a manifest pattern that matches nothing is REPORTED, not failed: the
-#     lockfile may already have dropped the package, and a hard failure there
-#     would block every rebuild for a stale line. (`prune: no match` in the log
-#     is the signal to delete the line.)
-#   - a REQUIRED runtime package that disappeared is a hard failure: that is a
-#     prune mistake or a dependency-tree drift, and it must stop the build
-#     before the image is tagged.
+#     lockfile may already have dropped the package, and a stale line would
+#     then block every rebuild (`prune: no match` in the log is the signal to
+#     delete the line).
+#   - a missing REQUIRED runtime package is a hard failure: a prune mistake or
+#     dependency-tree drift must stop the build before the image is tagged.
 set -euo pipefail
 
 MANIFEST="${1:?usage: prune-prod-modules.sh <manifest> [root]}"

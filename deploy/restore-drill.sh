@@ -1,39 +1,16 @@
 #!/usr/bin/env bash
 #
-# Restore drill (M6 P2, T2.5): prove that the newest snapshot actually restores.
-#
-# What it does, in order:
-#   1. lists the newest snapshot in the data repository and asserts the T3-A
-#      split still holds: no `.env` may live in ANY data snapshot;
-#   2. restores that snapshot into a scratch directory (staging dump, DATA_DIR
-#      tree, media tree);
-#   3. restores the newest snapshot of the CONFIG repository and asserts the
-#      restored `.env` is complete (and reports whether it is still
-#      byte-identical to the live `.env`);
-#   4. starts a THROWAWAY PostgreSQL container (no published port, deleted on
-#      exit) and `pg_restore`s the staging dump into it;
-#   5. asserts row counts, runs the F-22 orphan sweep
-#      (deploy/backup/orphan-check.sql) on the restored database and compares a
-#      media sample byte-for-byte with the live volume;
-#   6. prints a receipt with RTO (wall clock) and RPO (age of the restored dump).
+# Restore drill: prove that the newest snapshot actually restores. It lists and
+# restores the newest data + config snapshots into a scratch tree, asserts the
+# data/config split and that the restored `.env` is complete, `pg_restore`s the
+# dump into a THROWAWAY PostgreSQL container (no published port, deleted on
+# exit), then checks row counts, the orphan sweep
+# (deploy/backup/orphan-check.sql) and a media sample byte-for-byte, and
+# prints a receipt with RTO/RPO. Usage, flags, local-repository mode and the
+# cadence: quarterly, and after any backup change.
 #
 # The live database is only ever read: `select count(*)` and the volume is
 # mounted read-only. Nothing here writes to a production volume.
-#
-# Usage:
-#   set -a; . deploy/backup.env; set +a     # RESTIC_* / POSTGRES_* / AWS_*
-#   deploy/restore-drill.sh [--receipt FILE] [--sample N] [--compare-live] [--keep]
-#
-# Local-repository mode (what the M6 rehearsal uses): set DRILL_LOCAL_REPO_DIR to
-# the host directory that holds the repositories and point RESTIC_REPOSITORY at
-# the in-container path, e.g.
-#   RESTIC_REPOSITORY=/repos/lair-data DRILL_LOCAL_REPO_DIR=/srv/drill/repos
-#
-# Options:
-#   --receipt FILE   also write the receipt lines to FILE
-#   --sample N       media objects to hash (default 5)
-#   --compare-live   make "restored < live" row counts a hard failure
-#   --keep           keep the scratch tree and the drill database for inspection
 set -euo pipefail
 umask 077
 
@@ -149,10 +126,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
-: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
+: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
+: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/web-lair-drill.XXXXXX")
 RECEIPT="$WORK/receipt.txt"
@@ -191,7 +168,7 @@ receipt "drill.started=$(date -Is)"
 receipt "drill.repo.data=$RESTIC_REPOSITORY"
 receipt "drill.repo.config=$RESTIC_CONFIG_REPOSITORY"
 
-# --- 1. newest data snapshot + T3-A isolation -------------------------------
+# --- 1. newest data snapshot + data/config isolation ------------------------
 
 echo "[drill] listing the data repository"
 restic_data snapshots --latest 1 > "$WORK/data-snapshots.txt" ||
@@ -206,7 +183,7 @@ receipt "snapshot.data.time=$DATA_TIME"
 
 # Every snapshot, not just the newest: `--latest 1` returns one row per
 # host+paths group, so pre-split snapshots (whose path set includes /config)
-# would never be listed — and those are exactly the ones RUNBOOK §4.1 says this
+# would never be listed — and those are exactly the ones this
 # check finds.
 restic_data snapshots > "$WORK/data-all.txt" ||
 	die "cannot list the data repository"
@@ -225,7 +202,7 @@ for id in "${DATA_IDS[@]}"; do
 	fi
 done
 [ "$ENV_HITS" = 0 ] ||
-	die "$ENV_HITS .env entries inside data snapshots; the repositories are not split (RUNBOOK §4.1)"
+	die "$ENV_HITS .env entries inside data snapshots; the repositories are not split (RUNBOOK)"
 receipt "snapshot.data.scanned=${#DATA_IDS[@]}"
 receipt "snapshot.data.env_entries=0"
 
@@ -362,7 +339,7 @@ done
 	echo "[drill] WARN: every sampled table is empty in the snapshot; row counts prove nothing" >&2
 receipt "rows.sampled_total=$restored_total"
 
-# --- 5b. F-22 orphan sweep --------------------------------------------------
+# --- 5b. orphan sweep -------------------------------------------------------
 
 echo "[drill] orphan sweep (F-22)"
 docker exec -i "$PG_CTR" psql -U drill -d drill -q -v ON_ERROR_STOP=1 -tA \

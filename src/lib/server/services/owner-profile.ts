@@ -10,21 +10,11 @@ import type { SiteOwner } from '$lib/config/owner-status';
 import { SOCIAL_PRESETS, isSafeSocialHref, type SocialUserPlatform } from '$lib/config/social';
 
 /**
- * Owner profile + home hero service (M4 foundation, W3.3).
- *
- * `site_identity` is a one-row pointer; `user_profiles` remains the single
- * source for the public persona and `home_hero` is the one-row localized copy
- * store. Reads are public-safe; writes are owner-only and re-check the pointer
- * against the session actor inside the transaction:
- *
- *   - no pointer            -> 409 (`pnpm owner:rebuild`)
- *   - actor != pointer      -> 409 pointer mismatch
- *   - pointer user not owner-> 409 pointer mismatch
- *
- * GET never self-heals. Audit rows (`profile.update` / `home.update`) carry
- * before/after values but no `refType`/`refId` (activities.ref_id is a uuid
- * while auth user ids are text) and set `deliver: false` (settings events are
- * not in the webhook roster).
+ * Owner profile + home hero writes are owner-only: the `site_identity` pointer is re-checked
+ * against the session actor inside the transaction.
+ * No pointer, a mismatched actor or a non-owner pointer each fail 409; GET never self-heals.
+ * Audit rows (`profile.update` / `home.update`) carry before/after values but no refs
+ * (`activities.ref_id` is a uuid, auth ids are text) and set `deliver: false`.
  */
 export interface OwnerProfile {
 	userId: string;
@@ -396,7 +386,7 @@ async function assertOwnerPointer(tx: OwnerTx, actorId: string): Promise<string>
 	if (!pointerId) {
 		throw new OwnerProfileError(
 			'owner_pointer_missing',
-			'The site owner pointer is not set. Run `pnpm owner:rebuild`.',
+			'The site owner pointer is not set. Run `pnpm ops site rebuild-owner`.',
 			409
 		);
 	}
@@ -410,7 +400,7 @@ async function assertOwnerPointer(tx: OwnerTx, actorId: string): Promise<string>
 		console.warn('[owner] pointer mismatch', { actorId, pointerId });
 		throw new OwnerProfileError(
 			'owner_pointer_mismatch',
-			'This profile belongs to a different owner. Run `pnpm owner:rebuild`.',
+			'This profile belongs to a different owner. Run `pnpm ops site rebuild-owner`.',
 			409
 		);
 	}
@@ -453,7 +443,7 @@ export async function saveOwnerProfile(
 		if (!before) {
 			throw new OwnerProfileError(
 				'owner_profile_missing',
-				'The owner has no user_profiles row. Run `pnpm db:seed-owner`.',
+				'The owner has no user_profiles row. Run `pnpm ops site seed-owner`.',
 				409
 			);
 		}

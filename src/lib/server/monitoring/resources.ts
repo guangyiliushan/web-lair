@@ -1,25 +1,15 @@
-/**
- * Host resource probe (M6 P4, F-7): multi-mount disk usage + cgroup v2 memory,
- * threshold evaluation with hysteresis, and the small state file that makes
- * "one alert per metric per day" survive the 15-minute schedule.
- *
- * Why the readings changed (plan §3.7):
- *  - `process.cwd()` in the container is `/app` (the overlay root), while the
- *    data that actually fills the disk lives on `$DATA_DIR` (`/data` in the
- *    production compose). Both mounts are measured now - the root filesystem
- *    still matters (logs, images) and `/data` is the one that fills silently.
- *  - `os.freemem()` reports the HOST's memory; the cgroup's `memory.current`
- *    vs `memory.max` is what the container is actually limited by. The host
- *    reading stays in the summary as a reference only.
- *
- * Thresholds: warn at >= 85%, clear at <= 75% (hysteresis - a metric that
- * hovers on one line must not flap). Between the two the previous state is
- * held. Alerts are deduped per metric per UTC day; the state file is the only
- * durable bit (no schema change, no new table).
- *
- * Node-loadable on purpose: the drain runs jobs under plain type stripping,
- * so this module imports only `node:*`.
- */
+// Host resource probe: multi-mount disk usage + cgroup v2 memory, threshold evaluation
+// with hysteresis, and the state file that makes "one alert per metric per day" survive
+// the 15-minute schedule.
+// Both mounts are sampled: in the container `process.cwd()` is `/app` (overlay root) while
+// the data that fills the disk lives on `$DATA_DIR` (`/data` in prod compose).
+// `os.freemem()` reports the HOST's memory — the cgroup's `memory.current` vs
+// `memory.max` is what limits the container (host reading stays in the summary only).
+// Thresholds: warn at >= 85%, clear at <= 75% (hysteresis — between the two the previous
+// state is held). Alerts are deduped per metric per UTC day; the state file is the only
+// durable bit (no schema change, no new table).
+// Node-loadable: the drain runs jobs under plain type stripping, so this module imports
+// only `node:*`.
 import { randomUUID } from 'node:crypto';
 import { readFile, rename, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -232,7 +222,7 @@ export async function collectResourceSnapshot(
 }
 
 /**
- * The two mounts F-7 cares about. `collectResourceSnapshot` drops the second
+ * The two mounts this probe cares about. `collectResourceSnapshot` drops the second
  * one when both paths live on the same filesystem (device id), so a single
  * volume cannot produce two alerts for one condition.
  */
@@ -242,9 +232,7 @@ export function defaultMounts(dataDir: string): MountSpec[] {
 	return mounts;
 }
 
-// ---------------------------------------------------------------------------
 // Threshold state (latched, daily-deduped)
-// ---------------------------------------------------------------------------
 
 export type MetricStatus = 'ok' | 'warn';
 

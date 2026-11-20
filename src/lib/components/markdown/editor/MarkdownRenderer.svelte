@@ -23,8 +23,8 @@
 		children
 	}: MarkdownRendererProps = $props();
 
-	// 优先使用预渲染 HTML（SSR 场景由 +page.server.ts 传入）
-	// 否则客户端同步渲染（无 Shiki 高亮）
+	// Prefer the pre-rendered HTML (passed in by +page.server.ts on SSR)
+	// otherwise render synchronously on the client (no Shiki highlighting)
 	const renderedHtml = $derived(htmlProp ?? (source ? renderMarkdownToHtmlSync(source) : ''));
 	const isEmpty = $derived(!renderedHtml);
 
@@ -49,11 +49,10 @@
 		void renderedHtml;
 		// A re-rendered article (SPA navigation) while the lightbox is open
 		// would keep showing the previous content with its modal trap still
-		// armed - close it before re-enhancing (review 3d, the plain-face
-		// mirror of the 3c Back guard). Runs before the article guard so a
-		// swap-to-empty also closes (review 3d round 2, 08 F1). The restore
+		// armed - close it before re-enhancing. Runs before the article guard so a
+		// swap-to-empty also closes. The restore
 		// target is gone with the old tree, so focus lands on body - the same
-		// outcome as a full page load, accepted (review 3d round 2, 08 F3).
+		// outcome as a full page load, accepted.
 		// untrack: the effect must not re-run because of its own state write.
 		if (untrack(() => lightboxOpen)) lightboxOpen = false;
 		const article = articleEl;
@@ -82,7 +81,7 @@
 		// cleanup runs both on the next {@html} swap and on destroy.
 		detachMagnet = attachMagnetLinks(article);
 		// Article images open the shared overlay viewer (3d content lightbox).
-		// Node-level listeners only; nothing to detach (review 3d).
+		// Node-level listeners only; nothing to detach.
 		attachContentLightbox(article, (source) => {
 			lightboxSource = source;
 			lightboxOpen = true;

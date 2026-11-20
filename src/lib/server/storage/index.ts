@@ -9,24 +9,18 @@ import type { StorageActive, StorageProviderConfig } from './provider';
 import type { SigV4Credentials } from './signature';
 
 /**
- * Runtime storage handle (W7.1/W7.2/W7.6).
- *
- * The adapter is built from the ACTIVE provider (`storage.active`), never from
- * the saved form — that is what makes "Save only saves, it does not switch"
- * true at the runtime boundary, not just in the UI (decision Q4). The bootstrap
- * default is the bundled RustFS, so an install that never touched the page
- * behaves exactly as before. The read is strict (`active.ts`): a corrupt row
- * fails closed instead of silently serving the default bucket.
- *
+ * getStorage: the runtime storage handle, built from the ACTIVE provider
+ * (`storage.active`), never the saved form - that is what makes "Save only
+ * saves, it does not switch" true at the runtime boundary. The bootstrap
+ * default is the bundled RustFS; the read is strict (`active.ts`), so a
+ * corrupt row fails closed instead of silently serving the default bucket.
  * No process-wide instance cache: every call resolves the active row (one
  * primary-key read on a tiny table) so a cutover takes effect on the next
- * request in every replica. Hot routes resolve once and reuse the handle
- * inside the request.
- *
- * Credentials (W7.6): the local driver needs none; the external driver asks
- * the secret store first and the environment second. A store failure becomes a
- * StorageError (status 0) so every caller's unreachable-provider path — 503,
- * no fallback — handles it the same way as a dead endpoint.
+ * request in every replica; hot routes resolve once and reuse it per request.
+ * Credentials: the local driver needs none; the external driver asks the
+ * secret store first, the environment second; a store failure becomes a
+ * StorageError (status 0), which the callers' unreachable-provider path
+ * (503, no fallback) treats like a dead endpoint.
  */
 export async function getStorage(): Promise<ObjectStoragePort> {
 	return buildStorageForActive(await readActiveProvider());

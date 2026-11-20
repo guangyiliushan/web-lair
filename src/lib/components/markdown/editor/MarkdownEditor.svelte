@@ -61,7 +61,7 @@
 	let codeModeText = $state('');
 	/** Code-mode edits handed to the rebuilt editor after leaving code mode. */
 	let pendingMarkdown = $state<string | null>(null);
-	/** Paste/drop upload status from the editor pipeline (3a3). */
+	/** Paste/drop upload status from the editor pipeline. */
 	let uploadStatus = $state<EditorUploadStatus>({ uploading: 0, lastErrorCode: null });
 
 	// ── Code-mode line-number gutter ──
@@ -113,7 +113,8 @@
 	// Code mode → rich text: sync the edited markdown back into Lexical
 	function toggleCodeMode() {
 		if (!codeMode) {
-			// Entering code mode: export the markdown from Lexical (preserves heading/list/Tag/Alert formatting)
+			// Entering code mode: export the markdown from Lexical (preserves heading/list/Tag/Alert
+			// formatting)
 			editor?.getEditorState().read(() => {
 				codeModeText = convertToMarkdown(EDITOR_TRANSFORMERS);
 			});
@@ -138,7 +139,7 @@
 		});
 	}
 
-	// ── Math editing (batch B): clicking a formula opens the edit dialog ──
+	// ── Math editing: clicking a formula opens the edit dialog ──
 	let mathDialogOpen = $state(false);
 	let mathNodeKey = $state<string | null>(null);
 	let mathLatex = $state('');
@@ -192,7 +193,8 @@
 	<!-- Editor area -->
 	<div class="min-h-0 flex-1">
 		{#if codeMode}
-			<!-- Code mode: plain-text editing (borderless look + line-number gutter, auto-grows with content, the page is the only scroll container) -->
+			<!-- Code mode: plain-text editing (borderless look + line-number gutter, auto-grows with
+			  content, the page is the only scroll container) -->
 			<div
 				class={cn(
 					'flex min-h-48 w-full overflow-hidden',

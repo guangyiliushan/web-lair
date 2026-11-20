@@ -1,24 +1,14 @@
 <script lang="ts">
 	/**
-	 * LinkHoverEditor (batch 3b) — in-place link editing for the rich editor.
-	 *
-	 * Replaces every `window.prompt` link flow with a floating editor that
-	 * appears when the caret lands inside a link (view mode: open / edit /
-	 * remove) or when a toolbar button requests a new link (edit mode over
-	 * the current selection). The pane follows the project's floating-toolbar
-	 * pattern (FloatingFormatToolbar): fixed positioning above the target
-	 * rect with an editor-top flip guard, and `onmousedown preventDefault`
-	 * so the editor selection never blurs into the pane.
-	 *
-	 * Zero-offset rule: the pane is `position: fixed` — it never adds
-	 * inline content, so text geometry in the editor is untouched.
-	 *
-	 * Official references (verified in this repo's node_modules):
-	 * - LinkNode.getURL/setURL — @lexical/link LexicalLinkNode.d.ts:44-45
-	 * - unwrap = splice children into parent then remove the link node,
-	 *   exactly the $toggleLink(null) collapsed path (LexicalLink.dev.mjs:592-601)
-	 * - insertLink — existing project helper (lexical-helpers.ts:133) for the
-	 *   create-over-selection flow
+	 * LinkHoverEditor is the in-place link editing pane for the rich editor: it replaces
+	 * every `window.prompt` flow with a floating editor that appears when the caret lands
+	 * inside a link (view mode: open / edit / remove) or when a toolbar button requests a
+	 * new link (edit mode over the current selection).
+	 * The pane follows the FloatingFormatToolbar pattern — fixed positioning above the
+	 * target rect with an editor-top flip guard, and `onmousedown preventDefault` so the
+	 * editor selection never blurs into the pane.
+	 * Zero-offset rule: the pane is `position: fixed` and never adds inline content, so text
+	 * geometry in the editor is untouched.
 	 */
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -64,7 +54,7 @@
 	}
 
 	function placeAbove(rect: DOMRect): void {
-		const paneH = 40; // 预估高度(与格式条同款口径)
+		const paneH = 40; // estimated height (same convention as the format bar)
 		top = rect.top - paneH - 8;
 		const editorTop = editor?.getRootElement()?.getBoundingClientRect().top ?? 8;
 		if (top < 8 || top < editorTop) top = rect.bottom + 8;
@@ -90,7 +80,7 @@
 		visible = true;
 	}
 
-	/** 创建模式(工具栏入口):光标/选区处浮出编辑态。 */
+	/** Create mode (toolbar entry): open the edit state at the cursor/selection. */
 	function openCreate(): void {
 		if (!editor) return;
 		const selection = window.getSelection();
@@ -99,7 +89,7 @@
 				? selection.getRangeAt(0).getBoundingClientRect()
 				: null;
 		if (!rect || (rect.width === 0 && rect.height === 0)) {
-			// 无可定位选区(如空文档):浮在编辑器顶部
+			// No positionable selection (e.g. an empty document): float at the top of the editor
 			const rootRect = editor.getRootElement()?.getBoundingClientRect();
 			if (!rootRect) return;
 			placeAbove(new DOMRect(rootRect.left + rootRect.width / 2, rootRect.top, 0, 0));
@@ -167,7 +157,7 @@
 	$effect(() => {
 		if (!editor) return;
 		const onSelectionChange = () => {
-			if (mode === 'edit') return; // 编辑输入期间不跟随选区
+			if (mode === 'edit') return; // do not track the selection while the input is being edited
 			openView();
 		};
 		const onOpenRequest = () => openCreate();

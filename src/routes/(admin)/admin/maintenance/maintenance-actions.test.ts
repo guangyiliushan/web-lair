@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Route-level tests for the /admin/maintenance actions (J-3): guard-first for
+ * Route-level tests for the /admin/maintenance actions: guard-first for
  * every action, uuid guards before the service layer, service results mapped
  * to the right status codes, and the manual-run path handing the resolved
- * definition to enqueueJob (the queue requires one for non-registry names -
- * J-2 review D2 note). The jobs services are mocked wholesale; the ledger
+ * definition to enqueueJob (the queue requires one for non-registry names).
+ * The jobs services are mocked wholesale; the ledger
  * queries inside `load` are exercised by e2e and the verify harness.
  */
 
@@ -299,13 +299,13 @@ describe('admin maintenance actions', () => {
 		});
 	});
 
-	it('typecheck: an enqueue failure answers 400, not a 500 (J-3 review J3-3)', async () => {
+	it('typecheck: an enqueue failure answers 400, not a 500', async () => {
 		mocks.enqueueJob.mockRejectedValueOnce(new Error('job does not allow manual runs'));
 		const { result } = await callAction('typecheck');
 		expect(result).toMatchObject({ status: 400 });
 	});
 
-	it('run: an enqueue failure answers 400 with no audit row (J-3 review R4-2)', async () => {
+	it('run: an enqueue failure answers 400 with no audit row', async () => {
 		state.resolveResult = { name: 'my-task', manual: true };
 		mocks.enqueueJob.mockRejectedValueOnce(new Error('dedupe storm'));
 		const { result } = await callAction('run', { name: 'my-task' });

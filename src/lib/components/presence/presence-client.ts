@@ -3,7 +3,7 @@ import { deLocalizeUrl } from '$lib/paraglide/runtime';
 import { isUuid } from '$lib/utils/uuid';
 
 /**
- * Presence client engine (realtime R3, ledger §23): token, heartbeat loop,
+ * Presence client engine: token, heartbeat loop,
  * visibility pause, position math and the SSE watchdog. All capture rules
  * and timing/recovery logic live here (unit-tested in node); the Svelte
  * components stay thin renderers.
@@ -18,12 +18,12 @@ export const PRESENCE_POSITION_DELTA = 2;
 export const PRESENCE_TOKEN_KEY = 'wl.presence.token';
 
 /**
- * Site-heartbeat mount filter (register R-6): the cookie surfaces minus the
+ * Site-heartbeat mount filter: the cookie surfaces minus the
  * home page — /account and the five auth pages never heartbeat. The pathname
  * is canonicalised first (deLocalizeUrl, the official Paraglide reroute
  * recipe): SvelteKit's reroute keeps the address bar — and `page.url` — on
  * the language-prefixed form, so a raw match would let /zh-cn/account and
- * friends beat (review finding).
+ * friends beat.
  */
 export function shouldTrackPath(pathname: string): boolean {
 	const canonical = deLocalizeUrl(new URL(pathname, 'https://placeholder.invalid')).pathname;
@@ -38,7 +38,7 @@ function randomUuid(): string {
 	}
 	// Non-secure contexts (LAN http) lack randomUUID; the fallbacks still
 	// emit the canonical v4 layout so the server's single uuid validator
-	// accepts them (register R-3, mirroring the rehype-whitelist precedent).
+	// accepts them (mirroring the rehype-whitelist precedent).
 	const bytes = new Uint8Array(16);
 	if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
 		crypto.getRandomValues(bytes);
@@ -69,7 +69,7 @@ export function getOrCreatePresenceToken(storage?: Pick<Storage, 'getItem' | 'se
 		try {
 			const existing = target.getItem(PRESENCE_TOKEN_KEY);
 			// A stale value that fails the server's isUuid gate is replaced
-			// (register R-3; the validator is shared, not a second regex).
+			// (the validator is shared, not a second regex).
 			if (existing && isUuid(existing)) return existing;
 			const token = randomUuid();
 			target.setItem(PRESENCE_TOKEN_KEY, token);
@@ -130,7 +130,7 @@ export interface HeartbeatLoopOptions extends HeartbeatDeps {
 }
 
 /**
- * The tab's heartbeat loop (register D2): one immediate beat, then every
+ * The tab's heartbeat loop: one immediate beat, then every
  * `intervalMs`; a hidden tab pauses outright (browsers throttle timers to
  * ~1/min in the background anyway) and returns with a single catch-up beat.
  */
@@ -193,15 +193,15 @@ export const STREAM_RETRY_MAX_MS = 60_000;
 export const STREAM_COLD_RETRY_LIMIT = 5;
 /**
  * After the cold-retry cap the stream degrades to ONE probe per 10 minutes
- * instead of going silent forever (review finding): a deploy-window 502 left
+ * instead of going silent forever: a deploy-window 502 left
  * the tab dark until a reload, and a re-enabled feature never revived it.
  * One attempt per interval is not a loop — the disabled-204 guarantee holds.
  */
 export const STREAM_SETTLE_PROBE_MS = 10 * 60_000;
 
 /**
- * One EventSource per tab (register C2/C3) with the fatal-failure watchdog
- * (C3): non-200 failures are permanent per the spec, so we rebuild with
+ * One EventSource per tab with the fatal-failure watchdog: non-200 failures are
+ * permanent per the spec, so we rebuild with
  * exponential backoff capped at 60s; after the cold cap the stream settles to
  * a single probe every 10 minutes, and a visibilitychange back to visible
  * suspends/resumes with reset counters (a hidden tab also stops holding a

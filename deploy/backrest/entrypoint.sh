@@ -1,20 +1,13 @@
 #!/bin/sh
-#
-# Backrest entrypoint (M6 P2, T2.1/T2.3).
-#
-# Renders /config/config.json from the environment on first start, then hands
-# over to upstream's /docker-entrypoint (which only fills in BACKREST_* defaults
-# and execs /backrest).
-#
-# Why rendered instead of clicked once in the UI: the hook wiring and the
-# backup/forget/prune/check schedules must be reviewable in git, and a rebuilt
-# host has to come back with the same setup from one file. The rendered file
-# holds the two repository passwords, so it is written 0600 into the config
-# volume and never into the checkout.
-#
-# Render policy: only when the file is absent/empty, or BACKREST_RENDER_CONFIG
-# is "force" (credential rotation, schedule change). Anything else would
-# overwrite edits made in the UI without telling anyone.
+# Backrest entrypoint: renders /config/config.json from the environment, then
+# hands over to upstream's /docker-entrypoint (BACKREST_* defaults, exec /backrest).
+# Rendering instead of clicking in the UI keeps the hook wiring and the schedules
+# reviewable in git and lets a rebuilt host come back with the same setup from one
+# file. The rendered file
+# holds both repository passwords, so it is written 0600 into the config volume
+# and never into the checkout.
+# It renders only when the file is absent/empty, or on BACKREST_RENDER_CONFIG=force
+# (rotation, schedule change) — anything else would overwrite UI edits silently.
 set -eu
 umask 077
 
@@ -85,8 +78,8 @@ validate_schedule() { # name value
 	return 0
 }
 
-# Extra restic environment (S3 credentials for R2/B2). Empty for a local
-# filesystem repository, which is what the drill uses.
+# Extra restic environment (S3 credentials for Cloudflare and Backblaze).
+# Empty for a local filesystem repository, which is what the drill uses.
 repo_env=""
 add_repo_env() {
 	value=$(eval "printf '%s' \"\${$1:-}\"")
@@ -96,14 +89,14 @@ add_repo_env() {
 }
 
 render() {
-	: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
+	: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
 	# Same guard as the keep branch: the hook runs pg_dump with BACKUP_PG_MODE=local,
 	# so a first start without this would come up healthy and then fail every
 	# night (and ON_ERROR_CANCEL skips the END hook, so no /fail either).
-	: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
+	: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
 
 	json_safe RESTIC_REPOSITORY "$RESTIC_REPOSITORY"
 	json_safe RESTIC_PASSWORD "$RESTIC_PASSWORD"
@@ -230,12 +223,12 @@ elif [ "${BACKREST_RENDER_CONFIG:-}" = force ]; then
 else
 	# Keeping the file must not mean ignoring a vanished credential file: a
 	# container that comes up healthy and then silently fails every hook is the
-	# exact failure mode this batch removes.
-	: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
-	: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set (deploy/backup.env, RUNBOOK §4)}"
+	# exact failure mode these guards remove.
+	: "${RESTIC_REPOSITORY:?RESTIC_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_PASSWORD:?RESTIC_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_CONFIG_REPOSITORY:?RESTIC_CONFIG_REPOSITORY is not set (deploy/backup.env, RUNBOOK)}"
+	: "${RESTIC_CONFIG_PASSWORD:?RESTIC_CONFIG_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
+	: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set (deploy/backup.env, RUNBOOK)}"
 	log "keeping the existing $CONFIG (set BACKREST_RENDER_CONFIG=force to re-render)"
 fi
 

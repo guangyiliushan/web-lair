@@ -1,17 +1,15 @@
-/**
- * DOM half of the segment anchor (comment P3b, spec §3/§5).
- *
- * The server derives its block directory from the rendered hast tree; the
- * reader selects text in the DOM. Both sides must agree on what a block is and
- * what its normalized text is, so this walker feeds its nodes through the same
- * `foldSegments` / `isAnchorSkipped` / `isAnchorBlock` rules — the only
- * difference is the node handle (`{node, parent}` here, `{node, parent}` when
- * the server maps hast text nodes).
- *
- * Selection mapping uses Range.comparePoint against a collapsed probe range at
- * each endpoint, which keeps element-container endpoints (triple click, whole
- * paragraph) working without a second, subtly different offset model.
- */
+// DOM half of the segment anchor.
+//
+// The server derives its block directory from the rendered hast tree; the
+// reader selects text in the DOM. Both sides must agree on what a block is and
+// what its normalized text is, so this walker feeds its nodes through the same
+// `foldSegments` / `isAnchorSkipped` / `isAnchorBlock` rules — the only
+// difference is the node handle (`{node, parent}` here, `{node, parent}` when
+// the server maps hast text nodes).
+//
+// Selection mapping uses Range.comparePoint against a collapsed probe range at
+// each endpoint, which keeps element-container endpoints (triple click, whole
+// paragraph) working without a second, subtly different offset model.
 import {
 	ANCHOR_MAX_LENGTH,
 	ANCHOR_MIN_LENGTH,
@@ -38,7 +36,7 @@ export interface DomTextPoint {
 
 export interface DomBlock {
 	ord: number;
-	/** Normalized block text (spec §3). */
+	/** Normalized block text. */
 	text: string;
 	points: DomTextPoint[];
 	element: HTMLElement;
@@ -219,7 +217,7 @@ export function selectionToAnchor(
 
 	const startBlock = blockOf(blocks, range.startContainer);
 	const endBlock = blockOf(blocks, range.endContainer);
-	// Cross-block selections are a registered v1 rejection (spec §2).
+	// Cross-block selections are a registered v1 rejection.
 	if (!startBlock || startBlock !== endBlock) return null;
 	if (
 		insideSkipped(range.startContainer, startBlock.element) ||
@@ -231,8 +229,8 @@ export function selectionToAnchor(
 	const start = boundaryIndex(startBlock, range.startContainer, range.startOffset);
 	const end = boundaryIndex(startBlock, range.endContainer, range.endOffset);
 	if (start === null || end === null) return null;
-	// Endpoints must not cut a grapheme cluster (spec §3 / W3C §4.2.4). The
-	// writer would reject it later; refusing here keeps the action honest.
+	// Endpoints must not cut a grapheme cluster (the W3C Web Annotation Model).
+	// The writer would reject it later; refusing here keeps the action honest.
 	if (!isGraphemeBoundary(startBlock.text, start) || !isGraphemeBoundary(startBlock.text, end)) {
 		return null;
 	}

@@ -1,26 +1,14 @@
 /**
- * Deployment gate for OAuth token encryption (W1.5 / P0-5).
- *
- * `account.encryptOAuthTokens` stores OAuth access/refresh tokens as
- * `$ba$<key-version>$<hex>` envelopes (XChaCha20-Poly1305); with no keyring
- * configured they are bare hex. Rows written before the switch are plaintext
- * and keep working (better-auth only decrypts values that look encrypted), so a
- * rollout needs no backfill - they are rewritten on the next sign-in/refresh.
- * This script reports the split per provider and never prints or hashes a
- * token.
- *
- * "Encrypted" mirrors better-auth's own test: a `$ba$<v>$...` envelope, or a
- * bare even-length hex string. A provider whose plaintext tokens are themselves
- * hex-shaped would therefore read as encrypted - today only GitHub
- * (`gho_`/`ghu_` prefixes) is configured, so the check is accurate for the
- * deployed providers.
- *
- * Exit codes: 0 = every stored OAuth token is encrypted (or none exist),
- * 1 = plaintext rows remain (expected right after the switch, green once the
- * affected accounts sign in again) or the config is unusable.
- *
- * Run it from the app image so DATABASE_URL and the keyring are the deployed
- * ones:
+ * Deployment gate for OAuth token encryption: reports the encrypted/plain split per
+ * provider; never prints or hashes a token. `account.encryptOAuthTokens` stores
+ * `$ba$<key-version>$<hex>` (XChaCha20-Poly1305); with no keyring tokens are bare hex.
+ * Pre-switch plaintext rows keep working and are rewritten on next sign-in/refresh.
+ * "Encrypted" mirrors better-auth's own test: a `$ba$<v>$...` envelope or a bare
+ * even-length hex string, so hex-shaped plaintext counts as encrypted; only
+ * GitHub (`gho_`/`ghu_`) is configured today, so the check is accurate.
+ * Exit codes: 0 = every stored OAuth token encrypted (or none exist); 1 =
+ * plaintext rows remain (expected right after the switch) or config unusable.
+ * Run from the app image (deployed DATABASE_URL and keyring):
  *   deploy/compose-prod.sh run --rm app node scripts/verify-oauth-token-storage.ts
  */
 import postgres from 'postgres';

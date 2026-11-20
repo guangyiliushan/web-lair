@@ -13,14 +13,14 @@ import {
 } from '../src/lib/server/services/file-references';
 
 /**
- * Reference backfill (ST-3 3b2; Q17): reconciles `file_references` with the
+ * Reference backfill: reconciles `file_references` with the
  * `/i/<key>` keys mentioned by the four content sources. Dry-run by default -
  * it reports the per-entity diff and writes NOTHING; `--apply` runs each
  * entity's diff through `syncFileReferences` in its own transaction, so the
  * flip matrix and the locking discipline are exactly the write-side ones.
  * Idempotent: a second run finds nothing. Requires the schema already
  * migrated (the ref_type check must include 'draft' before any draft entity
- * can be written). Run: pnpm db:backfill-refs  (add --apply to write)
+ * can be written). Run: pnpm ops db backfill-refs  (add --apply to write)
  */
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {

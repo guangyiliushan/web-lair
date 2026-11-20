@@ -1,27 +1,16 @@
 /**
- * robots.txt for the links checker (plan §4.7, implementable clauses decided
- * 2026-10-06). References: RFC 9309 (§2.2.1 user-agent matching, §2.2.2
- * allow/disallow semantics + percent-encoding, §2.2.3 special characters
- * `#`/`$`/`*`, §2.3.1.x access results, §2.4 caching, §2.5 size) and
- * Google's interpretation page.
- *
- * Status semantics honored by the oracle: 2xx parse; 4xx (except 429) treat
- * as "no restrictions"; 429/5xx -> site skipped this round (kind `robots`,
- * not counted). RFC 9309 §2.3.1.4's "MUST assume complete disallow" text
- * covers "server or network errors" BOTH - the deliberate deviation for
- * transport-level failures (they fall through to the page fetch so a
- * network-dead site still counts as the hard failure it is, §4.3; no extra
- * requests are made) is ruled in plan §4.7 and recorded in §9 v1.2.1;
- * redirect overflow takes the §2.3.1.2/§2.3.1.3 "unavailable" -> no
- * restrictions path.
- *
- * Path evaluation uses a LINEAR wildcard matcher (segment scanning, no
- * regex): a hostile robots.txt pattern like `*a*a*a*a*a*b` must not trigger
- * catastrophic backtracking in the drain's single thread (CWE-1333). Both
- * the rule and the URI are canonicalized symmetrically (canonicalPath():
- * raw UTF-8 -> %XX, existing escape hex upper-cased, percent-encoded
- * unreserved characters decoded), per RFC §2.2.2 and Google's
- * canonicalization note.
+ * robots.txt for the links checker, per RFC 9309 (§2.2 matcher/path rules,
+ * §2.3.1 access results, §2.4 caching) and Google's interpretation.
+ * Status: 2xx parses; 4xx (except 429) = no restrictions; 429/5xx skip the
+ * site this round (kind `robots`, not counted). Transport failures do NOT take
+ * §2.3.1.4 "complete disallow": they fall through to the page fetch, so a
+ * network-dead site still counts as the hard failure and no extra request is
+ * made; redirect overflow takes the §2.3.1.2/§2.3.1.3 unavailable -> no restrictions path.
+ * Path evaluation is a LINEAR wildcard matcher (segment scan, no regex): a
+ * hostile pattern like `*a*a*a*a*a*b` must not catastrophically backtrack in
+ * the drain's single thread (CWE-1333). Rule and URI canonicalize
+ * symmetrically (raw UTF-8 -> %XX, escape hex upper-cased, percent-encoded
+ * unreserved decoded), per RFC §2.2.2.
  */
 
 export class RobotsDisallowedError extends Error {
@@ -148,7 +137,7 @@ const RULE_CANONICAL = new WeakMap<RobotsRule, { pattern: string; length: number
 const TEXT_ENCODER = new TextEncoder();
 
 /**
- * Per-rule canonicalization cache (review round 4): the oracle memoizes
+ * Per-rule canonicalization cache: the oracle memoizes
  * rules per origin, so each rule is canonicalized exactly once instead of
  * on every URL decision.
  */
@@ -197,8 +186,7 @@ function wildcardMatch(pattern: string, target: string): boolean {
 	}
 	// A bare `$` (empty anchored body) can only match the empty path, which
 	// never occurs; without this guard matchSegments(['']) would wave every
-	// URI through (review batch 2026-10-06 - regression vs the pre-refactor
-	// /^$/ behavior).
+	// URI through (regression vs the pre-refactor /^$/ behavior).
 	if (anchorEnd && body === '') return target === '';
 	const segments = body.split('*');
 	const last = segments[segments.length - 1];
@@ -230,7 +218,7 @@ function specificity(pattern: string): number {
 	return body.replace(/\*+$/, '').length;
 }
 
-/** Raw non-ASCII characters are canonicalized to %XX UTF-8 form (§2.2.2). */
+/** Raw non-ASCII characters are canonicalized to %XX UTF-8 form (RFC 9309 §2.2.2). */
 function encodeNonAscii(pattern: string): string {
 	return pattern.replace(/[^\x21-\x7e]/g, (ch) => {
 		let encoded = '';
@@ -242,8 +230,8 @@ function encodeNonAscii(pattern: string): string {
 }
 
 /**
- * Percent-encoding canonicalization for one comparison side (review batch
- * 2026-10-06): raw non-ASCII -> %XX, existing escape hex upper-cased (URL
+ * Percent-encoding canonicalization for one comparison side: raw non-ASCII ->
+ * %XX, existing escape hex upper-cased (URL
  * serialization preserves the author's case; Google treats raw and encoded
  * rule paths as identical) and percent-encoded unreserved characters
  * decoded. Applied to BOTH the rule and the URI so the comparison is
@@ -255,7 +243,7 @@ function canonicalPath(value: string): string {
 	);
 }
 
-/** Percent-encoded unreserved characters are decoded before comparison (§2.2.2). */
+/** Percent-encoded unreserved characters are decoded before comparison (RFC 9309 §2.2.2). */
 function decodeUnreservedPercent(uri: string): string {
 	return uri.replace(/%([0-9A-Fa-f]{2})/g, (match, hex: string) => {
 		const ch = String.fromCharCode(Number.parseInt(hex, 16));
@@ -289,7 +277,7 @@ type RobotsBase =
 	| { kind: 'unreachable'; reason: string };
 
 /**
- * Per-run memo (plan §4.7): one robots.txt fetch per (scheme, host, port);
+ * Per-run memo: one robots.txt fetch per (scheme, host, port);
  * no persistence - the 24 h run cadence already equals the practical cache
  * lifetime (RFC §2.4 / Google: "up to 24 hours").
  */
@@ -314,17 +302,16 @@ export function createRobotsOracle(options: RobotsOracleOptions): RobotsOracle {
 			// site forever - fall through to the page fetch instead.
 			return { kind: 'allow-all' };
 		}
-		// Transport failures are NOT a skip (2026-10-06 refinement, plan
-		// §9 v1.2.1): a network-dead site is the hard failure the checker
-		// exists to detect, so fall through to the normal page fetch (which
-		// classifies it; no extra requests). Redirect overflow is the
-		// §2.3.1.2/§2.3.1.3 "unavailable" -> no restrictions path.
+		// Transport failures are NOT a skip: a network-dead site is the hard
+		// failure the checker exists to detect, so fall through to the normal page
+		// fetch (which classifies it; no extra requests). Redirect overflow is the
+		// RFC 9309 §2.3.1.2/§2.3.1.3 "unavailable" -> no restrictions path.
 		if (outcome.outcome === 'redirect-loop') {
 			return { kind: 'allow-all', reason: 'redirect overflow (treated as unavailable)' };
 		}
 		if (outcome.outcome === 'network-error') {
 			// The transport message is surfaced so the run log can explain
-			// why robots was skipped (review round 4; redacted at source).
+			// why robots was skipped (redacted at source).
 			return { kind: 'allow-all', reason: `transport failure: ${outcome.message}` };
 		}
 		const { status, body } = outcome;

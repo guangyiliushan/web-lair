@@ -26,8 +26,9 @@ export default defineConfig(
 	{
 		languageOptions: { globals: { ...globals.browser, ...globals.node } },
 		rules: {
-			// typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
-			// see: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
+			// typescript-eslint strongly recommend that you do not use the no-undef lint rule on
+			// TypeScript projects.
+			// see: https://typescript-eslint.io/troubleshooting/faqs/eslint/ (no-undef question)
 			'no-undef': 'off'
 		}
 	},
@@ -52,10 +53,10 @@ export default defineConfig(
 		}
 	},
 	{
-		// Jobs builtins must stay fork-runnable (jobs-line plan §5.5): only
+		// Jobs builtins must stay fork-runnable: only
 		// `node:*` modules and the SDK facade are importable, statically and
 		// dynamically. Both rule shapes are single-sourced with the save gate
-		// in src/lib/server/jobs/import-policy.ts (J-2 review F3: the dynamic
+		// in src/lib/server/jobs/import-policy.ts (the dynamic
 		// selectors close the `await import(...)` hole `no-restricted-imports`
 		// alone does not see).
 		files: ['src/lib/server/jobs/builtin/**/*.ts'],

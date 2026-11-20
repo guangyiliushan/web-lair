@@ -87,7 +87,7 @@
 			<!-- Taxonomy: its own full-width row on mobile, inline from md up. -->
 			<span
 				data-testid="post-detail-tags"
-				class="order-last flex min-w-0 basis-full items-center justify-center gap-x-2 md:order-none md:basis-auto"
+				class="order-last flex min-w-0 basis-full items-center justify-center gap-x-2 md:order-0 md:basis-auto"
 			>
 				<span aria-hidden="true" class="hidden shrink-0 md:inline">·</span>
 				<span class="min-w-0 truncate">
@@ -167,8 +167,8 @@
 		</div>
 	</header>
 
-	<!-- AI-adopted summaries only: pre-existing human summaries keep the
-	     pre-M2 page shape, so no legacy article gains new visible UI. -->
+	<!-- AI-adopted summaries only: pre-existing human summaries keep the legacy
+	     page shape, so no article gains new visible UI. -->
 	{#if data.post.summary && data.post.summaryAi}
 		<div class="mt-6 rounded-lg border border-border/60 bg-muted/20 px-4 py-3">
 			<p class="text-sm leading-relaxed text-muted-foreground">{data.post.summary}</p>

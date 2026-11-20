@@ -3,20 +3,17 @@ import { zhCnLocale } from './locale-fixture';
 import { psql } from './support';
 
 /**
- * Comment P3b — B1 acceptance (segment anchors on the public read path).
- *
- * The anchors are inserted straight into the live database, so this spec
- * exercises the *resolution + marking* contract without depending on the
- * selection UI (that is B2's end-to-end case):
- *   1. a resolved anchor renders `span.wl-cm` with `id="c-<comment>"` on the
- *      server (works without JavaScript),
+ * Comment acceptance (segment anchors on the public read path).
+ * Anchors are inserted straight into the live database: this spec pins the resolution +
+ * marking contract without the selection UI (B2 covers that):
+ *   1. a resolved anchor renders `span.wl-cm` with `id="c-<comment>"` on the server
+ *      (works without JavaScript),
  *   2. the list shows the quote chip and a "jump to source" link,
- *   3. an anchor whose quote no longer exists lands in the folded
- *      "original text changed" area with its own count, never the main list,
+ *   3. an anchor whose quote no longer exists lands in the folded "original text changed"
+ *      area with its own count, never the main list,
  *   4. the moderation queue shows the quote plus its context window.
- *
- * Fixture namespace `e2e-cmtb`; the body is multi-block on purpose (heading,
- * paragraphs, inline strong/code, inline math void, duplicated paragraph).
+ * Fixture namespace `e2e-cmtb`; the body is deliberately multi-block (heading, paragraphs,
+ * inline formats, math, duplicate paragraph).
  */
 const CATEGORY = '00000000-0000-7000-8000-0000000000b1';
 const POST = '00000000-0000-7000-8000-0000000000b2';
@@ -82,7 +79,7 @@ test('resolved anchors render as server-side marks with deep-link ids', async ({
 	await expect(mark).toBeVisible();
 	await expect(mark).toHaveClass(/wl-cm/);
 	await expect(mark).toHaveText('第一段');
-	// The mark must actually look like a mark (spec §7/§12.4): a class alone was
+	// The mark must actually look like a mark: a class alone was
 	// green while the stylesheet had no `.wl-cm` rule at all.
 	await expect(mark).toHaveCSS('text-decoration-line', 'underline');
 	await expect(mark).toHaveCSS('text-decoration-style', 'wavy');

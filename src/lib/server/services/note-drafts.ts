@@ -10,16 +10,14 @@ import { hashNotePassword, verifyNotePassword } from './note-gate';
 import { DRAFT_THROTTLE_MS } from './post-drafts';
 import { m } from '$lib/paraglide/messages';
 
-/**
- * Draft-flow service for notes (N1 admin; ledger §9.10 / §13.4, notes plan
- * v0.4 §2.3): mirrors post-drafts - the editor writes one `drafts` row per
- * target and the publish transaction copies it onto `notes`. Publish
- * parameters (`status` / `published_at` / `pin_at` / `password_hash` /
- * `allow_comment`) never travel through drafts; they are row-level actions
- * below (§2.3 contract). Notes have no row version counter, so the publish
- * base check relies on the one-draft-per-note unique + row locks + the
- * draft's own optimistic version (documented N1 decision).
- */
+// Draft-flow service for notes: mirrors post-drafts - the editor writes one
+// `drafts` row per
+// target and the publish transaction copies it onto `notes`. Publish
+// parameters (`status` / `published_at` / `pin_at` / `password_hash` /
+// `allow_comment`) never travel through drafts; they are row-level actions
+// below. Notes have no row version counter, so the publish
+// base check relies on the one-draft-per-note unique + row locks + the
+// draft's own optimistic version.
 /** Marker for the auto-generated slug of never-published placeholder rows. */
 const PLACEHOLDER_SLUG_PREFIX = 'draft-';
 
@@ -76,7 +74,7 @@ function normalizeWeatherCode(raw: string | number | null): number | null {
  * '2.5.5' / '21,5' / '1e3' into the column and 22P02 into a 500), then
  * canonicalise to the column scale so the stored text round-trips
  * byte-identically ('7' -> '7.0') and the hash-unchanged guard keeps
- * working (round-7 review finding).
+ * working.
  */
 function normalizeTemperature(raw: string | null): string | null {
 	if (raw === null) return null;
@@ -86,10 +84,10 @@ function normalizeTemperature(raw: string | null): string | null {
 	const value = Number.parseFloat(trimmed);
 	if (!Number.isFinite(value)) return null;
 	// Round FIRST, then range-check the rounded value: 99.94 fits the column
-	// as 99.9 (dropping it silently was a verify-round finding) while 99.96
+	// as 99.9 while 99.96
 	// rounds past the bound and must drop. The negative-zero family
 	// ((-0.05, 0) -> '-0.0') is normalised too: PG reads it back as '0.0'
-	// and the hash round-trip would break (verify-round finding).
+	// and the hash round-trip would break.
 	const rounded = Number(value.toFixed(1));
 	if (!Number.isFinite(rounded) || rounded < -99.9 || rounded > 99.9) return null;
 	// `rounded === 0` is true for both +0 and -0, so '-0.0' becomes '0.0'.
@@ -118,14 +116,14 @@ function normalizeNotePayload(payload: NoteDraftPayload): NormalizedNoteDraft {
 		title: payload.title ?? '',
 		slug: (payload.slug ?? '').trim(),
 		topicId: (payload.topicId ?? '').trim(),
-		// Closed vocabulary (notes plan §8.1): values outside the five
+		// Closed vocabulary: values outside the five
 		// DB-backed levels are dropped to null (the route answers 400 first).
 		mood: (NOTE_MOODS as readonly string[]).includes(mood) ? mood : '',
 		weatherCode: normalizeWeatherCode(payload.weatherCode ?? null),
 		temperatureC: normalizeTemperature(payload.temperatureC ?? null),
 		coordinates: normalizeCoordinates(payload.latitude ?? '', payload.longitude ?? ''),
 		location: (payload.location ?? '').trim(),
-		// Canonical LF at the service entry (3b1 review 05-P3-6): FormData
+		// Canonical LF at the service entry: FormData
 		// submits CRLF-normalized text and the hash basis below hashes this
 		// exact value - normalizing here keeps hash and stored row in sync.
 		content: (payload.content ?? '').replace(/\r\n?/g, '\n')
@@ -151,7 +149,8 @@ function noteDraftUpdateSet(payload: NormalizedNoteDraft) {
 	};
 }
 
-/** The "hash 不变不写" comparison basis (§9.10) - payload vs stored row. */
+/** The "don't write when the hash is unchanged" comparison basis - payload vs
+ * stored row. */
 export function noteDraftHash(payload: NoteDraftPayload): string {
 	return hashNormalized(normalizeNotePayload(payload));
 }
@@ -214,7 +213,7 @@ export interface SaveNoteDraftInput {
 	draftId?: string | null;
 	/** Notes id (existing note, or absent for a brand-new note). */
 	noteId?: string | null;
-	/** Draft version the client last saw (optimistic lock, §9.10). */
+	/** Draft version the client last saw (optimistic lock). */
 	expectedVersion?: number | null;
 	/** Language for a brand-new note (picker; the placeholder row stores it). */
 	lang?: string | null;
@@ -250,7 +249,7 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 		try {
 			// Attaching the first draft to published content is a save path
 			// too: the content write and the reference diff share one
-			// transaction (Q15), the submitted body being the desired set.
+			// transaction, the submitted body being the desired set.
 			const created = await db.transaction(async (tx) => {
 				const [row] = await tx
 					.insert(drafts)
@@ -261,15 +260,15 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 						version: 1,
 						// Notes have no row version counter: the draft's own
 						// optimistic version plus the one-draft-per-note unique
-						// cover every documented conflict scenario (N1 decision).
+						// cover every documented conflict scenario.
 						baseVersion: null,
 						author: input.author ?? null,
 						updatedAt: new Date()
 					})
 					.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
-				// Draft-phase references key on the DRAFT's own identity (3b2):
+				// Draft-phase references key on the DRAFT's own identity:
 				// the published note's ref set keeps describing the published
-				// body until a publish re-keys it (Q6/Q15).
+				// body until a publish re-keys it.
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: row.id },
@@ -299,7 +298,6 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 			}
 			// The picked topic vanished between pick and write (FK 23503):
 			// a graded form error, not a 500 with an autosave retry loop
-			// (round-7 review finding).
 			if (pgErrorCode(caught) === '23503') {
 				return { kind: 'invalid', errors: { topicId: m.admin_notes_edit_err_topic_missing() } };
 			}
@@ -308,7 +306,7 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 	}
 
 	// Brand-new note: NO precondition (unlike posts' needs-category) - the
-	// first save materializes the placeholder notes row (§9.10 auto-draft
+	// first save materializes the placeholder notes row (auto-draft
 	// style; the topic stays optional until publish validation).
 	const lang = input.lang ?? 'en';
 	for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -323,7 +321,7 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 						status: 'draft',
 						contentFormat: 'markdown',
 						// notes.updated_at has no DB default (same application-level
-						// pattern as posts, ledger §9.7).
+						// pattern as posts).
 						updatedAt: new Date()
 					})
 					.returning({ id: notes.id });
@@ -339,8 +337,8 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 						updatedAt: new Date()
 					})
 					.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
-				// References ride the materialization transaction (Q15) under
-				// the DRAFT identity (3b2).
+				// References ride the materialization transaction under the DRAFT
+				// identity.
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: createdDraft.id },
@@ -374,12 +372,12 @@ async function updateExistingNoteDraft(
 ): Promise<SaveNoteDraftResult> {
 	const noteId = draft.refId ?? '';
 
-	// "hash 不变不写" - identical payloads never bump the version.
+	// "don't write when the hash is unchanged" - identical payloads never bump the version.
 	if (hashRow(draft) === hashNormalized(payload)) {
 		return { kind: 'unchanged', draftId: draft.id, version: draft.version, noteId };
 	}
 
-	// Autosave throttle: at most one write per draft per 30s (§9.10). Manual
+	// Autosave throttle: at most one write per draft per 30s. Manual
 	// saves bypass it; the client retries from the `retryAfterMs` hint.
 	const lastWrite = draft.updatedAt?.getTime() ?? 0;
 	const elapsed = Date.now() - lastWrite;
@@ -404,8 +402,8 @@ async function updateExistingNoteDraft(
 	const expected = input.expectedVersion ?? draft.version;
 	let updated: { id: string; version: number; updatedAt: Date | null }[];
 	try {
-		// Content write + reference diff share one transaction (Q15); the
-		// hash gate above keeps no-op autosaves from re-scanning (Q6).
+		// Content write + reference diff share one transaction; the
+		// hash gate above keeps no-op autosaves from re-scanning.
 		updated = await db.transaction(async (tx) => {
 			const rows = await tx
 				.update(drafts)
@@ -417,7 +415,7 @@ async function updateExistingNoteDraft(
 				.where(and(eq(drafts.id, draft.id), eq(drafts.version, expected)))
 				.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
 			if (rows.length > 0) {
-				// Draft identity (3b2): the working copy's refs never touch the
+				// Draft identity: the working copy's refs never touch the
 				// published note's ref set.
 				await syncFileReferences(
 					tx,
@@ -456,7 +454,7 @@ async function updateExistingNoteDraft(
 	};
 }
 
-/* ── Publish transaction (§9.2 / §9.12 / §9.10) ──────────────────────── */
+/* ── Publish transaction ─────────────────────────────────────────────── */
 
 export type PublishNoteResult =
 	| { kind: 'published'; noteId: string }
@@ -465,7 +463,7 @@ export type PublishNoteResult =
 	| { kind: 'slug-taken' }
 	| { kind: 'busy' };
 
-/** Note slugs keep CJK on purpose (titleSlug rule, notes plan §8.3). */
+/** Note slugs keep CJK on purpose (the titleSlug rule). */
 const NOTE_SLUG_RE = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 
 export async function publishNoteDraft(draftId: string): Promise<PublishNoteResult> {
@@ -547,7 +545,7 @@ export async function publishNoteDraft(draftId: string): Promise<PublishNoteResu
 			}
 
 			// Slug change: keep the old slug resolvable (single-hop 301 via
-			// slug_trackers, P3-b resolver contract).
+			// slug_trackers).
 			if (locked.slug !== finalSlug && !isNotePlaceholderSlug(locked.slug)) {
 				await tx.insert(slugTrackers).values({
 					slug: locked.slug,
@@ -579,13 +577,13 @@ export async function publishNoteDraft(draftId: string): Promise<PublishNoteResu
 			await tx.delete(drafts).where(eq(drafts.id, lockedDraft.id));
 
 			// The published body's key set is the durable reference set
-			// (Q15: same transaction as the content write).
+			// (same transaction as the content write).
 			await syncFileReferences(
 				tx,
 				{ type: 'note', id: locked.id },
 				keysFromContent(lockedDraft.content)
 			);
-			// The draft's own refs leave with the draft row (3b2: full clear).
+			// The draft's own refs leave with the draft row (full clear).
 			await syncFileReferences(tx, { type: 'draft', id: lockedDraft.id }, []);
 
 			return { kind: 'published' as const, noteId: locked.id };
@@ -601,7 +599,7 @@ export async function publishNoteDraft(draftId: string): Promise<PublishNoteResu
 	}
 }
 
-/* ── Discard (§9.14.3 analogue) ──────────────────────────────────────── */
+/* ── Discard ─────────────────────────────────────────────────────────── */
 
 export type DiscardNoteResult =
 	| { kind: 'discarded'; noteId: string | null; removedPlaceholder: boolean }
@@ -638,11 +636,10 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 				// The draft vanished under us (published concurrently).
 				if (deleted.length === 0) return { kind: 'not-found' as const };
 				// Revert references to the published body; a placeholder row is
-				// deleted right below, so its references must go with it (Q15
-				// deletion hooks).
+				// deleted right below, so its references must go with it.
 				const placeholder = Boolean(note && note.publishedAt == null && note.status === 'draft');
 				// The restore-sync heals legacy interim rows written under the
-				// target identity before 3b2; the full clear then removes this
+				// target identity before the flip; the full clear then removes this
 				// draft's own refs (a draft-only image flips detached inside it).
 				await syncFileReferences(
 					tx,
@@ -653,7 +650,7 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 				let removedPlaceholder = false;
 				// A never-published note goes with its draft: notes have no
 				// version counter, so "never published" = no publishedAt AND
-				// still in the draft status (N1 decision).
+				// still in the draft status.
 				if (note && placeholder) {
 					await tx.delete(notes).where(eq(notes.id, note.id));
 					removedPlaceholder = true;
@@ -676,16 +673,17 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 	}
 }
 
-/* ── Row-level settings (§2.3: never staged in drafts) ───────────────── */
+/* ── Row-level settings (never staged in drafts) ─────────────────────── */
 
 export type NoteRowActionResult =
 	{ kind: 'ok' } | { kind: 'not-found' } | { kind: 'invalid'; message: string };
 
 /**
- * Status actions: 转 private / 入 trash / trash 恢复. Restore returns the
+ * Status actions: move to private / send to trash / restore from trash. Restore returns
+ * the
  * row to `published` when it had been public before (publishedAt is the only
  * durable trace of "was public"), otherwise to `draft` - notes keep no
- * status history (N1 decision).
+ * status history.
  */
 export async function setNoteStatus(
 	noteId: string,
@@ -701,7 +699,7 @@ export async function setNoteStatus(
 	if (note.status === target) return { kind: 'ok' };
 
 	// CAS on the status we read: a concurrent publish/restore must not be
-	// overwritten blind (round-7 review finding).
+	// overwritten blind.
 	const rows = await db
 		.update(notes)
 		.set({ status: target, updatedAt: new Date() })
@@ -727,7 +725,7 @@ export async function setNotePin(noteId: string, pinned: boolean): Promise<NoteR
 		.update(notes)
 		.set({
 			// Re-pinning keeps the original instant: pin ordering must not
-			// drift on double-clicks (round-7 review finding).
+			// drift on double-clicks.
 			pinAt: pinned ? sql`coalesce(${notes.pinAt}, now())` : null,
 			updatedAt: new Date()
 		})
@@ -741,7 +739,7 @@ export async function setNoteAllowComment(
 	allow: boolean
 ): Promise<NoteRowActionResult> {
 	// Conditional on the current value: a repeated toggle is a no-op instead
-	// of bumping updated_at (round-7 review finding).
+	// of bumping updated_at.
 	const rows = await db
 		.update(notes)
 		.set({ allowComment: allow, updatedAt: new Date() })
@@ -762,7 +760,7 @@ export async function setNotePassword(
 	noteId: string,
 	password: string
 ): Promise<NoteRowActionResult> {
-	// Owner decision (2026-10-03): new passwords are at least 6 characters.
+	// Owner decision: new passwords are at least 6 characters.
 	// '' still clears; existing shorter hashes keep verifying (this gate is
 	// write-side only - the unlock path never rejects a stored password).
 	if (password !== '' && password.length < 6) {
@@ -783,7 +781,6 @@ export async function setNotePassword(
 	) {
 		// Same password: keep the existing hash. Re-salting would revoke every
 		// outstanding unlock cookie and burn an argon2 run for nothing
-		// (round-7 review finding).
 		return { kind: 'ok' };
 	}
 	const passwordHash = password === '' ? null : await hashNotePassword(password);
@@ -795,8 +792,8 @@ export async function setNotePassword(
 	return rows.length > 0 ? { kind: 'ok' } : { kind: 'not-found' };
 }
 
-/** Emotions live in `meta.emotions` (ledger §13.4); write is fail-closed
- * against the closed 38-token Apple vocabulary (§8.1). */
+/** Emotions live in `meta.emotions`; write is fail-closed
+ * against the closed 38-token Apple vocabulary. */
 export async function setNoteEmotions(
 	noteId: string,
 	tokens: string[]
@@ -807,7 +804,7 @@ export async function setNoteEmotions(
 	}
 	// Dedupe (a repeated checkbox submit may repeat a token) and merge with a
 	// single jsonb_set statement: the old read-modify-write could drop a
-	// concurrent meta writer (round-7 review finding).
+	// concurrent meta writer.
 	const unique = [...new Set(tokens)];
 	const rows = await db
 		.update(notes)

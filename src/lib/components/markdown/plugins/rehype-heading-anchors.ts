@@ -4,21 +4,17 @@ import { visit } from 'unist-util-visit';
 import { warnOnce } from './plugin-warnings';
 
 /**
- * Heading ids, slugs and anchor links (spec 3.6).
- *
- * Runs AFTER rehype-sanitize on purpose: the sanitizer clobbers `id`
- * attributes (DOM-clobbering defence) and cannot tell pipeline output from
- * raw HTML, so ids assigned before it would come out re-prefixed and every
- * in-page anchor would break. Everything produced here is derived from the
- * sanitized tree and validated locally, so running last does not reopen an
- * injection path.
- *
- * - `## 标题 {#custom-id}` (ATX tail, whitespace before `{`, valid id chars)
- *   sets the custom id and keeps the heading text clean
- * - otherwise the id is the auto slug: NFKC → strip punctuation (Unicode P,
- *   per spec wording) → whitespace runs to `-`; duplicates get `-2`, `-3`, …
- * - every heading gets an anchor link `#` (href percent-encoded) as its first
- *   child so the anchor is reachable without JavaScript
+ * rehypeHeadingAnchors assigns heading ids, slugs and anchor links.
+ * It runs AFTER rehype-sanitize on purpose: the sanitizer clobbers `id` attributes
+ * (DOM-clobbering defence) and cannot tell pipeline output from raw HTML, so ids assigned
+ * before it would come out re-prefixed and every in-page anchor would break; everything
+ * produced here derives from the sanitized tree and is validated locally, so running last
+ * does not reopen an injection path.
+ * `## Some heading {#custom-id}` (ATX tail, whitespace before `{`, valid id chars) sets the
+ * custom id and keeps the heading text clean; otherwise the id is the auto slug — NFKC →
+ * strip punctuation → whitespace runs to `-`, duplicates getting `-2`, `-3`, …
+ * Every heading gets an anchor link `#` (href percent-encoded) as its first child, so the
+ * anchor stays reachable without JavaScript.
  */
 
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -31,7 +27,7 @@ const ID_VALID_REGEX = /^[\p{L}\p{N}_-]+$/u;
  * Symbols and control/format characters are stripped as well: the spec wording
  * says punctuation, but symbols (`+`, `^`, `$`, `<`) and invisible format
  * characters (U+200B, U+202E) would produce ids that are hostile to CSS
- * selectors and misleading in the UI (spec revision note, batch 8).
+ * selectors and misleading in the UI.
  */
 function slugifyHeading(text: string): string {
 	return text
@@ -67,7 +63,6 @@ function textContent(node: Element): string {
  * `{#id}` that sits inside an inline element (link, code, emphasis) is not a
  * heading tail (spec 3.6) and must keep rendering verbatim. Setext headings
  * are indistinguishable from ATX at this layer, so they take the same path
- * (documented deviation; see the batch record).
  */
 function trailingText(node: Element): { value: string } | null {
 	const last = node.children[node.children.length - 1];

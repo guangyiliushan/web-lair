@@ -2,11 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * W10.1 acceptance: Integrations is a planned/read-only capability map
- * (decision register §3G). The page groups GitHub rich cards, planned rich
- * cards (TMDB/Bangumi/NeoDB) and static embeds (arXiv/LeetCode/NetEase/QQ),
- * reports the one real status fact, and ships no control that could pretend to
- * write: no action, no form, no token field, no Save.
+ * Integrations is a planned/read-only capability map. The page groups GitHub rich
+ * cards, planned rich cards (TMDB/Bangumi/NeoDB) and static embeds
+ * (arXiv/LeetCode/NetEase/QQ), reports the one real status fact, and ships no control
+ * that could pretend to write: no action, no form, no token field, no Save.
  *
  * The load is executed for real (only authz and the env module are faked) so a
  * regression that returns the token alongside the boolean fails here.
@@ -34,7 +33,7 @@ async function runLoad(): Promise<Record<string, unknown>> {
 	);
 }
 
-describe('Integrations page (W10.1)', () => {
+describe('Integrations page', () => {
 	it('renders the three capability groups', () => {
 		expect(PAGE).toContain('admin_settings_integrations_rich_group');
 		expect(PAGE).toContain('admin_settings_integrations_planned_group');
@@ -74,28 +73,33 @@ describe('Integrations page (W10.1)', () => {
 		envState.env = {};
 		expect(await runLoad()).toEqual({ githubConfigured: false });
 
-		// §3G.2: the page must not read the settings option store.
+		// The page must not read the settings option store.
 		expect(SERVER).not.toContain('getOption');
 	});
 
 	it('documents GITHUB_TOKEN apart from the other two GitHub credentials', () => {
-		const start = ENV_EXAMPLE.indexOf('GitHub credentials come in three scopes');
+		const start = ENV_EXAMPLE.indexOf('Three scopes');
 		const end = ENV_EXAMPLE.indexOf('# Google OAuth');
 		expect(start).toBeGreaterThan(-1);
 		expect(end).toBeGreaterThan(start);
-		const block = ENV_EXAMPLE.slice(start, end);
+		// Phrases are matched on comment-prefix-stripped, whitespace-collapsed
+		// text: the prose wraps at the comment width budget and a phrase split
+		// across lines is still the same documentation contract.
+		const block = ENV_EXAMPLE.slice(start, end).replace(/^#\s?/gm, '').replace(/\s+/g, ' ');
 		expect(block).toContain('GITHUB_CLIENT_ID/SECRET');
 		expect(block).toContain('GITHUB_TOKEN=""');
 		expect(block).toContain('PROJECTS_GITHUB_TOKEN');
 		expect(block).toContain('/api/embed-meta');
 		expect(block).toContain('only reports whether it is set');
 		expect(block).toContain('60 req/h');
-		expect(block).toContain('5,000 req/h');
+		expect(block).toContain('5,000/h');
 
 		// The projects section points back at the embed token, so the three
 		// scopes cannot be confused in either direction.
-		const projects = ENV_EXAMPLE.slice(ENV_EXAMPLE.indexOf('PROJECTS_GITHUB_TOKEN here'));
-		expect(projects).toContain('GITHUB_TOKEN (above)');
-		expect(projects).toContain('GITHUB_CLIENT_ID/SECRET');
+		const projects = ENV_EXAMPLE.slice(ENV_EXAMPLE.indexOf('Projects sync (projects line'))
+			.replace(/^#\s?/gm, '')
+			.replace(/\s+/g, ' ');
+		expect(projects).toContain('PROJECTS_GITHUB_TOKEN');
+		expect(projects).toContain('embed uses GITHUB_TOKEN');
 	});
 });

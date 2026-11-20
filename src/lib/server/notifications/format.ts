@@ -1,36 +1,25 @@
 import { sanitizeErrorText } from '../jobs/error-text.ts';
 
 /**
- * Notification payload shaping (M6 P5, plan §3.2 "payload ≤200 字、无 PII").
- *
- * One shape serves both adapters: `{ title, body, url? }`. The producers build
- * it (`comment.pending` from the comment service, `job.failed` from the drain,
- * the P4 probes through `notify()`), the outbox stores it verbatim, and the
- * adapters re-shape it (Bark: title/body; email: subject/text). Bounding and
- * redaction live HERE, once, so a producer cannot widen what leaves the box.
- *
- * Rules:
- *  - one line: every whitespace run (including newlines and tabs) collapses to
- *    one space - Bark renders a newline as a line break and a stack trace as a
- *    wall of noise;
- *  - no control characters (they survive `trim()` and break JSON parsing in
- *    some Bark servers);
- *  - email addresses are redacted: a comment excerpt or an SMTP error routinely
- *    contains one, and the payload is stored in a table plus pushed to a phone;
- *  - hard caps: title <= 120 characters, body <= 200 characters, ellipsis on
- *    truncation (the cap is the promise, not an aspiration);
- *  - `url` is optional, must be absolute http(s), and loses credentials, the
- *    query string and the fragment (a link is for navigation, not a token
- *    carrier).
- *
- * Node-strip-loadable: relative `.ts` imports only.
+ * Notification payload shaping (payload <=200 chars, no PII): one shape serves
+ * both adapters — `{ title, body, url? }`, built by the producers, stored verbatim
+ * by the outbox, re-shaped by the adapters (Bark: title/body; email: subject/text).
+ * Bounding and redaction live HERE, once, so a producer cannot widen what leaves the box.
+ * Rules: one line (whitespace runs collapse — Bark renders a newline as a
+ * line break, a stack trace as a wall of noise); no control characters
+ * (they survive `trim()` and break JSON parsing in some Bark servers);
+ * email addresses redacted (comment excerpts and SMTP errors carry one; the
+ * payload is stored in a table plus pushed to a phone); hard caps title
+ * <= 120 / body <= 200 with an ellipsis on truncation; `url` must be
+ * absolute http(s), losing credentials, query and fragment (navigation, not
+ * a token carrier). Node-strip-loadable: relative `.ts` imports only.
  */
 export const NOTIFICATION_TITLE_MAX = 120;
 export const NOTIFICATION_BODY_MAX = 200;
 export const NOTIFICATION_URL_MAX = 500;
 
 const EMAIL_PATTERN = /[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
-// eslint-disable-next-line no-control-regex -- deliberate: strip C0/C1 controls
+// eslint-disable-next-line no-control-regex -- deliberate: strip control characters
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
 
 export interface NotificationPayload {
@@ -45,8 +34,8 @@ export function sanitizeNotificationText(value: string, max: number): string {
 	const redacted = collapsed.replace(EMAIL_PATTERN, '[address]');
 	// Slice by CODE POINT: a UTF-16 slice can split a surrogate pair and leave
 	// a lone surrogate, which `JSON.stringify` escapes as `\ud83d` and jsonb
-	// rejects - the insert would fail and the alert would be lost (review
-	// P2). `Array.from` keeps astral characters (emoji, rare CJK) intact.
+	// rejects - the insert would fail and the alert would be lost.
+	// `Array.from` keeps astral characters (emoji, rare CJK) intact.
 	const points = Array.from(redacted);
 	if (points.length <= max) return redacted;
 	// Reserve one character for the ellipsis so the cap is exact.

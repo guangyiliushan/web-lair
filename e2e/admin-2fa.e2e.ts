@@ -5,12 +5,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { apiPost, psql } from './support';
 
 /**
- * B3.1 acceptance for the admin 2FA challenge (TOTP + backup codes + reset).
+ * Acceptance for the admin 2FA challenge (TOTP + backup codes + reset).
  *
  * The fixture account is created and armed through the HTTP API: a two_factor
  * secret is stored encrypted, so it cannot be seeded with SQL. TOTP codes are
  * computed locally (RFC 6238, SHA-1, 30s step). Fixture rows are namespaced and
- * removed in teardown; `pnpm db:reset-2fa` is exercised as the documented
+ * removed in teardown; `pnpm ops site reset-2fa` is exercised as the documented
  * emergency recovery path.
  */
 const FIXTURE_EMAIL = 'e2e-2fa@example.com';
@@ -31,14 +31,14 @@ const TWO_FACTOR_PATH = `/admin/${LOGIN_SLUG}/two-factor`;
 /**
  * The two-factor page URL itself starts with /admin, so a bare /\/admin/
  * matches it instantly - waits must use this predicate so the follow-up
- * assertions cannot race the verify round-trip (B3.1 regression: the probe
+ * assertions cannot race the verify round-trip (the probe
  * showed "no session cookie" only because it ran before the 302 arrived).
  */
 const isAdminDestination = (url: URL) =>
 	url.pathname.startsWith('/admin') && !url.pathname.includes('/two-factor');
 
 function runResetScript(): string {
-	return execFileSync('pnpm', ['db:reset-2fa', FIXTURE_EMAIL], {
+	return execFileSync('pnpm', ['ops', 'site', 'reset-2fa', FIXTURE_EMAIL], {
 		encoding: 'utf8',
 		shell: true,
 		timeout: 150_000
@@ -236,11 +236,13 @@ test('the challenge page never auto-signs-in through the Tailnet hand-off', asyn
 	await expect(page).toHaveURL(new RegExp(`${TWO_FACTOR_PATH.replaceAll('/', '\\/')}$`));
 });
 
-test('db:reset-2fa disables the factor, revokes sessions, and is idempotent', async ({ page }) => {
+test('site reset-2fa disables the factor, revokes sessions, and is idempotent', async ({
+	page
+}) => {
 	// Two pnpm invocations (tsx cold start each) blow past the 30s default.
 	test.setTimeout(180_000);
 
-	// Contract change (W8.2 -> commit 14f3033 "keep multi-session for email plus
+	// Contract change (commit 14f3033 "keep multi-session for email plus
 	// TOTP sign-in"): the 2FA challenge is a sign-in method, not a single-session
 	// policy, so verify-totp no longer prunes the account's other sessions.
 	//   old contract: a fresh email+TOTP sign-in left exactly one session row,

@@ -1,17 +1,12 @@
 /**
- * Projects-line shared metadata (projects line plan §2.7 / §18): the
- * UI-facing copy of the provider / status enumerations plus the i18n label
- * key maps. Batches P / A add the messages; the key names are pinned by
- * `project-meta.test.ts` so the admin surface and the public grid cannot
- * diverge on them.
- *
- * The DB copy lives in `$lib/server/db/content/project.schema.ts`;
- * `enum-drift.test.ts` pins BOTH copies against the baseline CHECK literals,
- * so neither can drift from the single baseline.
- *
- * Dependency-free and Node-loadable by design (links-line precedent): the
- * jobs side imports it with a relative `.ts` specifier - `$lib` aliases do
- * not resolve under plain Node type stripping.
+ * Projects-line shared metadata: the UI-facing copy of the provider/status enumerations and
+ * the i18n label key maps. The key names are pinned by `project-meta.test.ts` so the admin
+ * surface and the public grid cannot diverge on them.
+ * The DB copy lives in `$lib/server/db/content/project.schema.ts`; `enum-drift.test.ts` pins
+ * BOTH copies against the baseline CHECK literals, so neither can drift from the baseline.
+ * Dependency-free and Node-loadable by design (links-line precedent): the jobs side imports
+ * it with a relative `.ts` specifier — `$lib` aliases do not resolve under plain Node type
+ * stripping.
  */
 export const PROJECT_PROVIDERS = [
 	'github',
@@ -23,15 +18,15 @@ export const PROJECT_PROVIDERS = [
 ] as const;
 export type ProjectProvider = (typeof PROJECT_PROVIDERS)[number];
 
-/** The four platforms the sync job can pull public repositories from (§18.3). */
+/** The four platforms the sync job can pull public repositories from. */
 export const PROJECT_SYNC_PROVIDERS = ['github', 'gitlab', 'gitee', 'bitbucket'] as const;
 export type ProjectSyncProvider = (typeof PROJECT_SYNC_PROVIDERS)[number];
 
-/** Four-value review state machine (§2.4): `pending` is the sync default. */
+/** Four-value review state machine: `pending` is the sync default. */
 export const PROJECT_STATUSES = ['pending', 'published', 'hidden', 'rejected'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
-/** Admin status labels (messages `admin_projects_status_*`, added with batch A). */
+/** Admin status labels (messages `admin_projects_status_*`). */
 export const PROJECT_STATUS_LABEL_KEYS: Record<ProjectStatus, string> = {
 	pending: 'admin_projects_status_pending',
 	published: 'admin_projects_status_published',

@@ -44,7 +44,7 @@ async function hasPasswordCredential(userId: string): Promise<boolean> {
 }
 
 /**
- * Account security audit (AC6/W8.7). Events are two-segment
+ * Account security audit. Events are two-segment
  * `account.<action>` names, local-only (`deliver: false`) so credential
  * metadata never fans out to webhook subscribers, and payloads carry ids or
  * booleans only - never passwords, tokens, TOTP secrets or backup codes.
@@ -69,22 +69,16 @@ async function recordAccountEvent(
 }
 
 /**
- * B3 (ledger §4.24): TOTP management for the signed-in owner/admin.
- *
- * Shape of the flow (verified against better-auth 1.7.5 dist):
- *   enable   -> stores an *unverified* secret, returns { totpURI, backupCodes[] }
- *   verify   -> the first code flips `verified` and `user.twoFactorEnabled`
- *   disable  -> requires the password, clears both
- *
- * Both verify and disable ROTATE the current session server-side (new row +
- * cookie, old row deleted), which is why the prunes below keep the *newest*
- * session instead of the request token. `enable` and
- * `regenerateBackupCodes` do not rotate, so they prune by token (and `enable`
- * only stages a pending secret - the state change happens on activate).
- *
- * Actions re-check the guard themselves: SvelteKit runs the action before the
- * layout load, so the layout guard cannot protect an action (same pattern as
- * the comment queue).
+ * TOTP management for the signed-in owner/admin (flow shape read from better-auth 1.7.5
+ * dist): enable stores an *unverified* secret and returns { totpURI, backupCodes[] }; verify
+ * flips `verified` and `user.twoFactorEnabled` on the first code; disable requires the
+ * password and clears both.
+ * Reason: verify and disable ROTATE the current session server-side (new row + cookie, old
+ * row deleted), which is why the prunes below keep the *newest* session instead of the
+ * request token; enable and regenerateBackupCodes do not rotate and prune by token, and
+ * enable only stages a pending secret — the state change happens on activate.
+ * The actions re-check the guard themselves: a layout load cannot protect an action, because
+ * kit runs the action first.
  */
 
 function errorStatus(caught: APIError): string {
@@ -117,7 +111,7 @@ async function pruneToNewestSession(userId: string | undefined): Promise<void> {
 /**
  * `step` rides along on every failure so the page can keep the user inside the
  * activation flow: without it a failed activation used to drop the rendered
- * secret and force a full re-enable (B3.1 review).
+ * secret and force a full re-enable.
  */
 function formError(caught: unknown, fallback: string, step: string, action: string) {
 	if (caught instanceof APIError) {
@@ -698,7 +692,7 @@ export const actions: Actions = {
 
 			// This endpoint does NOT rotate the session, so the request token is
 			// still alive and can be kept precisely. Rotating recovery codes should
-			// not leave older sessions behind (B3.1 review).
+			// not leave older sessions behind.
 			const userId = event.locals.user?.id;
 			const currentToken = (event.locals.session as { token?: string } | null)?.token;
 			if (userId && currentToken) {

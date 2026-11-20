@@ -4,20 +4,17 @@ import { OVERLAY_FIXTURE_KEYS } from './overlay-fixture-keys';
 import { expectNoCriticalAxe, ORIGIN, psql } from './support';
 
 /**
- * CONTENT LIGHTBOX (3d, Q4/Q14 teeth): article images inside a rendered
- * markdown page become interactive controls - click opens the shared overlay
- * viewer, Esc closes it and focus returns to the image; an absolute-URL
- * (external) image opens WITHOUT any feed chrome; images inside links keep
- * their link behavior; broken images stay plain; SSR output carries no
- * enhancement markup; axe stays at zero critical violations with the
- * controls in place.
+ * CONTENT LIGHTBOX: article images inside a rendered markdown page become
+ * interactive controls - click opens the shared overlay viewer, Esc closes
+ * it and focus returns to the image; an absolute-URL (external) image opens
+ * without feed chrome; images inside links keep their link behavior; broken
+ * images stay plain; SSR output carries no enhancement markup; axe stays at
+ * zero critical violations with the controls in place.
  *
- * Fixtures: one `e2e-clbox` page whose zh-cn body references the three GIFs
- * published by `scripts/e2e-overlay-fixtures.ts` (one as a relative /i/ src,
- * one as an absolute http://localhost URL = the external branch, one inside
- * a markdown link) plus a well-formed but missing key (the broken case). No
- * new bytes are needed; a beforeAll probe skips with the fix command when
- * the bucket was wiped.
+ * Fixtures: one `e2e-clbox` page whose body references the three GIFs that
+ * `scripts/e2e-overlay-fixtures.ts` publishes (relative, absolute = external,
+ * inside a link) plus a well-formed but missing key (broken); a beforeAll
+ * probe skips with `pnpm ops dev e2e-fixtures` if the bucket was wiped.
  */
 const SLUG = 'e2e-clbox';
 
@@ -62,7 +59,7 @@ test.beforeAll(async () => {
 		await context.dispose();
 	}
 	if (!fixtureBytesReady) {
-		console.warn('fixture bytes missing - run `pnpm e2e:overlay-fixtures`');
+		console.warn('fixture bytes missing - run `pnpm ops dev e2e-fixtures`');
 	}
 });
 
@@ -71,7 +68,7 @@ test.afterAll(() => {
 });
 
 function requireBytes(): void {
-	test.skip(!fixtureBytesReady, 'fixture bytes missing - run `pnpm e2e:overlay-fixtures`');
+	test.skip(!fixtureBytesReady, 'fixture bytes missing - run `pnpm ops dev e2e-fixtures`');
 }
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
@@ -120,7 +117,7 @@ test.describe('content lightbox (3d)', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('dialog')).toBeVisible();
 		// The plain dialog DOM (sr-only title/description, hidden caption) is
-		// new real estate - scan it open, not only closed (review 3d, 07).
+		// new real estate - scan it open, not only closed.
 		await expectNoCriticalAxe(page, 'content-lightbox-open');
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('dialog')).toBeHidden();
@@ -162,9 +159,9 @@ test.describe('content lightbox (3d)', () => {
 		const html = await response.text();
 		// Element-shaped, not substring: the bare URL also ships inside the
 		// hydration payload, so `toContain` alone would stay green even if
-		// the <img> element were dropped (review 3d, 03 P2-6). The generic
+		// the <img> element were dropped. The generic
 		// escape keeps the pattern safe if a fixture key ever carries other
-		// metacharacters (review 3d round 2, 02 P3-1).
+		// metacharacters.
 		const escaped = KEY_INTERNAL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		expect(html).toMatch(new RegExp(`<img[^>]+src="/i/${escaped}"`));
 		expect(html).not.toContain('data-content-lightbox');

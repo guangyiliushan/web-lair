@@ -7,32 +7,24 @@ import type { CompilerOptions, Node as TypeScriptNode, SourceFile } from 'typesc
 import type { ESLint } from 'eslint';
 
 /**
- * Save gate (J-2, plan §5.4; grill R2-1): every check a job script must pass
- * before it may be written to the user layer. All checks are pure "parsing" -
- * user code is never executed here; the drain is the only executor (plan §5.1).
- *
- * The checks and why (all probed 2026-10-07; hardened by the J-2 review):
- *   1. name       - module-file safety (Windows device names, traversal),
- *                   bounded length, and the canonical-name invariant: a name
- *                   must map to its own file (`my.job` would land in
- *                   `my-job.ts`; `jobs-prune` would silently shadow the
- *                   `jobs.prune` builtin without a fork sidecar).
- *   2. typescript - parser + `erasableSyntaxOnly` diagnostics (TS 5.8+, the
- *                   option the TypeScript and Node docs pair for strip-only
- *                   mode). It is the only checker that reports line/column
- *                   for non-erasable syntax: node's `stripTypeScriptTypes`
- *                   throws WITHOUT a position.
- *   3. strip      - `module.stripTypeScriptTypes` is the runtime authority
- *                   (node's own amaro-based stripper). When it rejects and
- *                   the TS pass explained nothing, its message is the report.
- *   4. runtime    - constructs that pass stripping yet fail when node executes
- *                   the stripped ESM output: decorators, CJS globals
- *                   (`require` / `__dirname` / ...), and dynamic imports with
- *                   disallowed or non-literal specifiers.
- *   5. eslint     - static import allowlist (`no-restricted-imports`: only
- *                   `node:*` and `#jobs-sdk`; shared literal with the repo
- *                   eslint config via `import-policy.ts`), with an isolated
- *                   config - the repository config is never consulted.
+ * Save gate: every check a job script must pass before it may be written to
+ * the user layer. All checks are pure "parsing" — user code is never executed
+ * here; the drain is the only executor.
+ * 1. name - module-file safety (Windows device names, traversal), bounded
+ *   length, canonical-name invariant: `my.job` lands in `my-job.ts`
+ *   (`jobs-prune` would shadow the `jobs.prune` builtin without a fork sidecar).
+ * 2. typescript - parser + `erasableSyntaxOnly` (the option the TS and Node
+ *   docs pair for strip-only mode); the only checker reporting line/column,
+ *   because node's `stripTypeScriptTypes` throws WITHOUT a position.
+ * 3. strip - `module.stripTypeScriptTypes` is the runtime authority (node's
+ *   amaro stripper); when it rejects and the TS pass explained nothing, its
+ *   message is the report.
+ * 4. runtime - constructs that pass stripping yet fail in node: decorators,
+ *   CJS globals (`require` / `__dirname`), dynamic imports with non-literal
+ *   specifiers.
+ * 5. eslint - static import allowlist (only `node:*` and `#jobs-sdk`, literal
+ *   shared with the repo eslint config via `import-policy.ts`) under an
+ *   isolated config — the repository config is never consulted.
  */
 
 export interface GateError {
@@ -53,12 +45,12 @@ export interface GateReport {
 const MAX_JOB_NAME_LENGTH = 64;
 
 /**
- * Name rules (plan §5.4): module-file safe, traversal safe, bounded length,
- * and canonical (J-2 review F1): a registered name always passes; a user-only
- * name must be dot-free and must not alias a builtin's module file. Without
- * this, saving `jobs-prune` would overwrite the `jobs.prune` builtin's user
- * file as a plain "user" job - no fork sidecar, no upgrade baseline - and
- * `my.job` would silently live in `my-job.ts` under a different identity.
+ * Name rules: module-file safe, traversal safe, bounded length, and
+ * canonical - a registered name always passes; a user-only name must be
+ * dot-free and must not alias a builtin's module file. Without this, saving
+ * `jobs-prune` would overwrite the `jobs.prune` builtin's user file as a
+ * plain "user" job - no fork sidecar, no upgrade baseline - and `my.job`
+ * would silently live in `my-job.ts` under a different identity.
  */
 export function checkJobName(name: string): GateError[] {
 	const errors: GateError[] = [];
@@ -99,9 +91,7 @@ export function checkJobName(name: string): GateError[] {
 	return errors;
 }
 
-// ---------------------------------------------------------------------------
 // TypeScript diagnostics (positions for everything strip-only rejects)
-// ---------------------------------------------------------------------------
 
 type TsModule = typeof import('typescript');
 let tsModulePromise: Promise<TsModule> | null = null;
@@ -158,9 +148,7 @@ async function checkTypeScript(code: string): Promise<GateError[]> {
 	});
 }
 
-// ---------------------------------------------------------------------------
 // Type stripping (runtime authority; no positions - probed)
-// ---------------------------------------------------------------------------
 
 /**
  * Reported only when TypeScript explained nothing (see `runSaveGate`). The TS
@@ -187,9 +175,7 @@ function checkStrip(code: string): GateError[] {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Runtime residue: passes stripping, fails on execution
-// ---------------------------------------------------------------------------
 
 /**
  * CJS globals that `@types/node` declares globally but that do not exist in
@@ -230,18 +216,18 @@ function collectBoundNames(ts: TsModule, sourceFile: SourceFile): Set<string> {
 }
 
 /**
- * Skip identifiers that are names, not references (property keys etc.).
- * Expanded by the J-2 review round 2 (D4): destructuring renames, interface /
- * class member names, labels and `typeof X` type queries are names or type
- * positions - flagging them rejected legitimate scripts.
+ * Skip identifiers that are names, not references (property keys etc.):
+ * destructuring renames, interface / class member names, labels and
+ * `typeof X` type queries are names or type positions - flagging them
+ * rejected legitimate scripts.
  */
 function isResidueReference(ts: TsModule, node: import('typescript').Identifier): boolean {
 	const parent = node.parent;
 	if (!parent) return false;
 	// The call-expression arm owns `require(...)`; reporting its callee here
-	// again double-reported the same site (J-2 review round 2, D4). Only
-	// `require` is skipped - `exports('x')` in callee position is a real
-	// runtime reference and stays flagged (round 3, P3-1).
+	// again double-reported the same site. Only `require` is skipped -
+	// `exports('x')` in callee position is a real runtime reference and
+	// stays flagged.
 	if (ts.isCallExpression(parent) && parent.expression === node && node.text === 'require') {
 		return false;
 	}
@@ -345,9 +331,7 @@ async function checkRuntimeResidue(code: string): Promise<GateError[]> {
 	return errors;
 }
 
-// ---------------------------------------------------------------------------
 // Import policy (isolated eslint config - repo config never consulted)
-// ---------------------------------------------------------------------------
 
 let eslintPromise: Promise<ESLint> | null = null;
 
@@ -384,9 +368,7 @@ async function checkEslintImports(code: string): Promise<GateError[]> {
 		}));
 }
 
-// ---------------------------------------------------------------------------
 // Gate
-// ---------------------------------------------------------------------------
 
 /**
  * Run every check over a candidate script. The name is checked independently

@@ -28,11 +28,11 @@
 	interface FooterProps {
 		/** Optional custom navigation sections; falls back to localized defaults */
 		sections?: FooterSection[];
-		/** ICP 备案号 (for China-based sites) */
+		/** ICP filing number (for China-based sites) */
 		icpNumber?: string;
 		/** Online visitor count (optional) */
 		onlineCount?: number;
-		/** Default-page links for the About group (pages line P1b; layout-provided) */
+		/** Default-page links for the About group (layout-provided) */
 		pages?: FooterLink[];
 		/** Additional CSS classes appended to the root footer element */
 		class?: string;

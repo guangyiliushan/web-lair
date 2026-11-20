@@ -25,7 +25,7 @@ import IconStar from '@tabler/icons-svelte-runes/icons/star';
 import IconSun from '@tabler/icons-svelte-runes/icons/sun';
 
 /**
- * Nav icon whitelist (notes plan §8.6 / pages line "icon whitelist"): topic
+ * Nav icon whitelist: topic
  * and page rows store a tabler icon NAME (kebab), but dynamic menu data
  * crosses the load serialisation boundary where components cannot travel -
  * so the name is resolved here, client-side, against a curated set.
@@ -66,7 +66,7 @@ export const NAV_ICON_NAMES = Object.keys(NAV_ICON_WHITELIST);
  * Resolve a stored icon name; unknown/null names yield null (no crash).
  * `Object.hasOwn` guard: the whitelist is a plain object, so inherited keys
  * like 'constructor' or '__proto__' must not resolve to truthy
- * non-components (Svelte would treat them as component refs; review finding).
+ * non-components (Svelte would treat them as component refs).
  */
 export function navIcon(name: string | null | undefined): Component | null {
 	if (!name || !Object.hasOwn(NAV_ICON_WHITELIST, name)) return null;

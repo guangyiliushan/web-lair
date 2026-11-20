@@ -3,22 +3,18 @@ import { zhCnLocale } from './locale-fixture';
 import { psql } from './support';
 
 /**
- * P3-a routing nails (roadmap W1 #1, ledger §9.20.2) against the built site:
- *
+ * Routing nails against the built site:
  *   /              -> 200                (cookie-driven homepage, exempt)
  *   /account       -> 200                (tool page, exempt)
  *   /en/posts/X    -> 200                (canonical content URL)
  *   /posts/X       -> 307 -> /en/posts/X (document requests canonicalise)
  *   /en            -> 404                (bare locale resolves to no route)
- *
- * plus the read-side minimum: list/detail on seeded rows (with language-leak,
- * pinned-card and excerpt teeth), the missing-language 404 hint (filtered to
- * visible languages only), scheduled-in-future invisibility, a language
- * switch on a content page (exactly one document navigation) and the
- * canonical chrome links (the SPA canonicalisation path now lives in the
- * P3-b pages spec, exercised through an in-content relative link).
- * Fixtures live on the shared dev database under the `e2e-p3a%` slug prefix
- * and are cleaned in beforeAll/afterAll.
+ * plus the read-side minimum: list/detail on seeded rows (language-leak,
+ * pinned-card, excerpt teeth), the missing-language 404 hint (visible
+ * languages only), scheduled-in-future invisibility, a content-page language
+ * switch with exactly one document navigation, and the canonical chrome
+ * links; the SPA canonicalisation path lives in post-p3b-pages. Fixtures are
+ * `e2e-p3a%` slugs on the shared dev database, cleaned in beforeAll/afterAll.
  */
 
 const CATEGORY_ID = '00000000-0000-7000-8000-0000000003a1';
@@ -254,9 +250,8 @@ test.describe('P3-a routing nails', () => {
 		await expect(trigger).toBeVisible();
 		await trigger.hover();
 		await expect(page.getByTestId('post-ai-card')).toContainText('Mostly AI');
-		// The visual axis was removed (ledger §30): the card shows the writing
-		// claim and the help detail only — asserting a visuals row would pin a
-		// retired field.
+		// The card shows the writing claim and the help detail only — do not
+		// assert a visuals row; that field is retired.
 		await expect(page.getByTestId('post-ai-card')).not.toContainText('visuals');
 		await expect(page.getByTestId('post-ai-card')).toContainText('ideas, wording');
 	});
@@ -391,12 +386,12 @@ test.describe('P3-a read side', () => {
 	test('the chrome Posts link is canonical: SPA navigation without a document load', async ({
 		page
 	}) => {
-		// P3-b unified the chrome links through siteHref: the header link now
+		// The chrome links were unified through siteHref: the header link now
 		// carries the locale, so clicking it is a plain SPA navigation. The
 		// remaining canonicalisation trigger (relative links inside article
-		// markdown) is covered by the P3-b pages spec.
+		// markdown) is covered by the post-p3b-pages spec.
 		await page.goto(`/en/posts/${SLUG_MAIN}`);
-		// Hydration probe (review finding: a fixed sleep raced hydration under
+		// Hydration probe (a fixed sleep raced hydration under
 		// load): the language switcher only opens once handlers are live, so a
 		// successful open-and-close means the next click is router-intercepted.
 		await openSwitcher(page, 'Language');

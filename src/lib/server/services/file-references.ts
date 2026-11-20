@@ -6,41 +6,11 @@ import { files } from '../db/content/index.ts';
 import { fileReferences, type FileRefType } from '../db/system/index.ts';
 import { I_KEY_PATTERN } from '../../media/keys.ts';
 
-/**
- * Reference maintenance (storage line §4.6; ST-3 3b1). The write side lives
- * in the SAME transaction as the content write (Q15): save / publish /
- * discard (posts + notes + pages) and page hard-delete call
- * `syncFileReferences` with the content's bare `/i/<key>` set. Draft-phase
- * references are keyed by the draft's OWN identity (`{draft, draftId}`;
- * ST-3 3b2), so a save never touches the published target's set: publish
- * re-keys the content to `{post|note|page, id}` first and then clears the
- * draft scope, and discard restores the target set and clears the draft
- * scope.
- *
- * Empty-desired contract (3b2): passing `[]` clears the ENTIRE scope in one
- * call - the remove branch deletes every reference of `(type, id)` and
- * re-evaluates the status machine. Draft discard and page hard-delete use
- * this form directly; there is no separate "clear" helper.
- *
- * Deleting `drafts` rows (publish, discard, any future maintenance path)
- * MUST pair with a same-transaction `syncFileReferences(tx, {type: 'draft',
- * id}, [])`, otherwise the draft's references become orphans that audit
- * check (4) reports and no cleaner can attribute.
- *
- * Concurrency contract (review round 1, 2026-10-13):
- * - the resolve SELECT takes `FOR KEY SHARE` on the registry rows, so a
- *   concurrent `deleteFile` (DELETE/FOR UPDATE) waits for this transaction and
- *   the FK INSERT can no longer raise 23503. An in-transaction `catch` would
- *   be a lie anyway: postgres.js aborts the whole transaction on ANY
- *   statement error even when the application caught it (file 3b1 review).
- * - the attach update is unconditional (an already-attached file used to make
- *   it a zero-row no-op that took no lock) and the remove branch locks its
- *   candidates `FOR NO KEY UPDATE` before deciding the detach - together they
- *   serialize concurrent attach vs detach so `status` cannot drift against
- *   the Q6 matrix. The KEY SHARE -> NO KEY UPDATE upgrade inside one
- *   transaction is exempt from self-conflict (heap-layer upgrade), so the
- *   attach update never waits on the resolve above.
- */
+// Reference maintenance: the write side runs in the SAME transaction as the content write.
+// Passing `[]` clears the ENTIRE scope; a `drafts` delete MUST pair with a same-transaction call,
+// or its references become orphans that audit check (4) reports.
+// Concurrency: resolve takes `FOR KEY SHARE` and attach is unconditional; see
+// `file-references.test.ts › "adds a reference: KEY SHARE resolve + unconditional attach update"`.
 
 /**
  * Transaction-or-db executor (same structural shape as post-drafts).
@@ -62,7 +32,7 @@ export function keysFromContent(content: string | null | undefined): string[] {
 
 /**
  * `keysFromContent` over a per-locale jsonb body map (pages): every locale's
- * markdown is scanned and the key sets union (3b2 backfill; the mention scan
+ * markdown is scanned and the key sets union (the mention scan
  * flattens the same way).
  */
 export function keysFromLocalizedContent(
@@ -79,7 +49,7 @@ export function keysFromLocalizedContent(
 
 /**
  * Differential maintenance of `file_references` for one content target plus
- * the file status machine (Q6 ruling): refs > 0 -> `attached`; == 0 and the
+ * the file status machine: refs > 0 -> `attached`; == 0 and the
  * row WAS `attached` -> `detached` + a `now()` anchor; `pending` stays
  * `pending`. Desired keys with no registry row are skipped (the file was
  * removed before this save); the skip is warned so a dangling image URL in

@@ -3,21 +3,18 @@ import { zhCnLocale } from './locale-fixture';
 import { approveQueueRow, bootstrapReader, psql, valkeyAlive, valkeyDel } from './support';
 
 /**
- * Comment P3a acceptance (pages plan T7): guest guidance, submit -> pending,
- * approved-only reading surface, two-level render, pin/owner badges, owner
- * auto-approve, the throttle window, the queue's post/note target display,
- * the no-JS submit path and keyboard reachability.
- *
- * Runs against the production preview, the live database and the Valkey
- * limiter; fixture rows are namespaced `e2e-cmt` and removed in teardown.
- * Preconditions: `web-lair-db-1` up (fixtures), `web-lair-valkey-1` up for
- * the throttle case (skipped otherwise - fail-open makes it moot), port 4173
- * free (do not run alongside another spec file's server).
- *
- * The file is a serial chain (reader -> owner approve -> ...): running single
- * tests out of order will not see the earlier steps' data. Auth fixtures are
- * memoised per account to keep the shared better-auth path-bucket limiter
- * (3 per 10s per path) out of other spec files' way.
+ * Comment P3a acceptance: guest guidance, submit -> pending, approved-only
+ * reading surface, two-level render, pin/owner badges, owner auto-approve,
+ * the throttle window, the queue's post/note target display, the no-JS
+ * submit path and keyboard reachability.
+ * Runs against the production preview, live database and Valkey limiter;
+ * fixtures are namespaced `e2e-cmt` and removed in teardown.
+ * Preconditions: `web-lair-db-1` and `web-lair-valkey-1` (throttle case,
+ * skipped otherwise) up; port 4173 free - one preview server per run.
+ * Serial chain (reader -> owner approve -> ...): single tests run out of
+ * order miss the earlier steps' data. Auth fixtures are memoised per
+ * account so the shared better-auth path bucket (see support.ts) stays
+ * quiet.
  */
 const CATEGORY = '00000000-0000-7000-8000-0000000000c1';
 const POST = '00000000-0000-7000-8000-0000000000c2';
@@ -47,7 +44,7 @@ const T_RL2 = 'e2e-cmt 节流二';
 const T_RL3 = 'e2e-cmt 节流三';
 
 /** Root-composer submit, scoped to the ?/comment form: with an inline reply
- *  composer open, a page-level role locator would be ambiguous (UI review). */
+ *  composer open, a page-level role locator would be ambiguous. */
 function rootSubmit(page: Page) {
 	return page.locator('form[action="?/comment"]').getByRole('button', { name: '发表' });
 }
@@ -117,8 +114,7 @@ test.afterAll(async ({}, testInfo) => {
 
 /* ── auth fixtures ──────────────────────────────────────────────────────── */
 
-// bootstrapReader lives in support.ts (shared with comment-p4 - pre-release
-// review 04-F4).
+// bootstrapReader lives in support.ts (shared with comment-p4).
 
 /**
  * Memoised signed-in contexts: one auth round per account for the whole file
@@ -147,7 +143,7 @@ async function guestContext(browser: Browser) {
 	return browser.newContext({ storageState: zhCnLocale.storageState });
 }
 
-/* ── T7 acceptance ──────────────────────────────────────────────────────── */
+/* ── acceptance ──────────────────────────────────────────────────────── */
 
 test('guest: approved only, two-level render, pin/owner badges, login prompt', async ({ page }) => {
 	await page.goto(POST_PATH);

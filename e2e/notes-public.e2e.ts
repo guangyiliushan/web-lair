@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { psql, valkeyAlive, valkeyDel } from './support';
 
 /**
- * N1 public-surface acceptance nails (notes plan §3.5 items 1-3 and 6)
+ * Public-surface acceptance nails
  * against the built site: the list/topic/detail pages on seeded rows, the
  * missing-language 404 hint, the retired-slug 301, and the full password
  * gate - locked shell (body and metadata absent from the DOM), wrong-password
@@ -210,7 +210,7 @@ test.describe('N1 password gate', () => {
 		await page.goto(`/en/notes/${SLUG_GATED}`);
 		await unlock(page, GATE_PASSWORD);
 		await expect(page.getByText(GATED_SECRET)).toBeVisible();
-		// The diary metadata returns with the unlock (review finding: only the
+		// The diary metadata returns with the unlock (only the
 		// body used to be re-read, so mood/weather/location stayed missing).
 		await expect(page.getByText(GATED_LOCATION)).toBeVisible();
 		await expect(page.getByText('Bad')).toBeVisible();

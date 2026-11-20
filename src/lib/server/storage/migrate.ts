@@ -3,24 +3,18 @@ import type { ObjectStoragePort } from './port.ts';
 import { VARIANT_NAMES, variantKeyFor } from '../../media/keys.ts';
 
 /**
- * Provider migration engine (W7.4, decision Q13).
+ * Migration engine: the unit of work is the `files` registry, never a bucket
+ * listing. Canonical objects are content-addressed (`<sha[0:2]>/<sha256>.<ext>`),
+ * so the key states the hash it must have; variants are derived keys with no
+ * independent truth. A copy proves itself: source GET -> sha256 (match key/DB
+ * hash) -> target PUT -> target GET -> sha256 -> compare. Re-running is the
+ * resume mechanism: an object already on the target with the right bytes is
+ * verified, not copied again. Nothing deletes from the source - the old
+ * provider stays readable until an operator removes it.
  *
- * The unit of work is the `files` registry, never a bucket listing: every
- * canonical object is content-addressed (`<sha[0:2]>/<sha256>.<ext>`) so its
- * key states the hash it must have, and its variants are derived keys with no
- * independent truth. A copy therefore proves itself:
- *
- *   source GET → sha256 → (canonical) compare with the key/DB hash
- *               → target PUT → target GET → sha256 → compare
- *
- * Re-running is the resume mechanism: an object already on the target with the
- * right bytes is verified, not copied again. Nothing here deletes from the
- * source — the old provider stays readable until an operator removes it
- * explicitly (Q13).
- *
- * Not covered, deliberately (registered): `maps/*.pmtiles` objects are not in
- * `files` (published by `pnpm maps:publish`), so a provider switch needs that
- * script re-run against the new provider.
+ * Not covered, deliberately: `maps/*.pmtiles` objects are not in `files`
+ * (published by `pnpm ops maps publish`); a provider switch re-runs that script
+ * against the new provider.
  */
 
 export interface MigrationSourceRow {

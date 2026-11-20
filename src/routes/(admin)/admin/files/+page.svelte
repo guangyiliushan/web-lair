@@ -61,12 +61,10 @@
 
 	const LIST_PATH = '/admin/files';
 
-	/**
-	 * Same column descriptor as every other admin list: head and cells share it.
-	 * Each of the five filters sits in the head cell of the column it drives —
-	 * the head is two rows here because five bare controls in one line is too
-	 * tight to read.
-	 */
+	// Same column descriptor as every other admin list: head and cells share it.
+	// Each of the five filters sits in the head cell of the column it drives —
+	// the head is two rows here because five bare controls in one line is too
+	// tight to read.
 	/** Query string for a filter change; `''` when it clears every filter. */
 	function querySearch(patch: Record<string, string | undefined>): string {
 		const params = new SvelteURLSearchParams();
@@ -172,7 +170,7 @@
 	}
 
 	/**
-	 * One-shot flash (round-2 review): `?deleted=1` is consumed from the URL
+	 * One-shot flash: `?deleted=1` is consumed from the URL
 	 * via replaceState, so a refresh / back-nav cannot replay a stale banner;
 	 * the delete dialog also closes on success. Same-route redirects keep
 	 * this component mounted, so the param is WATCHED rather than read once.
@@ -196,9 +194,9 @@
 	const ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.avif,.heic,.heif,.tif,.tiff,.pdf,.zip,.txt,.md';
 
 	/**
-	 * Public content URL: webp `@full` for transcoded photos, the ORIGINAL
-	 * key for GIFs (plan §4.3 pass-through — the original is the public tier) and for
-	 * attachments (public once registered; /i enforces the registry check).
+	 * Public content URL: webp `@full` for transcoded photos, the ORIGINAL key for
+	 * GIFs (pass-through: the original is the public tier) and for attachments
+	 * (public once registered; /i enforces the registry check).
 	 */
 	function publicUrl(row: FileRow): string {
 		if (row.mimeType === 'image/gif') return `/i/${row.objectKey}`;
@@ -424,7 +422,7 @@
 	<section class="mx-4 rounded-xl border bg-background p-4 sm:mx-6 lg:mx-8">
 		<h2 class="mb-1 text-sm font-medium">{m.admin_files_audit_title()}</h2>
 		<p class="mb-3 text-xs text-muted-foreground">
-			{m.admin_files_audit_desc_before()}<code>pnpm media:purge</code
+			{m.admin_files_audit_desc_before()}<code>pnpm ops media purge</code
 			>{m.admin_files_audit_desc_after()}
 		</p>
 		<div class="flex flex-wrap gap-3">

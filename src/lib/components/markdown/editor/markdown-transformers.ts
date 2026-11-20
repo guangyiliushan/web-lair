@@ -1,18 +1,13 @@
-/**
- * 编辑器自定义 Markdown Transformer 集合。
- *
- * Lexical 的 markdown 往返（$convertToMarkdownString / $convertFromMarkdownString）
- * 只认识已注册 Transformer 的节点——缺少 Transformer 的自定义节点在往返中会丢失。
- *
- * 本模块为 TagNode（`<tag>x</tag>`）与 AlertNode（`> [!NOTE] …`）提供：
- * - 导出（Lexical 树 → Markdown）
- * - 导入（Markdown → Lexical 树）
- * - Alert 嵌套内容的 editorState JSON ↔ Markdown 互转助手
- *
- * 参考：
- * - https://lexical.dev/docs/packages/lexical-markdown
- * - @lexical/markdown@0.46.0 MultilineElementTransformer（regExpStart/regExpEnd/linesInBetween）
- */
+// The editor's Markdown transformer set.
+//
+// Lexical's round-trip ($convertToMarkdownString / $convertFromMarkdownString) only
+// knows nodes with a registered transformer, so a custom node without one is dropped:
+// EDITOR_TRANSFORMERS serves the main editor and NESTED_EDITOR_TRANSFORMERS the
+// nested alert/detail editors.
+//
+// References:
+// - https://lexical.dev/docs/packages/lexical-markdown
+// - @lexical/markdown@0.46.0 MultilineElementTransformer（regExpStart/regExpEnd/linesInBetween）
 import {
 	createEditor,
 	$createParagraphNode,
@@ -147,8 +142,8 @@ export const spoilerTransformer: TextMatchTransformer = {
 		if (!$isSpoilerNode(node)) return null;
 		// Canonical serialization: exportFormat applies the core's escaping,
 		// code-span delimiters and nest order, matching what the render side
-		// expects (batch A review, F3). Formatted spoilers still re-import
-		// without their formats — registered, see batch-A review register.
+		// expects. Formatted spoilers still re-import
+		// without their formats.
 		return '||' + exportFormat(node, node.getTextContent()) + '||';
 	},
 	type: 'text-match'
@@ -182,11 +177,12 @@ export const mentionTransformer: TextMatchTransformer = {
 // ── HR：`---` / `***` / `___` ↔ HorizontalRuleNode ──
 
 /**
- * 水平分割线 Transformer。
+ * Horizontal rule transformer.
  *
- * 0.46 的 @lexical/markdown 不再内置 HR transformer（HorizontalRuleNode 的
- * getTextContent() 返回 '\n'），缺失时 $convertToMarkdownString 会静默丢弃
- * 分割线，导致保存后 `---` 消失。仿上游 playground 的 HR transformer 实现。
+ * @lexical/markdown 0.46 no longer bundles an HR transformer (HorizontalRuleNode's
+ * getTextContent() returns '\n'); without one $convertToMarkdownString silently
+ * drops the rule, so `---` vanishes after saving. Mirrors the upstream
+ * playground's HR transformer.
  */
 export const hrTransformer: ElementTransformer = {
 	dependencies: [HorizontalRuleNode],
@@ -199,7 +195,8 @@ export const hrTransformer: ElementTransformer = {
 		void isImport;
 		const hr = $createHorizontalRuleNode();
 		parentNode.replace(hr);
-		// 打字路径且分割线位于文末时，补一个空段落承接光标
+		// Typing path with the rule at the end of the document: add an empty
+		// paragraph to hold the cursor
 		if (!isImport && !hr.getNextSibling()) {
 			const paragraph = $createParagraphNode();
 			hr.insertAfter(paragraph);
@@ -212,12 +209,13 @@ export const hrTransformer: ElementTransformer = {
 // ── Image：`![alt](src)` ↔ ImageNode ──
 
 /**
- * 图片 Transformer（整行独立图片 ↔ 块级 ImageNode）。
+ * Image transformer (a standalone full-line image ↔ block-level ImageNode).
  *
- * 已知限制（有意为之）：
- * - 仅支持块级独立图片（`![...](...)` 独占一行）；段落内联的
- *   `![...](...)` 文本保持原样（渲染管线会转为 <img>）
- * - alt 含 `]` 或 src 含 `)` 时往返会失真（罕见场景，不转义）
+ * Known limitations (deliberate):
+ * - Only block-level standalone images (`![...](...)` alone on a line); an inline
+ *   `![...](...)` inside a paragraph stays literal text (the render pipeline turns
+ *   it into an <img>)
+ * - alt text containing `]` or src containing `)` does not round-trip (rare, not escaped)
  */
 export const imageTransformer: ElementTransformer = {
 	dependencies: [ImageNode],
@@ -242,7 +240,8 @@ export const imageTransformer: ElementTransformer = {
 		}
 		const image = $createImageNode(src, alt, tail);
 		parentNode.replace(image);
-		// 打字路径且图片位于文末时，补一个空段落承接光标
+		// Typing path with the image at the end of the document: add an empty
+		// paragraph to hold the cursor
 		if (!isImport && !image.getNextSibling()) {
 			const paragraph = $createParagraphNode();
 			image.insertAfter(paragraph);
@@ -252,12 +251,12 @@ export const imageTransformer: ElementTransformer = {
 	type: 'element'
 };
 
-// ── Table：GFM pipe 表格 ↔ TableNode ──
+// ── Table: GFM pipe table ↔ TableNode ──
 
-/** 一行 pipe 表格（如 `| a | b |`） */
+/** A single pipe-table row (e.g. `| a | b |`) */
 const TABLE_ROW_REGEX = /^\s*\|.*\|\s*$/;
 
-/** 解析一行 pipe 表格为单元格文本数组，处理 `\|` 转义 */
+/** Parse one pipe-table row into cell texts, handling `\|` escapes */
 function parseTableRow(line: string): string[] {
 	const content = line.trim().replace(/^\|/, '').replace(/\|$/, '');
 	const cells: string[] = [];
@@ -278,7 +277,7 @@ function parseTableRow(line: string): string[] {
 	return cells;
 }
 
-/** 单元格 → 单行 markdown（保留行内格式，折叠换行，转义 `|`） */
+/** Cell → single-line markdown (keeps inline formatting, folds newlines, escapes `|`) */
 function tableCellToMarkdown(
 	cell: TableCellNode,
 	exportChildren: (node: TableCellNode) => string
@@ -287,12 +286,13 @@ function tableCellToMarkdown(
 }
 
 /**
- * 单元格行内 markdown → 节点规格树（temp editor 解析）。
+ * Cell inline markdown → node spec tree (parsed by the temp editor).
  *
- * 表格导入走 handleImportAfterStartMatch 自定义路径，不经过行内
- * transformer 管线；单元格文本若直接建纯文本节点，粗体/行内代码/链接
- * 等行内语法会保持字面。因此借 temp editor 完整解析，
- * 再按规格树在真实编辑器中重建（跨编辑器不传递节点实例）。
+ * Table import takes the custom handleImportAfterStartMatch path and never goes
+ * through the inline transformer pipeline; building plain text nodes from cell
+ * text would leave bold / inline code / links literal. So the temp editor parses
+ * the cell in full and the real editor rebuilds the nodes from the spec tree
+ * (node instances cannot be transferred across editors).
  */
 function inlineMarkdownToSpecs(markdown: string): SpecNode[] {
 	const editor = getNestedTempEditor();
@@ -323,29 +323,30 @@ function inlineMarkdownToSpecs(markdown: string): SpecNode[] {
 }
 
 /**
- * GFM pipe 表格 Transformer。
+ * GFM pipe table transformer.
  *
- * - 导入：0.46 新增的 handleImportAfterStartMatch 钩子——header 行起、
- *   连续 `|` 行止；必须有 `| --- |` 分隔行才视为表格（否则回落为普通文本）。
- *   单元格行内语法（粗体/斜体/行内代码/链接）经 temp editor 完整解析。
- * - 导出：遍历行列拼 pipe 表格，首行后补分隔行；单元格用 exportChildren
- *   保留行内格式（粗体/斜体/行内代码等），多段落折叠为单行。
- *
- * 已知限制：列对齐（`:---:`）、跨行/跨列合并不参与 markdown 往返；
- * 表头状态亦不持久——GFM pipe 语法必须首行后跟分隔行才能识别为表格，
- * 因此导出无条件补 `| --- |`、导入固定首行为表头，TableCellMenu 的
- * "切换表头"在保存/重载后会还原为首行表头（文本内容不受影响）。
+ * Import: the 0.46 handleImportAfterStartMatch hook starts at the header row and stops
+ * at the last consecutive `|` row; the second line must be a `| --- |` divider or the
+ * block falls back to plain text, and cell inline syntax is parsed in full by the temp
+ * editor.
+ * Export: rows and columns walk into a pipe table; cells keep inline formatting through
+ * exportChildren, and multiple paragraphs fold into one line.
+ * Limitation: alignment (`:---:`) and rowspan/colspan take no part in the round-trip,
+ * and the header state is not persisted — GFM pipe syntax needs a divider after row one,
+ * so export appends `| --- |`, import reads row one as the header, and TableCellMenu's
+ * "toggle header" reverts after save/reload (the text itself is unaffected).
  */
 export const tableTransformer: MultilineElementTransformer = {
 	dependencies: [TableNode, TableRowNode, TableCellNode],
 	regExpStart: TABLE_ROW_REGEX,
 	regExpEnd: { regExp: /^(?!\s*\|)/, optional: true },
 	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
-		// 第二行必须是分隔行，否则不是表格（返回 null 交给后续 transformer）
+		// The second line must be the divider row, otherwise this is not a table
+		// (return null, letting later transformers try)
 		const dividerLine = (lines[startLineIndex + 1] ?? '').trim();
 		if (!isTableRowDivider(dividerLine)) return null;
 
-		// 收集连续表格行（含 header 与分隔行）
+		// Collect the consecutive table rows (header and divider included)
 		const rawRows: string[] = [lines[startLineIndex], lines[startLineIndex + 1]];
 		let i = startLineIndex + 2;
 		while (i < lines.length && TABLE_ROW_REGEX.test(lines[i])) {
@@ -355,7 +356,7 @@ export const tableTransformer: MultilineElementTransformer = {
 
 		const table = $createTableNode();
 		rawRows.forEach((line, rowIndex) => {
-			if (rowIndex === 1) return; // 分隔行不生成数据行
+			if (rowIndex === 1) return; // the separator row yields no data row
 			const row = $createTableRowNode();
 			for (const text of parseTableRow(line)) {
 				const cell = $createTableCellNode(
@@ -363,7 +364,7 @@ export const tableTransformer: MultilineElementTransformer = {
 				);
 				const paragraph = $createParagraphNode();
 				if (text) {
-					// 行内 markdown（粗体/斜体/行内代码/链接）完整解析
+					// Inline markdown (bold/italic/inline code/links) parsed in full
 					for (const spec of inlineMarkdownToSpecs(text)) {
 						paragraph.append(nodeFromSpecTree(spec));
 					}
@@ -374,11 +375,11 @@ export const tableTransformer: MultilineElementTransformer = {
 			table.append(row);
 		});
 		rootNode.append(table);
-		// 返回最后消费的行下标
+		// Return the index of the last consumed line
 		return [true, i - 1];
 	},
 	replace: () => {
-		// 导入由 handleImportAfterStartMatch 处理；打字快捷输入不转换表格
+		// Import is handled by handleImportAfterStartMatch; typed shortcut input never converts tables
 		return false;
 	},
 	export: (node, exportChildren) => {
@@ -399,7 +400,7 @@ export const tableTransformer: MultilineElementTransformer = {
 	type: 'multiline-element'
 };
 
-// ── Alert: `> [!NOTE] title …` → AlertNode(spec §3.1)──
+// ── Alert: `> [!NOTE] title …` → AlertNode ──
 
 /** A line opening a blockquote alert; the marker itself is parsed in the handler. */
 const ALERT_START_REGEX = /^>\s?\[!/;
@@ -409,28 +410,12 @@ const ALERT_END_REGEX = /^(?!>)/;
 const QUOTE_PREFIX_REGEX = /^>\s?/;
 
 /**
- * 嵌套编辑器内容使用的 transformer 子集。
+ * Internal step of {@link normalizeMarkdownForImport}; not exported.
  *
- * 嵌套编辑器不注册 TagNode/AlertNode（防无限嵌套），
- * 因此 alert 内部的 markdown 使用标准 transformer 解析。
- * HR 节点已注册（见 NESTED_EDITOR_NODES），补上其 transformer 保证 `---` 往返。
+ * The core CHECK_LIST regex matches `[X]` case-insensitively but compares the state as
+ * `match[3] === 'x'`, so an uppercase box silently imports unchecked and the next
+ * export rewrites `- [X]` to `- [ ]`; lowercase it on list lines before importing.
  */
-/**
- * Counterpart of the core markdown export's safety escaping: the exporter
- * escapes markdown-significant punctuation (`a_b` -> `a\_b`) but the core's
- * plain-text import path never unescapes it, so repeated save/load cycles
- * re-escape the accumulated backslashes (no fixpoint). This mirrors the core's
- * own unescapeText rule (MarkdownImport text path) and skips code so literal
- * backslashes inside code spans/blocks stay intact.
- */
-/**
- * The core's CHECK_LIST regex matches `[X]` case-insensitively
- * (CHECKLIST_REGEX has /i) but its checked-state comparison is
- * `match[3] === 'x'` — case-sensitive — so an uppercase box silently
- * imports as unchecked and the next export rewrites `- [X]` to
- * `- [ ]`. Lowercase the marker on list lines before importing.
- */
-/** Internal step of {@link normalizeMarkdownForImport}; not exported. */
 function normalizeChecklistMarkers(markdown: string): string {
 	// No regex here on purpose: the core's CHECK_LIST shape needs a
 	// whitespace class that is awkward to spell in a literal and easy to
@@ -455,24 +440,16 @@ function normalizeChecklistMarkers(markdown: string): string {
 }
 
 /**
- * Input normalization for every editor import boundary (main editor and the
- * nested temporary editors).
- *
- * CRLF content comes from the FormData transport (HTML entry-list rules
- * normalize field values). Line-anchored element transformers fail on the
- * trailing `\r` - the image rule's `$` anchor degraded an image to "!" +
- * link text on reopen (caught by the refs-lifecycle e2e) - so normalize to
- * LF here.
- *
- * A `\r` also used to double as the whitespace some bare marker lines need
- * (`- [ ]`, `[ ]`, `-`, `#`, `>` - core CHECK_LIST/QUOTE regExps want a
- * trailing space): those lines get one space before the CRs go, so the
- * pre-fix and post-fix parses agree for content stored through the form.
- * Two guards keep that pass honest (review round 2): lone CRs are promoted
- * to CRLF first (a lone `\r` hides its line end from the padding match),
- * and lines inside ``` / ~~~ fences are returned byte-identical (a fence
- * body line that happens to be a bare marker - diff fragments, `#` comment
- * lines in examples - must not be silently rewritten on open+save).
+ * normalizeMarkdownForImport normalizes input at every editor import boundary (main
+ * editor and the nested temporary editors).
+ * CRLF content comes from the FormData transport and line-anchored transformers fail on
+ * the trailing `\r` (the image rule's `$` anchor degraded an image to "!"+ link text on
+ * reopen — refs-lifecycle e2e). A bare marker line (`- [ ]`, `-`, `#`, `>`) additionally
+ * gets one trailing space, which the core CHECK_LIST/QUOTE regexps require, so the parses
+ * agree before and after the fix; the space goes before the CRs do.
+ * Two guards: lone CRs are promoted to CRLF first, and lines inside ``` / ~~~ fences come
+ * back byte-identical, so a fence body that is itself a bare marker (diff fragments, `#`
+ * example comments) is never rewritten on open+save.
  */
 export function normalizeMarkdownForImport(markdown: string): string {
 	const withCrlfEnds = markdown.replace(/\r(?!\n)/g, '\r\n');
@@ -504,6 +481,13 @@ export function normalizeMarkdownForImport(markdown: string): string {
 	return normalizeChecklistMarkers(padded.replace(/\r\n?/g, '\n'));
 }
 
+/**
+ * Counterpart of the core markdown export's safety escaping: the exporter escapes
+ * markdown-significant punctuation (`a_b` -> `a\_b`) but the core's plain-text import
+ * path never unescapes it, so repeated save/load cycles re-escape the accumulated
+ * backslashes (no fixpoint). Mirrors the core's unescapeText rule, and skips code so
+ * literal backslashes inside code spans/blocks stay intact.
+ */
 export function $unescapeImportedText(): void {
 	const unescape = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 	for (const node of $getRoot().getAllTextNodes()) {
@@ -523,11 +507,18 @@ export function $unescapeImportedText(): void {
 	}
 }
 
+/**
+ * Transformer subset used by nested editor content: nested editors skip
+ * TagNode/AlertNode (no infinite nesting), so alert content parses with the standard
+ * transformers; hrTransformer is registered (see NESTED_EDITOR_NODES) so `---`
+ * round-trips.
+ */
 export const NESTED_EDITOR_TRANSFORMERS: Transformer[] = [
-	// 自定义 transformer 必须先于核心 TRANSFORMERS(导入逐个尝试,靠前者
-	// 优先):CHECK_LIST 排在 ...TRANSFORMERS 之后会被 UNORDERED_LIST 抢先
-	// 消费 `- [ ]`(等于没修);mermaidTransformer 同理会被核心 CODE 抢先,
-	// 容器正文内的 ```mermaid 会导入成普通代码块。
+	// Custom transformers must come before the core TRANSFORMERS (import tries them in
+	// order and the earlier one wins): CHECK_LIST placed after ...TRANSFORMERS gets
+	// consumed by UNORDERED_LIST first, which is the same as not fixing it;
+	// mermaidTransformer has the same problem with the core CODE transformer, so a
+	// ```mermaid block inside container content imports as a plain code block.
 	CHECK_LIST,
 	mermaidTransformer,
 	...TRANSFORMERS,
@@ -545,8 +536,9 @@ export const NESTED_EDITOR_TRANSFORMERS: Transformer[] = [
 	gridTransformer
 ];
 
-// 复用的临时嵌套编辑器（headless，无 DOM）。
-// 每次导出新建编辑器开销过大，这里模块级缓存一个实例（见设计文档 §8 升级点标注）。
+// Reused temporary nested editor (headless, no DOM).
+// Creating one per export is too expensive, so the module caches a single
+// instance.
 let nestedTempEditor: LexicalEditor | null = null;
 
 function getNestedTempEditor(): LexicalEditor {
@@ -561,11 +553,12 @@ function getNestedTempEditor(): LexicalEditor {
 	return nestedTempEditor;
 }
 
-/** Markdown → Alert 嵌套编辑器 editorState JSON（解析失败时降级为纯文本段落） */
 /** Guards reentrancy: a container transformer runs this while the shared
  * temp editor is mid-update, which would swallow nested fences. */
 let nestedTempDepth = 0;
 
+/** Markdown → alert nested-editor editorState JSON (falls back to a plain-text
+ * paragraph when parsing fails) */
 export function markdownToAlertJson(markdown: string): string {
 	const editor =
 		nestedTempDepth > 0
@@ -603,7 +596,7 @@ export function markdownToAlertJson(markdown: string): string {
 	}
 }
 
-/** Alert 嵌套编辑器 editorState JSON → Markdown（JSON 非法时返回空串） */
+/** Alert nested-editor editorState JSON → Markdown (empty string when the JSON is invalid) */
 export function alertJsonToMarkdown(json: string): string {
 	if (!json?.trim()) return '';
 	const editor = getNestedTempEditor();
@@ -620,18 +613,17 @@ export function alertJsonToMarkdown(json: string): string {
 }
 
 /**
- * Alert Transformer（多行块，spec §3.1 的 blockquote 载体）。
+ * Alert transformer (multiline block, the blockquote carrier).
  *
- * - 导入走 handleImportAfterStartMatch：marker 行起、连续 `>` 行止；停止时
- *   **不消费**那条非 `>` 行，它在文档里保持为独立块。注意与渲染端的分歧：
- *   CommonMark 懒续行会把该行并入引用（成为告警正文），编辑器则留在块外——
- *   两侧都不丢内容，但归属不同。
- *   正文（剥 `> ` 前缀）经嵌套编辑器 JSON 往返；标题存 AlertNode.__title，
- *   导出时回到 marker 行。
- * - 导出：`> [!type] title` + 逐行 `> ` 前缀。
- *
- * 已知限制：alert 内不再支持嵌套 alert（嵌套编辑器不注册本 transformer），
- * 与编辑器「防无限嵌套」约定一致。
+ * Import uses handleImportAfterStartMatch: it starts at the marker line and stops at the
+ * last consecutive `>` line; the stopping line is not consumed and stays a separate
+ * block. The renderer's CommonMark lazy continuation folds it into the quote instead —
+ * attribution differs, neither side loses content.
+ * The body (with the `> ` prefix stripped) round-trips through nested editor JSON; the
+ * title lives in AlertNode.__title and returns to the marker line on export, which
+ * writes `> [!type] title` followed by `> `-prefixed lines.
+ * Limitation: alerts do not nest — the nested editor does not register this
+ * transformer, matching the editor's "no infinite nesting" rule.
  */
 export const alertTransformer: MultilineElementTransformer = {
 	dependencies: [AlertNode],
@@ -676,10 +668,10 @@ export const alertTransformer: MultilineElementTransformer = {
 // ── Spec-tree transfer helpers (shared by the spec-based transformers) ──
 
 /**
- * 跨编辑器节点传输的中间表示（纯 JSON 数据）。
- * 节点实例不能跨编辑器复用，也无法在 read 上下文中创建——
- * 因此 temp editor 侧只采集 (class, json) 规格树，
- * 真实节点在目标编辑器的 update 上下文中按规格重建。
+ * Intermediate representation for moving nodes across editors (plain JSON data).
+ * Node instances cannot be reused across editors and cannot be created in a read
+ * context, so the temp editor only collects a (class, json) spec tree and the real
+ * nodes are rebuilt from it inside the target editor's update context.
  */
 interface SpecNode {
 	klass: typeof LexicalNode;
@@ -703,27 +695,28 @@ function nodeFromSpecTree(spec: SpecNode): LexicalNode {
 	return clone;
 }
 
-// ── Sup/Sub：`<sup>x</sup>` / `<sub>x</sub>` ↔ 上标/下标格式 ──
+// ── Sup/Sub: `<sup>x</sup>` / `<sub>x</sub>` ↔ superscript/subscript format ──
 
 /**
- * 上标/下标 Transformer（行内 HTML 语法往返）。
+ * Superscript/subscript transformer (inline-HTML syntax round-trip).
  *
- * markdown 无原生上下标语法（`~x~` 与 GFM 删除线冲突），采用行内 HTML：
- * 渲染管线 remarkRehype(allowDangerousHtml) + rehype-raw 已支持，
- * rehype-sanitize 默认放行 sup/sub 标签（服务端与客户端管线均已核实）。
+ * Markdown has no native sup/sub syntax (`~x~` collides with GFM strikethrough),
+ * so this uses inline HTML: the render pipeline's remarkRehype
+ * (allowDangerousHtml) + rehype-raw already support it, and rehype-sanitize
+ * allows sup/sub by default (verified on both the server and client pipelines).
  */
 export const superscriptTransformer: TextMatchTransformer = {
 	dependencies: [],
 	importRegExp: /<sup>(.+?)<\/sup>/,
 	regExp: /<sup>(.+?)<\/sup>$/,
 	replace: (textNode, match) => {
-		// importFoundTextMatchTransformer 已将 textNode 切分为精确匹配段
+		// importFoundTextMatchTransformer has already split the textNode at the exact match
 		textNode.setTextContent(match[1] ?? '');
 		textNode.setFormat('superscript');
 	},
 	export: (node, _exportChildren, exportFormat) => {
 		if (!$isTextNode(node) || !node.hasFormat('superscript')) return null;
-		// exportFormat 保留节点上其余行内格式（如 <sup>**x**</sup>）
+		// exportFormat keeps the node's other inline formats (e.g. <sup>**x**</sup>)
 		return `<sup>${exportFormat(node, node.getTextContent())}</sup>`;
 	},
 	trigger: '>',
@@ -746,19 +739,19 @@ export const subscriptTransformer: TextMatchTransformer = {
 	type: 'text-match'
 };
 
-// ── Mark: `==x==` ↔ highlight format (spec §2 #5) ──
+// ── Mark: `==x==` ↔ highlight format ──
 // No custom transformer needed: the core TRANSFORMERS in @lexical/markdown 0.46
 // already ship the HIGHLIGHT text format (`==` ↔ highlight) — import, export and
 // flanking included; the render side uses remark-mark (micromark attention).
 
-// ── 聚合 ──
+// ── Aggregation ──
 
 /**
- * 编辑器完整 transformer 列表：核心语法 + Tag + Alert + HR + Image + Table
+ * Full editor transformer list: core syntax + Tag + Alert + HR + Image + Table
  * + Sup/Sub。
  *
- * 顺序约定：自定义 transformer 在前（multiline 导入逐 transformer 尝试，
- * text-match 导出逐 transformer 尝试，靠前者优先），核心 TRANSFORMERS 在后。
+ * Ordering rule: custom transformers first (multiline import tries them one by one
+ * and text-match export tries them in order, earlier wins), core TRANSFORMERS after.
  */
 export const EDITOR_TRANSFORMERS: Transformer[] = [
 	tagTransformer,
@@ -780,9 +773,10 @@ export const EDITOR_TRANSFORMERS: Transformer[] = [
 	detailsTransformer,
 	tabsTransformer,
 	gridTransformer,
-	// 0.46 核心导出了 CHECK_LIST 但没有把它放进 TRANSFORMERS——缺失时
-	// `- [ ] x` 会被 UNORDERED_LIST 抢先消费，复选框退化为字面 `[ ]` 文本。
-	// 须先于 UNORDERED_LIST 尝试，故置于 ...TRANSFORMERS 之前。
+	// 0.46's core exports CHECK_LIST but leaves it out of TRANSFORMERS — without it
+	// `- [ ] x` is consumed by UNORDERED_LIST first and the checkbox degrades to the
+	// literal text `[ ]`. It must be tried before UNORDERED_LIST, hence ahead of
+	// ...TRANSFORMERS.
 	CHECK_LIST,
 	...TRANSFORMERS
 ];

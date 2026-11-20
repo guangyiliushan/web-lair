@@ -1,27 +1,16 @@
 /**
- * Production migration entry point (D-1, Q3).
+ * Production migration entry point: `drizzle-orm`'s migrator (drizzle-kit is
+ * a devDependency and absent from the runtime image).
  *
- * Why not `drizzle-kit migrate`: drizzle-kit is a devDependency and the
- * runtime image ships production dependencies only. `drizzle-orm`'s migrator
- * reads the same `drizzle/meta/_journal.json` and writes the same
- * `drizzle.__drizzle_migrations` rows — verified 2026-10-17 against a scratch
- * database (id/hash/created_at byte-identical, 49 public tables, re-run
- * idempotent at the time; the 49-table count was re-verified 2026-10-19).
+ * Contract: the CREATE-only baseline was regenerated in place, so the journal
+ * keeps its original `when` and an existing database silently skips it. The
+ * schema preflights below exit 1 on a database predating a regenerated
+ * baseline and name the rebuild procedure. None of these
+ * guards run in the app process: deploy scripts must run `migrate` before
+ * `up -d`.
  *
- * E2 regenerated the single baseline in place (49 tables). The journal keeps
- * the ORIGINAL `when`, so an existing DB is not re-run; but the CREATE-only
- * baseline cannot upgrade it either. After migrating, the schema preflight
- * below makes `migrate` exit 1 on a pre-E2 database and points at the rebuild
- * procedure in deploy/RUNBOOK.md §2.1. The provenance window regenerated the
- * same single baseline again; the second check below rejects a pre-provenance
- * database and points at §2.2. S1 (F-13/F-14) regenerated it a third time and
- * stamped a new journal `when`, so the migrator now attempts the new hash on an
- * old database and fails loudly; the third check rejects a pre-S1 database
- * (no `token_nonce` / `key_version`) and points at §2. None of these guard the
- * app process: deploy scripts must run `migrate` before `up -d`.
- *
- * Usage (host):  node --env-file-if-exists=.env scripts/migrate.ts
- * Usage (container): node scripts/migrate.ts     # env from compose
+ * Usage (host): `node --env-file-if-exists=.env scripts/migrate.ts`
+ * Usage (container): `node scripts/migrate.ts`   # env from compose
  */
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -115,7 +104,7 @@ try {
 			'[migrate] this database predates the E2 baseline (missing email_suppressions / consent_version / token_hash / token_hash index).'
 		);
 		console.error(
-			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md §2.1 (backup -> empty schema -> migrate -> data-only restore -> backfills).'
+			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> backfills).'
 		);
 		process.exitCode = 1;
 	}
@@ -124,7 +113,7 @@ try {
 			'[migrate] this database predates the provenance baseline (posts is missing one of writing_origin / ai_help / provenance_source / provenance_updated_at / provenance_updated_by).'
 		);
 		console.error(
-			'[migrate] the journal timestamp is unchanged, so the migrator skips the regenerated baseline; rebuild per deploy/RUNBOOK.md §2.2 (backup -> empty schema -> migrate -> data restore -> provenance backfill).'
+			'[migrate] the journal timestamp is unchanged, so the migrator skips the regenerated baseline; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data restore -> provenance backfill).'
 		);
 		process.exitCode = 1;
 	}
@@ -133,7 +122,7 @@ try {
 			'[migrate] this database predates the S1 baseline (missing subscriptions.token_nonce / email_suppressions.key_version).'
 		);
 		console.error(
-			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md §2 (backup -> empty schema -> migrate -> data-only restore -> verify).'
+			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> verify).'
 		);
 		process.exitCode = 1;
 	}
@@ -142,7 +131,7 @@ try {
 			'[migrate] this database predates the taxonomy i18n baseline (missing categories.source_lang / topics.description_i18n).'
 		);
 		console.error(
-			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md §2 (backup -> empty schema -> migrate -> data-only restore -> verify).'
+			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> verify).'
 		);
 		process.exitCode = 1;
 	}
@@ -151,7 +140,7 @@ try {
 			'[migrate] this database predates the default-category baseline (missing categories.is_default).'
 		);
 		console.error(
-			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md §2 (backup -> empty schema -> migrate -> data-only restore -> db:ensure-categories -> verify).'
+			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> site ensure-categories -> verify).'
 		);
 		process.exitCode = 1;
 	}
@@ -160,7 +149,7 @@ try {
 			'[migrate] this database predates the translation runtime baseline (translations is missing one of runs / attempt / started_at / heartbeat_at / stage / waiting_reason / cancel_requested / progress / overwrite_target).'
 		);
 		console.error(
-			'[migrate] the journal timestamp is unchanged, so the migrator skips the regenerated baseline; rebuild per deploy/RUNBOOK.md §2 (backup -> empty schema -> migrate -> data-only restore -> verify).'
+			'[migrate] the journal timestamp is unchanged, so the migrator skips the regenerated baseline; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> verify).'
 		);
 		process.exitCode = 1;
 	}
@@ -177,7 +166,7 @@ try {
 	console.error('[migrate] failed:', error);
 	console.error('[migrate] ABORT — do not start the app.');
 	console.error(
-		'[migrate] a failure here may mean the database predates the E2 or provenance baseline; rebuild per deploy/RUNBOOK.md §2.1/§2.2 (a dump restore cannot add the missing ledger row).'
+		'[migrate] a failure here may mean the database predates the E2 or provenance baseline; rebuild per deploy/RUNBOOK.md (a dump restore cannot add the missing ledger row).'
 	);
 	process.exitCode = 1;
 } finally {

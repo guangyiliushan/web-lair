@@ -52,8 +52,8 @@
 			deleteMode
 		}) !== savedProvider
 	);
-	// R2 only accepts region "auto"; the hint keeps the form honest before the
-	// server rejects it.
+	// The `r2` provider only accepts region "auto"; the hint keeps the form
+	// honest before the server rejects it.
 	const regionHint = $derived(providerType === 'r2' ? m.admin_settings_storage_ph_auto() : '');
 
 	function resetProvider() {
@@ -95,7 +95,7 @@
 	}
 
 	// The action succeeded: drop the plaintext from memory and let the reloaded
-	// hints speak (review P1 — the state used to stay dirty forever).
+	// hints speak - the state used to stay dirty forever.
 	$effect(() => {
 		if (credentialsForm?.ok) {
 			accessKeyId = '';
@@ -413,7 +413,7 @@
 		{/if}
 	</section>
 
-	<!-- 3. Credentials (W7.6: write-only, encrypted at rest) -->
+	<!-- 3. Credentials (write-only, encrypted at rest) -->
 	<section class="space-y-3">
 		<header class="min-w-0">
 			<h2 class="text-sm font-medium">{m.admin_settings_storage_credentials()}</h2>
@@ -544,10 +544,10 @@
 			</p>
 		{/if}
 		<pre class="overflow-x-auto rounded-lg border bg-muted/30 p-3 text-xs"><code
-				>{`pnpm storage:migrate --dry-run
-pnpm storage:migrate --yes
-pnpm storage:migrate --cutover
-pnpm storage:migrate --rollback`}</code
+				>{`pnpm ops storage migrate --dry-run
+pnpm ops storage migrate --yes
+pnpm ops storage migrate --cutover
+pnpm ops storage migrate --rollback`}</code
 			></pre>
 		<p class="text-xs text-muted-foreground">{m.admin_settings_storage_migration_cli()}</p>
 	</section>

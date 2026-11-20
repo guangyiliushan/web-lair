@@ -1,15 +1,15 @@
 // scripts/jobs/trash-purge.ts
 //
-// Manual trash purge (M5):
+// Manual trash purge:
 //
-//   pnpm jobs:trash-purge [--dry-run] [--grace-days N]
+//   pnpm ops jobs trash-purge [--dry-run] [--grace-days N]
 //
 // Deletes trashed post families whose source row has been in the trash longer
 // than the grace window (default 30 days), and only when every family member is
 // trashed - a mixed family could hide a still-published translation. `--dry-run`
 // only counts. Unknown flags exit 2 so a typo can never delete rows.
 //
-// No schedule is installed by default (single-operator ruling Q5).
+// No schedule is installed by default (single-operator ruling).
 //
 // Exit codes: 0 = run finished, 1 = the run broke, 2 = configuration error.
 
@@ -19,7 +19,7 @@ import { purgeTrashedPosts, TRASH_GRACE_DAYS } from '../../src/lib/server/mainte
 
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {
-	console.error('[trash-purge] DATABASE_URL is required (run via `pnpm jobs:trash-purge`).');
+	console.error('[trash-purge] DATABASE_URL is required (run via `pnpm ops jobs trash-purge`).');
 	process.exit(2);
 }
 

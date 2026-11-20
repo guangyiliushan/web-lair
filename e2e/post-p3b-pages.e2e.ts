@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { psql } from './support';
 
 /**
- * P3-b page family acceptance (roadmap W2 #4): categories / tags / timeline
+ * Page family acceptance: categories / tags / timeline
  * on real data with the locale + visibility filters, the slug fallback 301,
  * the detail SEO head and the in-content canonicalisation path (a relative
  * link inside article markdown still routes through the client sync).
@@ -139,10 +139,10 @@ test.describe('P3-b pages', () => {
 		await expect(page.getByRole('link', { name: TITLE1 })).toBeVisible();
 		await expect(page.getByRole('link', { name: TITLE2 })).toBeVisible();
 
-		// N1 wires the notes stream in: the note view may be empty or filled,
+		// The note view may be empty or filled,
 		// so pin the shell instead of the transient empty state. The dedicated
-		// notes e2e spec lands with the N1 public-page batches (batch 4+);
-		// until then this view is pinned by shell + route tests only.
+		// notes e2e spec covers the note view; this view is still pinned by
+		// shell + route tests only.
 		await page.goto('/en/timeline?type=note');
 		await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
 	});
@@ -170,7 +170,7 @@ test.describe('P3-b pages', () => {
 		await expect(postsNav).toHaveClass(active);
 
 		// zh-cn: labels are localised — locate by href, and pin both directions
-		// (Pre-P3-b the header lit nothing here, or lit Home on every page).
+		// (before that the header lit nothing here, or lit Home on every page).
 		await page.goto(`/zh-cn/posts/${SLUG1_ZH}`);
 		const zhNav = page.getByRole('navigation', { name: 'Main navigation' });
 		await expect(zhNav.locator('a[href="/zh-cn/posts"]').first()).toHaveClass(active);

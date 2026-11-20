@@ -23,11 +23,11 @@ import {
 	storageStatusSchema
 } from '../storage/provider.ts';
 
-/** Site languages (same set as the posts `lang` CHECK, ledger §9.16). */
+/** Site languages (same set as the posts `lang` CHECK). */
 export const OPTION_LANGS = ['en', 'zh-cn', 'ja'] as const;
 
 /**
- * Public site asset URLs (decision register §3A, S3/S5): empty means "unset".
+ * Public site asset URLs: empty means "unset".
  * `site.info.avatar` is https-only - the friend card renderer runs the same
  * URL through `safeHttpsUrl`, which drops everything else. The favicon may
  * additionally point at the same-origin `/i/` media proxy.
@@ -71,22 +71,22 @@ async function defaultExecutor(): Promise<RegistryExecutor> {
 }
 
 /**
- * Options registry (AI-1.1, ai-line plan §5.1): the single source of truth
+ * Options registry: the single source of truth
  * for behaviour settings stored in the `options` KV table. `getOption` /
  * `setOption` are the only entry points - writes validate, unknown keys are
  * rejected, and every key ships a schema plus its default value. Defaults
- * mirror the ai-line plan §3.3 ledger; the AI-2.1 review batch moved the
- * numeric bounds here so route handlers cannot drift from the contract.
+ * mirror the product defaults; the numeric bounds live here so route handlers
+ * cannot drift from the contract.
  *
- * All static imports use relative `.ts` specifiers (links line, 2026-10-06):
- * the same module must load under plain Node for the jobs side
+ * All static imports use relative `.ts` specifiers: the same module must load
+ * under plain Node for the jobs side
  * (`jobs/builtin/links-check.ts`), which has no `$lib` alias resolution -
  * pass an executor there; the lazy `$lib/server/db` fallback stays
  * SvelteKit-only.
  */
 export const optionRegistry = {
 	'site.languages': {
-		// S7 (decision register §3A): at least one language, no duplicates and
+		// At least one language, no duplicates and
 		// a canonical order. `default_lang ∈ enabled` is a cross-field
 		// invariant the Site page's paired write enforces - a single-key
 		// schema cannot see both options.
@@ -106,18 +106,17 @@ export const optionRegistry = {
 		default: 'en'
 	},
 	'site.timezone': {
-		// Ledger §13.9 / notes plan v0.4: IANA zone name. Validated by
+		// IANA zone name. Validated by
 		// probing Intl (never supportedValuesOf - it omits 'UTC'). Notes
 		// fall back to this zone for the belongs-to date when their own
-		// `tz` is null; jobs reuse it as the `job_schedules.tz` default
-		// (ledger §24).
+		// `tz` is null; jobs reuse it as the `job_schedules.tz` default.
 		schema: z
 			.string()
 			.refine(isValidIanaTimeZone, { error: () => m.admin_option_err_tz_invalid_iana() }),
 		default: 'UTC'
 	},
 	'notes.gate': {
-		// Notes plan v0.4 §2.5 / ledger §13.9: TTL of the per-row unlock
+		// TTL of the per-row unlock
 		// cookie (token crypto lives in services/note-gate.ts). Days only.
 		// The editor never writes this yet - TTL currently changes only
 		// through code or a deliberate `setOption` (no runtime writer).
@@ -149,7 +148,7 @@ export const optionRegistry = {
 			alertRatios: z.array(z.number().positive()),
 			pauseAutoOnExceed: z.boolean()
 		}),
-		// Per §3.3: no budget by default; 80/90/100% alerts once set; overrun
+		// No budget by default; 80/90/100% alerts once set; overrun
 		// pauses automatic tasks only (manual stays available).
 		default: { monthly: 0, currency: 'USD', alertRatios: [0.8, 0.9, 1], pauseAutoOnExceed: true }
 	},
@@ -172,7 +171,7 @@ export const optionRegistry = {
 			// override this in its `meta.translate.mode`.
 			defaultMode: z.enum(['auto', 'review', 'manual'])
 		}),
-		// Micro-content line (ledger §17.5 / plan §1.6, C2): auto-enqueue
+		// Auto-enqueue
 		// posts + notes - content below `minChars` produces no translation
 		// candidate, manual translation is never gated. `notesAuto` opts
 		// the notes surface into automatic enqueue (site default stays
@@ -237,7 +236,7 @@ export const optionRegistry = {
 		default: { answerEngine: true, training: true }
 	},
 	'comments.enabled': {
-		// W6.1 (C1): site-wide switch for NEW comments. Set false and the form
+		// Site-wide switch for NEW comments. Set false and the form
 		// disappears and every submit path rejects; existing approved rows stay
 		// visible (hiding them would be a separate `comments.visible`). A post
 		// / note `allow_comment` can only narrow this, never widen it.
@@ -245,20 +244,20 @@ export const optionRegistry = {
 		default: true
 	},
 	'payments.enabled': {
-		// W6.8 (C6): contract-only flag, deliberately without a consumer.
-		// Paid/member content is NOT implemented in M4: no table, no route, no
-		// settings UI reads or writes this key, and paid/member access modes do
-		// not exist. It is registered so the default is explicit and testable;
-		// flipping it on changes nothing until the trigger in the decision
-		// register §3C.4 (provider + tax/terms/refunds + entitlement model +
-		// SEO/leak-surface tests) opens a future schema window.
+		// Contract-only flag, deliberately without a consumer. Paid/member
+		// content is NOT implemented: no table, no route, no settings UI reads
+		// or writes this key, and paid/member access modes do not exist. It is
+		// registered so the default is explicit and testable; flipping it on
+		// changes nothing until the rest of the paid surface exists (provider,
+		// tax/terms/refunds, entitlement model, SEO/leak-surface tests) and a
+		// real schema window opens.
 		schema: z.boolean(),
 		default: false
 	},
 	'comments.privacy': {
-		// W6.2 (C2/C4/C5): request-time IP handling for comments. Off by
+		// Request-time IP handling for comments. Off by
 		// default; when off no GeoIP lookup, no CIDR match and no country storage
-		// happen (the per-IP rate bucket in W6.10 still runs). When
+		// happen (the per-IP rate bucket still runs). When
 		// on, the IP is matched against blockedCidrs and used for the per-IP
 		// limit only - the `comments.ip` column stays null. Country/region are
 		// stored only with collectCountry (edge header provider required) and
@@ -303,10 +302,10 @@ export const optionRegistry = {
 						.min(0, { error: () => m.admin_option_err_unit01() })
 						.max(1, { error: () => m.admin_option_err_unit01() })
 				})
-				// AI-2.1: cross-field order - "allow first, block above it".
+				// Cross-field order: "allow first, block above it".
 				.refine((t) => t.allow < t.block, { error: () => m.admin_option_err_threshold_order() })
 		}),
-		// Per §3.3: rules first, AI off until enabled, shadow mode on, the
+		// Rules first, AI off until enabled, shadow mode on, the
 		// WordPress-style link threshold, first comments held for review.
 		default: {
 			enabled: false,
@@ -320,8 +319,8 @@ export const optionRegistry = {
 		}
 	},
 	'storage.provider': {
-		// W7.2 (ST1/ST4/ST8): the SAVED candidate. Saving never changes the live
-		// target - activation runs through `storage:migrate --cutover` (Q4/Q13).
+		// The SAVED candidate. Saving never changes the live
+		// target - activation runs through `storage migrate --cutover`.
 		schema: providerConfigSchema,
 		default: DEFAULT_PROVIDER_CONFIG
 	},
@@ -332,14 +331,14 @@ export const optionRegistry = {
 		default: DEFAULT_STORAGE_ACTIVE
 	},
 	'storage.status': {
-		// Last connection probe (W7.3) and the bucket capabilities the purge
-		// guard needs (W7.5). Sanitized: no URL, key or driver message.
+		// Last connection probe and the bucket capabilities the purge
+		// guard needs. Sanitized: no URL, key or driver message.
 		schema: storageStatusSchema,
 		default: DEFAULT_STORAGE_STATUS
 	},
 	'storage.migration': {
-		// W7.4: CLI migration bookkeeping. `copying` freezes uploads and makes
-		// purge refuse; a stuck state needs `storage:migrate --reset`.
+		// CLI migration bookkeeping. `copying` freezes uploads and makes
+		// purge refuse; a stuck state needs `storage migrate --reset`.
 		schema: storageMigrationSchema,
 		default: DEFAULT_STORAGE_MIGRATION
 	},
@@ -354,17 +353,16 @@ export const optionRegistry = {
 				.int({ error: () => m.admin_option_err_int() })
 				.positive({ error: () => m.admin_option_err_positive() })
 		}),
-		// Storage line §4.6: never-referenced `pending` blobs purge a week
+		// Never-referenced `pending` blobs purge a week
 		// after their LAST event (dedupe hits refresh updated_at), `detached`
 		// blobs a month after detaching. Photos-linked files are exempt from
 		// auto-purge entirely (gallery files are never cleaned silently).
-		// Floor is 1 day (round-3 ruling): a destructive knob must not reach
+		// Floor is 1 day: a destructive knob must not reach
 		// zero; an explicit instant-clean switch can be added if ever needed.
 		default: { pendingDays: 7, detachedDays: 30 }
 	},
 	'friends.apply': {
-		// W6.4 (C8): applications open; home-page URLs only (no sub paths).
-		// `internalizeAvatars` was removed - it had zero consumers (register).
+		// Applications open; home-page URLs only (no sub paths).
 		schema: z.object({
 			enabled: z.boolean(),
 			allowSubPath: z.boolean()
@@ -401,7 +399,7 @@ export const optionRegistry = {
 				.min(1, { error: () => m.admin_option_err_min1() })
 				.max(16, { error: () => m.admin_option_err_max16() })
 		}),
-		// Plan §2.6 defaults: daily cadence, 3-strike outage / 2-strike
+		// Defaults: daily cadence, 3-strike outage / 2-strike
 		// backlink loss before queueing, 30-day grace, 10s per fetch unit,
 		// global concurrency 2 (politeness; per-host serialisation on top).
 		default: {
@@ -421,7 +419,7 @@ export const optionRegistry = {
 			acceptedBacklinkHosts: z.array(z.string()),
 			publicBannedList: z.boolean()
 		}),
-		// Plan §2.6: public-host / free-domain suffixes, free TLDs, extra
+		// Public-host / free-domain suffixes, free TLDs, extra
 		// accepted backlink hosts (domain moves), public ban wall on.
 		default: {
 			blockedHostSuffixes: [
@@ -452,8 +450,8 @@ export const optionRegistry = {
 	},
 	'site.info': {
 		// `name` feeds friend cards, llms.txt, the web manifest and
-		// `og:site_name` (decision S4); `description` is the friend-card
-		// blurb; `avatar` is the optional card avatar (S5). All three are
+		// `og:site_name`; `description` is the friend-card
+		// blurb; `avatar` is the optional card avatar. All three are
 		// edited on Settings → Site.
 		schema: z.object({
 			name: z
@@ -474,11 +472,11 @@ export const optionRegistry = {
 					error: () => m.admin_option_err_avatar_url()
 				})
 		}),
-		// Public "our link info" block on /friends (plan §2.6).
+		// Public "our link info" block on /friends.
 		default: { name: 'Web Lair', description: '', avatar: '' }
 	},
 	'site.icon': {
-		// Favicon (decision S3): empty url = the bundled static asset; `version`
+		// Favicon: empty url = the bundled static asset; `version`
 		// is bumped by the Site page on every save so the root layout's
 		// `?v=` cache bust changes even when the URL does not.
 		schema: z.object({
@@ -491,7 +489,7 @@ export const optionRegistry = {
 		}),
 		default: { url: '', version: 0 }
 	},
-	// `site.owner` is retired (M4 foundation, O-C2): the header reads
+	// `site.owner` is retired: the header reads
 	// site_identity -> user_profiles -> user. Do not reintroduce a projection.
 	'site.ownerStatus': {
 		// Owner activity ticket next to the badge (static stage): one datum —
@@ -508,7 +506,7 @@ export const optionRegistry = {
 		default: OWNER_STATUS_DEFAULT
 	},
 	'presence.enabled': {
-		// Realtime batch (ledger §23): master switch for the presence feature
+		// Master switch for the presence feature
 		// (heartbeats, the SSE stream, the reader badge, the dashboard cards).
 		schema: z.boolean(),
 		default: true
@@ -523,17 +521,17 @@ export const optionRegistry = {
 		// effective flag for a viewer is this option OR an admin session
 		// (admins always see dots on content pages). The badge/histogram
 		// layer is gated by presence.readerView instead — the two switches
-		// are independent (review finding).
+		// are independent.
 		schema: z.boolean(),
 		default: false
 	},
 	'projects.sync_targets': {
-		// Projects line §2.5: the accounts the sync job pulls public
+		// The accounts the sync job pulls public
 		// repositories from; empty by default (the admin surface prompts for
 		// configuration). `.trim()` normalizes entry whitespace and duplicate
 		// (provider, account) pairs are rejected - a duplicate burns the same
 		// anonymous quota twice for zero benefit (validation lives in the
-		// registry per AI-1.1, not in route handlers).
+		// registry, not in route handlers).
 		schema: z
 			.array(
 				z.object({
@@ -556,7 +554,7 @@ export const optionRegistry = {
 		default: []
 	},
 	'notifications.preferences': {
-		// M6 P5 (decision register §3E N8): per-group channel switches for the
+		// Per-group channel switches for the
 		// notification outbox. The schema and the default object live in
 		// `notifications/preferences.ts` so the drain (plain Node) parses the
 		// SAME contract without importing this registry (which pulls paraglide
@@ -580,7 +578,7 @@ function entryFor(key: string): RegistryEntry {
 /**
  * Read a validated value. A missing row yields the default; a corrupt row
  * logs and falls back to the default too - the site must not break on a bad
- * settings row (AI is an extension layer, §14.1).
+ * settings row (AI is an extension layer).
  */
 export async function getOption<K extends OptionKey>(
 	key: K,
@@ -623,7 +621,7 @@ export async function setOption<K extends OptionKey>(
 ): Promise<void> {
 	const entry = entryFor(key);
 	const parsed = entry.schema.parse(value); // ZodError on invalid input
-	// Batch-5 tz closure (ledger §13.9): the Intl probe alone accepts names
+	// The Intl probe alone accepts names
 	// PostgreSQL rejects ('Japan', 'US/Pacific'...) - stored, they 500 every
 	// belongs-to query. Gate this write on pg_timezone_names too.
 	if (key === 'site.timezone') {

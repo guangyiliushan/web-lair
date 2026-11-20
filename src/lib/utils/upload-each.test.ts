@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Per-file upload client (D-1 Q4): the SvelteKit action JSON protocol, not
- * plain JSON. `response.json()` would yield a devalue string and lose every
- * result — the P0 this test exists to prevent.
+ * Per-file upload client: the SvelteKit action JSON protocol, not plain JSON.
+ * `response.json()` would yield a devalue string and lose every result.
  */
 const { applyActionMock, deserializeMock, invalidateAllMock, fetchMock } = vi.hoisted(() => ({
 	applyActionMock: vi.fn(async () => {}),
@@ -284,7 +283,7 @@ describe('uploadEachFile', () => {
 		expect(seen).toEqual(['uploading', 'error']);
 	});
 
-	// F-1: the queue must never be left on `uploading` when a batch ends early.
+	// The queue must never be left on `uploading` when a batch ends early.
 
 	it('reports cancelled (not error) for the rest of the batch on a session redirect', async () => {
 		deserializeMock.mockReturnValue({ type: 'redirect', status: 303, location: '/login' });

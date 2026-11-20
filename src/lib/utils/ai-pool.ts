@@ -51,7 +51,7 @@ export function isPoolRowBlocked(row: PoolRowView): boolean {
 	return false;
 }
 
-/** `$0.12 / $1.00` or `$0.12 / 不封顶`. */
+/** `$0.12 / $1.00`, or `$0.12 / no cap`. */
 export function budgetLabel(row: PoolRowView): string {
 	return `${money(row.spent)} / ${row.monthlyBudget > 0 ? money(row.monthlyBudget) : '—'}`;
 }
@@ -118,7 +118,8 @@ export function orderedPoolByPrice<T extends { model: string; position: number }
 	return [...rows].sort((a, b) => priceOf(a.model) - priceOf(b.model) || a.position - b.position);
 }
 
-/** What one provider can still contribute to the pool, and what it already owns. */ export interface ProviderBulk {
+/** What one provider can still contribute to the pool, and what it already owns. */
+export interface ProviderBulk {
 	name: string;
 	/** Enabled models of this provider that are not pooled yet. */
 	addable: string[];

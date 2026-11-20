@@ -1,23 +1,17 @@
 #!/usr/bin/env bash
 #
-# Bootstrap the installer-owned secrets (W2.12 / decision T5-A).
-#
-# Contract: deploy/secret-inventory.json. This script keeps the same list in
-# bash (a unit test asserts every inventory name appears here). It writes env
-# files ONLY - never the application database, never a value in argv, never a
-# value in the receipt.
+# Bootstrap the installer-owned secrets. Contract: deploy/secret-inventory.json
+# - the same list kept in bash (a unit test asserts every inventory name
+# appears here). Writes env files ONLY: never the application database, never
+# a value in argv, never a value in the receipt.
 #
 #   ./deploy/bootstrap-secrets.sh --dry-run
 #   ./deploy/bootstrap-secrets.sh
 #   ./deploy/bootstrap-secrets.sh --rotate SUBSCRIBE_HMAC_KEY
-#
-# Properties:
-#   - idempotent: a non-empty existing value is kept unless --rotate names it
-#   - atomic: temp file + mv, previous file backed up as <file>.bak.<epoch>
-#   - umask 077, no `set -x`, no echo of values
-#   - receipt: install-receipt.json with names, targets and a sha256 prefix
-#
-# Exit codes: 0 = ok, 1 = a write/validation failed, 2 = usage/config error.
+# Properties: idempotent (non-empty kept unless --rotate names it); atomic
+# (temp + mv, backup <file>.bak.<epoch>); umask 077, no `set -x`, no echo
+# of values; receipt install-receipt.json with names, targets, sha256
+# prefix. Exit codes: 0 = ok, 1 = write/validation failed, 2 = usage/config error.
 
 set -euo pipefail
 umask 077
@@ -107,7 +101,7 @@ file_has_value() {
 
 # Atomic single-key upsert; creates the file when absent.
 # The value never appears in argv (world-readable via `ps` / /proc): it is staged
-# in a 0600 file and read back by awk (review P1-1).
+# in a 0600 file and read back by awk.
 set_value() {
 	local file=$1 key=$2 value=$3
 	if [ ! -f "$file" ]; then
@@ -143,10 +137,10 @@ is_rotate_requested() {
 }
 
 # A rotation of the master keyring through this script would orphan existing
-# ciphertext; the three-phase ceremony lives in deploy/RUNBOOK.md §4.2.
+# ciphertext; rotate through the three-phase keyring ceremony instead.
 for name in "${ROTATE[@]:-}"; do
 	if [ "$name" = "SECRETS_KEYS" ] || [ "$name" = "SECRETS_KEY" ]; then
-		echo "[secrets] refusing to rotate $name here: use the three-phase keyring rotation (RUNBOOK §4.2)" >&2
+		echo "[secrets] refusing to rotate $name here: use the three-phase keyring rotation (RUNBOOK)" >&2
 		exit 2
 	fi
 done

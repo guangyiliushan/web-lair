@@ -35,7 +35,7 @@
 	// the one-time codes arrive with the first response and must survive a failed
 	// activation, so they live in local state instead of being re-read from the
 	// current payload - the old template dropped the secret on the first wrong
-	// code and never rendered regenerated codes at all (B3.1 review). A
+	// code and never rendered regenerated codes at all. A
 	// `step: 'done'` payload ends the flow and clears them.
 	let pendingTotpURI = $state<string | null>(null);
 	let pendingBackupCodes = $state<string[]>([]);
@@ -57,7 +57,7 @@
 		}
 	});
 
-	// Content language moved to Profile & Preferences (IA2/W4.7); the account
+	// Content language moved to Profile & Preferences; the account
 	// page is security-only.
 	const deviceForm = $derived(
 		form as {
@@ -387,7 +387,7 @@
 						<dl class="grid gap-x-6 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-2">
 							<div class="flex gap-1">
 								<dt>{m.admin_settings_account_session_ip()}:</dt>
-								<dd class="min-w-0 break-words">
+								<dd class="min-w-0 wrap-break-word">
 									{session.ipAddress ?? m.admin_settings_account_session_unknown()}
 								</dd>
 							</div>

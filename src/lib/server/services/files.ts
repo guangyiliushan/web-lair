@@ -19,19 +19,16 @@ import {
 	type UploadKind
 } from '$lib/server/media/sniff';
 
-/**
- * Content assets service (storage line §4.2 / §4.6, ST-1): the synchronous
- * upload pipeline (validate → sha256 → dedupe → media variants → PUT objects
- * → registry row, zero orphans), reference-guarded deletion, the admin list,
- * the three-check audit and the TTL purge. The editor wiring that scans saved
- * content for `/i/<key>` keys lands with ST-3; the status machine values
- * (`pending` → `attached` → `detached`) are already respected here.
- *
- * The db handle and the storage port are injectable (defaults resolved
- * lazily). Besides testability this keeps the module importable from plain
- * tsx scripts — the app `db` reads `$env/dynamic/private`, which exists only
- * inside the SvelteKit runtime (the same constraint the jobs line documents).
- */
+// Content assets service: the synchronous
+// upload pipeline (validate → sha256 → dedupe → media variants → PUT objects
+// → registry row, zero orphans), reference-guarded deletion, the admin list,
+// the three-check audit and the TTL purge. The status machine values
+// (`pending` → `attached` → `detached`) are respected here.
+//
+// The db handle and the storage port are injectable (defaults resolved
+// lazily). Besides testability this keeps the module importable from plain
+// tsx scripts — the app `db` reads `$env/dynamic/private`, which exists only
+// inside the SvelteKit runtime.
 
 /** Structural handle over the app db, mirroring the jobs-line pattern. */
 export type FilesDb = Pick<
@@ -43,14 +40,14 @@ export interface FilesDeps {
 	storage?: ObjectStoragePort;
 	db?: FilesDb;
 	/**
-	 * Deletion policy (W7.5). Resolved live when omitted; purge resolves it
+	 * Deletion policy. Resolved live when omitted; purge resolves it
 	 * once and threads it through, so a run does not probe per object.
 	 */
 	policy?: StoragePolicy | null;
 }
 
 /**
- * What the ACTIVE provider allows (W7.5, decisions Q8/Q16). `hard` frees the
+ * What the ACTIVE provider allows. `hard` frees the
  * bytes; `logical` hides the object behind a delete marker (versioned bucket /
  * object lock) and reclaims nothing. `null` from the resolver means "cannot be
  * proven" — every caller fails closed on it.
@@ -144,11 +141,11 @@ const ROW_FIELDS = {
 } as const;
 
 /**
- * True while the maintenance window is open (W7.4): a provider copy is running
+ * True while the maintenance window is open: a provider copy is running
  * OR has completed and is waiting for `--cutover`. The window spans both states
  * on purpose — an upload that lands after the copy but before the cutover would
  * be written to the OLD bucket and 404 after the switch, and the recorded
- * counters cannot see it (review P1). `--reset` or a completed cutover/rollback
+ * counters cannot see it. `--reset` or a completed cutover/rollback
  * closes the window.
  */
 export async function migrationFreezeActive(database: FilesDb): Promise<boolean> {
@@ -189,7 +186,7 @@ async function deleteObjectAndVariants(
 }
 
 /**
- * Synchronous upload (plan §4.2). Zero orphans by construction:
+ * Synchronous upload. Zero orphans by construction:
  * - an object-store failure aborts before any registry write;
  * - a registry failure compensates by deleting everything this attempt put;
  * - a concurrent duplicate (unique `content_hash` race) reuses the winner's
@@ -209,7 +206,7 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 
 	const { storage, database } = await resolveDeps(deps);
 
-	// Maintenance window (W7.4/Q13): a provider copy enumerates the registry,
+	// Maintenance window: a provider copy enumerates the registry,
 	// so a new write would either miss the copy or land in the wrong bucket.
 	// Freezing uploads is the cheap, honest half of "no online dual-write".
 	if (await migrationFreezeActive(database)) {
@@ -223,11 +220,10 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 	if (existing) {
 		// A dedupe hit is a USE: refresh the TTL anchor before anything can
 		// delete content that was handed out moments ago. The anchor is
-		// per-status (review round 2): pending rows anchor on `updated_at`
-		// (round-3 ruling), but detached rows anchor on `detached_at` -
-		// touching only `updated_at` left the purge window open for a
-		// detached row that was just re-delivered and not yet referenced.
-		// The touch must be CONFIRMED (review round 1): if a purge deleted
+		// per-status: pending rows anchor on `updated_at`, but detached rows anchor on
+		// `detached_at` - touching only `updated_at` leaves the purge window open for
+		// a detached row that was just re-delivered and not yet referenced.
+		// The touch must be CONFIRMED: if a purge deleted
 		// the row between the lookup and the touch, the update hits 0 rows
 		// and we fall through to a fresh insert — reporting a deleted row
 		// as a dedupe hit would hand callers a file whose bytes are gone.
@@ -243,7 +239,7 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 	}
 
 	const objectKey = objectKeyFor(contentHash, sniffed.ext);
-	// Plan §4.3: GIF is a pass-through format — no transcode; the original IS
+	// GIF is a pass-through format — no transcode; the original IS
 	// the public tier (GIF carries no EXIF, so there is nothing to strip).
 	// Only its header is read for dimensions; no variants are derived.
 	const isGif = sniffed.kind === 'image' && sniffed.ext === 'gif';
@@ -312,7 +308,7 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 			await Promise.allSettled(
 				putKeys.filter((key) => !winnerKeys.has(key)).map((key) => storage.delete(key))
 			);
-			// A lost race is still a USE (round-2 review): refresh the
+			// A lost race is still a USE: refresh the
 			// winner's TTL anchor like the happy dedupe path. Best-effort —
 			// the bytes are already live and the anchor is only purge input;
 			// failures are logged, never silent.
@@ -348,7 +344,7 @@ export interface BatchUploadResult {
 	message?: string;
 }
 
-/** Batch wrapper (plan §4.2): per-item report, at most MAX_BATCH_COUNT items. */
+/** Batch wrapper: per-item report, at most MAX_BATCH_COUNT items. */
 export async function uploadFiles(
 	inputs: UploadInput[],
 	deps: FilesDeps = {}
@@ -389,16 +385,13 @@ export async function uploadFiles(
 	return results;
 }
 
-// ---------------------------------------------------------------------------
 // Registry queries (admin list / audit / purge)
-// ---------------------------------------------------------------------------
 
 export const FILE_LIST_LIMIT = 200;
 
 /**
- * Shared upload bucket (plan §7): the admin files page, the gallery page and
- * the editor uploads endpoint used to carry three hand-synced copies of the
- * same limit/key - a review-round drift finding.
+ * Shared upload bucket: the admin files page, the gallery page and the editor
+ * uploads endpoint share one limit/key.
  */
 // Single source: see media/upload-limits.ts (kept out of this module so
 // read-only pages do not import the media service).
@@ -410,7 +403,7 @@ export function uploadRateLimitKey(userId: string | null | undefined): string {
 }
 
 /**
- * Per-IP companion bucket (W6.10): uploads are a security endpoint, so the
+ * Per-IP companion bucket: uploads are a security endpoint, so the
  * account bucket alone is not enough - a compromised session should not be
  * able to flood from one address, and an address should not fan out across
  * accounts. Same fail-CLOSED contract as the account bucket.
@@ -420,14 +413,14 @@ export const UPLOAD_IP_RATE_LIMIT = { limit: 30, windowSeconds: 10 * 60 };
 export function uploadIpRateLimitKey(addressKey: string): string {
 	return `limits:upload-ip:${addressKey}`;
 }
-/** Guard for the text-scanning audit phases (§11: paginate as content grows). */
+/** Guard for the text-scanning audit phases (paginate as content grows). */
 const SCAN_LIMIT = 2000;
 
 export interface FileListFilters {
 	kind?: UploadKind;
 	status?: FileStatus;
 	keyword?: string;
-	/** Only rows created at/after this instant (§6.1 time filter). */
+	/** Only rows created at/after this instant (time filter). */
 	since?: Date;
 	/** Only purgeable orphans: no refs, not a photo, past the media.purge TTL. */
 	orphan?: boolean;
@@ -482,7 +475,7 @@ export async function listFiles(
 	}
 	let orphanOrder: ReturnType<typeof purgeExpiresAt> | null = null;
 	if (filters.orphan) {
-		// §6.1 "游离" filter — the same criteria as listPurgeCandidates; keep
+		// The "orphaned" filter — the same criteria as listPurgeCandidates; keep
 		// the two in sync when the TTL semantics change.
 		const { pendingDays, detachedDays } = await getOption('media.purge', database);
 		conditions.push(
@@ -524,14 +517,14 @@ export type DeleteFileResult =
 	| { kind: 'referenced'; refCount: number; isInGallery: boolean }
 	/**
 	 * Still mentioned by stored content (`/i/<key>`) — the transition guard.
-	 * `scanTruncated` marks a fail-closed refusal (round-2 review): the scan
+	 * `scanTruncated` marks a fail-closed refusal: the scan
 	 * hit its row cap, so a clean sweep no longer proves the key is unused.
 	 */
 	| { kind: 'mentioned'; scanTruncated?: boolean }
 	/** Purge only: the row was USED (anchor refreshed) after the snapshot. */
 	| { kind: 'reused' }
 	/**
-	 * W7.5: deletion is not provable/reclaimable — `capability` (the bucket's
+	 * deletion is not provable/reclaimable — `capability` (the bucket's
 	 * versioning/object lock could not be read) or `versioning` (they are on and
 	 * the provider was not switched to logical delete).
 	 */
@@ -539,7 +532,7 @@ export type DeleteFileResult =
 
 export interface DeleteFileOptions {
 	/**
-	 * Purge-only anchor re-verify (review round 1): candidates are selected
+	 * Purge-only anchor re-verify: candidates are selected
 	 * from a snapshot, then a mention scan runs before the delete loop — a
 	 * dedupe USE landing in that window refreshes `updated_at` and must
 	 * abort this deletion. Pass the TTL cutoff the candidate was judged by.
@@ -553,23 +546,11 @@ export interface DeleteFileOptions {
 }
 
 /**
- * Reference-guarded delete (§6.3, T15): a file referenced by content or linked
- * to a photo is never removed silently. The re-check and the delete run in a
- * single transaction that locks the registry row first (`FOR UPDATE`): an FK
- * check on a concurrent `file_references`/`photos` INSERT takes an implicit
- * `FOR KEY SHARE` lock on the same row, so the two serialize — either the
- * re-check sees the committed reference (delete blocked), or the racing
- * INSERT waits for this transaction and then fails (23503, row already gone),
- * which the ST-3 writer contract reads as "file removed". Read Committed
- * gives every statement a fresh snapshot, so a reference committed while we
- * waited for the lock is visible to the re-check.
- *
- * Objects go first and the registry row last. The DB half is transactional
- * (a failure after the row delete rolls back), but object deletes are NOT:
- * a crash between the object sweep and the row delete leaves a row whose
- * objects are gone — audit check ③ surfaces that state and a re-run stays
- * retryable. The row lock is held across those storage DELETEs by design
- * (round-3 review: the old comment overclaimed).
+ * Reference-guarded delete: the re-check and the delete lock the registry row first, so a racing
+ * reference INSERT either shows up in the re-check or fails 23503.
+ * Objects go first and the registry row last; object deletes are not transactional, so a crash
+ * leaves a row whose objects are gone - audit check ③ surfaces it and a re-run stays retryable.
+ * See `files.test.ts › "blocks deletion while content or the gallery still references the file"`.
  */
 export async function deleteFile(
 	id: string,
@@ -578,23 +559,22 @@ export async function deleteFile(
 ): Promise<DeleteFileResult> {
 	const { storage, database } = await resolveDeps(deps);
 
-	// Deletion contract first (W7.5): never start a delete that cannot free the
+	// Deletion contract first: never start a delete that cannot free the
 	// bytes, and never guess the bucket's capabilities.
 	const policy =
 		deps.policy === undefined ? await resolveStoragePolicy(storage, database) : deps.policy;
 	if (!policy) return { kind: 'blocked', reason: 'capability' };
 	if (!policyAllowsDelete(policy)) return { kind: 'blocked', reason: 'versioning' };
 
-	// Transition guard (§6.3 "没有静默删除", review round 1): until the ST-3
+	// Transition guard ("no silent deletion"): until the
 	// reference backfill lands, an `/i/<key>` mention in stored content is
 	// the only in-use signal. The admin delete path used to skip this guard
 	// entirely (only purgeMedia had it), so a file referenced by a post body
 	// could be deleted silently. Scans are shared with the audit.
 	//
-	// Residual window (round-3 review, registered): the scan runs BEFORE the
+	// Residual window: the scan runs BEFORE the
 	// transaction, so a mention committed between the scan and the row lock
-	// is not seen — best-effort until the ST-3 reference backfill closes it
-	// (plan §11).
+	// is not seen — best-effort until the reference backfill closes it.
 	if (!options.skipMentionScan) {
 		const { mentions, truncated } = await scanMentions(database);
 		const [row] = await database
@@ -603,7 +583,7 @@ export async function deleteFile(
 			.where(eq(files.id, id))
 			.limit(1);
 		const hit = Boolean(row && mentions.some((mention) => mention.key === row.objectKey));
-		// Fail closed on a truncated scan (round-2 review, §6.3): once content
+		// Fail closed on a truncated scan: once content
 		// outgrows the scan cap a clean sweep no longer proves the key unused.
 		if (hit || truncated) {
 			return truncated ? { kind: 'mentioned', scanTruncated: true } : { kind: 'mentioned' };
@@ -626,7 +606,7 @@ export async function deleteFile(
 		if (!row) return { kind: 'not-found' };
 
 		if (options.requireUnusedSince) {
-			// Same anchor the candidate was judged by (round-2 review): a
+			// Same anchor the candidate was judged by: a
 			// detached row's TTL runs on detached_at; comparing updated_at
 			// alone could clear a row the purge had already ruled too fresh.
 			const anchor = row.status === 'detached' ? (row.detachedAt ?? row.updatedAt) : row.updatedAt;
@@ -658,7 +638,7 @@ export interface PurgeCandidate {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Purge candidates (§4.6): never-referenced `pending`/`detached` rows past
+ * Purge candidates: never-referenced `pending`/`detached` rows past
  * their TTL (`media.purge` option: 7 / 30 days). Photos-linked files and rows
  * with any content reference are excluded outright.
  */
@@ -684,8 +664,8 @@ export async function listPurgeCandidates(deps: FilesDeps = {}): Promise<PurgeCa
 			)
 		)
 		// Most-overdue-first by true expiry instant (anchor + its TTL): a
-		// created_at ordering starved long-detached rows behind newer ones
-		// (round-2 review). §11: page once the registry outgrows the cap.
+		// created_at ordering starved long-detached rows behind newer ones.
+		// Page once the registry outgrows the cap.
 		.orderBy(purgeExpiresAt(pendingDays, detachedDays))
 		.limit(500);
 
@@ -714,14 +694,14 @@ export interface PurgeFailure {
 	reason: string;
 }
 
-/** Why a candidate was kept — never a silent drop (round-2 review). */
+/** Why a candidate was kept — never a silent drop. */
 export type PurgeSkipReason =
 	| 'mentioned'
 	| 'reused'
 	| 'referenced'
 	| 'gone'
 	| 'scan-truncated'
-	/** The deletion contract changed mid-run (W7.5). */
+	/** The deletion contract changed mid-run. */
 	| 'blocked';
 
 export interface PurgeSkip {
@@ -733,11 +713,11 @@ export interface PurgeOutcome {
 	dryRun: boolean;
 	/**
 	 * Set when the run refused to do anything:
-	 *   `migration`  — a provider copy is in flight (W7.4);
+	 *   `migration`  — a provider copy is in flight;
 	 *   `capability` — the bucket's versioning/object lock could not be read,
-	 *                  so "frees space" cannot be proven (W7.5);
+	 *                  so "frees space" cannot be proven;
 	 *   `versioning` — versioning/object lock is on and the active provider is
-	 *                  not in logical-delete mode (W7.5).
+	 *                  not in logical-delete mode.
 	 */
 	blocked: PurgeBlocked | null;
 	/** True when this run deletes logically (delete markers; no space freed). */
@@ -748,7 +728,7 @@ export interface PurgeOutcome {
 	 * still references the key), `reused` (a dedupe use refreshed the anchor
 	 * after the snapshot), `referenced` (references appeared between listing
 	 * and delete), `gone` (row vanished — concurrent purge), `scan-truncated`
-	 * (the mention scan hit its cap: fail-closed, §6.3).
+	 * (the mention scan hit its cap: fail-closed).
 	 */
 	skipped: PurgeSkip[];
 	/** Deletions that failed (objects kept, row kept — retryable). */
@@ -758,15 +738,15 @@ export interface PurgeOutcome {
 	scanTruncated: boolean;
 }
 
-/** Why a purge run refused to start (W7.4/W7.5); null on a normal run. */
+/** Why a purge run refused to start; null on a normal run. */
 export type PurgeBlocked = 'migration' | 'capability' | 'versioning';
 
 /**
- * `purge-media` (§4.6): dry-run first by contract; deletion re-checks
- * references AND refuses keys still mentioned by stored content. Until the
- * ST-3 reference scan backfills `file_references` (registered §11 hold), an
- * md mention is the only signal a file is in use — dry-run output alone
- * would otherwise mark freshly referenced uploads as orphans.
+ * `purge-media`: dry-run first by contract; deletion re-checks references
+ * AND refuses keys still mentioned by stored content. Until the reference
+ * scan backfills `file_references`, an md mention is the only signal a file
+ * is in use — dry-run output alone would otherwise mark freshly referenced
+ * uploads as orphans.
  */
 export async function purgeMedia(
 	options: { dryRun: boolean },
@@ -784,14 +764,14 @@ export async function purgeMedia(
 		scanTruncated: false
 	});
 
-	// W7.4: a purge deletes from the ACTIVE bucket, which is exactly the object
+	// A purge deletes from the ACTIVE bucket, which is exactly the object
 	// set a running provider copy still needs. Refuse for the whole run —
 	// including dry-run, so the operator sees why nothing is listed.
 	if (await migrationFreezeActive(database)) return blockedOutcome('migration');
 
-	// W7.5: the deletion contract. `unknown` capabilities or a versioned bucket
-	// without the explicit logical mode means the run would leave bytes behind
-	// while reporting success — refuse instead.
+	// Deletion contract: `unknown` capabilities or a versioned bucket without
+	// the explicit logical mode means the run would leave bytes behind while
+	// reporting success — refuse instead.
 	const policy =
 		deps.policy === undefined ? await resolveStoragePolicy(storage, database) : deps.policy;
 	if (!policy) return blockedOutcome('capability');
@@ -808,8 +788,8 @@ export async function purgeMedia(
 		.filter((candidate) => mentioned.has(candidate.objectKey))
 		.map((candidate) => ({ objectKey: candidate.objectKey, reason: 'mentioned' as const }));
 
-	// Fail-closed (round-2 review, §6.3): a truncated scan cannot clear ANY
-	// candidate — the un-scanned tail may still mention it.
+	// Fail-closed: a truncated scan cannot clear ANY candidate — the
+	// un-scanned tail may still mention it.
 	if (truncated) {
 		for (const candidate of candidates) {
 			if (!mentioned.has(candidate.objectKey)) {
@@ -824,11 +804,10 @@ export async function purgeMedia(
 	if (!options.dryRun && !truncated) {
 		for (const candidate of candidates) {
 			if (mentioned.has(candidate.objectKey)) continue;
-			// Anchor re-verify (review rounds 1+2): a dedupe USE landing
-			// after the snapshot refreshes the row's TTL anchor (updated_at
-			// for pending, detached_at for detached); the recorded cutoff
-			// then fails the reuse check and the candidate is skipped as
-			// `reused` — never deleted.
+			// Anchor re-verify: a dedupe USE landing after the snapshot refreshes
+			// the row's TTL anchor (updated_at for pending, detached_at for
+			// detached); the recorded cutoff then fails the reuse check and the
+			// candidate is skipped as `reused` — never deleted.
 			const ttlDays = candidate.status === 'detached' ? detachedDays : pendingDays;
 			const cutoff = new Date(now - ttlDays * DAY_MS);
 			try {
@@ -867,9 +846,7 @@ export async function purgeMedia(
 	};
 }
 
-// ---------------------------------------------------------------------------
-// Three-check audit (§4.6: orphan / broken link / missing object)
-// ---------------------------------------------------------------------------
+// Three-check audit (orphan / broken link / missing object)
 
 export interface BrokenLink {
 	refType: string;
@@ -891,14 +868,14 @@ export interface MediaAuditReport {
 	brokenLinks: BrokenLink[];
 	/** ③ registry row exists but the object is absent from storage. */
 	missingObjects: MissingObject[];
-	/** ④ reference-table drift + orphan rows (3b2 backfill reconciliation). */
+	/** ④ reference-table drift + orphan rows. */
 	referenceDrift: ReferenceDrift;
 	scannedSources: { posts: number; drafts: number; notes: number; pages: number };
 	/** True when any scan hit its row cap — results may be incomplete. */
 	truncated: boolean;
 }
 
-/** Check ④ (ST-3 3b2): the reference table must stay consistent with the flip
+/** Check ④: the reference table must stay consistent with the flip
  * matrix - flags states the write side cannot produce (a crashed or legacy
  * run) and rows whose target vanished without the deletion hook. */
 export interface ReferenceDrift {
@@ -919,9 +896,9 @@ interface MentionScan {
 
 /**
  * Content mention scan shared by the read-only audit (check ②) and the purge
- * guard. Covers posts / drafts / notes / pages - the 3b₁ first-aid
- * (2026-10-13): page bodies were the production gap, so a page-body image
- * stayed purge-eligible until its TTL ran out.
+ * guard. Covers posts / drafts / notes / pages - the 3b₁ first-aid: page bodies
+ * were the production gap, so a page-body image stayed purge-eligible until its
+ * TTL ran out.
  */
 async function scanMentions(database: FilesDb): Promise<MentionScan> {
 	const postRows = await database
@@ -960,9 +937,9 @@ async function scanMentions(database: FilesDb): Promise<MentionScan> {
 	collect('post', postRows);
 	collect('draft', draftRows);
 	// Page drafts stage their bodies in `payload.content` (per-locale jsonb;
-	// their row-level content column stays null - T13 review): scan every
-	// locale too, else a page draft's images stay invisible to the audit and
-	// to the purge guard's in-use check.
+	// their row-level content column stays null): scan every locale too, else
+	// a page draft's images stay invisible to the audit and to the purge
+	// guard's in-use check.
 	collect(
 		'draft',
 		draftRows.flatMap((row) =>
@@ -1004,7 +981,7 @@ async function scanMentions(database: FilesDb): Promise<MentionScan> {
 }
 
 /**
- * Read-only sweep (T6). Broken-link detection reuses the shared mention scan
+ * Read-only sweep. Broken-link detection reuses the shared mention scan
  * within SCAN_LIMIT rows per source; `truncated` reports any cap hit.
  */
 export async function runMediaAudit(deps: FilesDeps = {}): Promise<MediaAuditReport> {
@@ -1016,8 +993,7 @@ export async function runMediaAudit(deps: FilesDeps = {}): Promise<MediaAuditRep
 	let brokenLinks: BrokenLink[] = [];
 	if (keys.length > 0) {
 		// No LIMIT here: equality/IN against the unique object_key index. A cap
-		// used to silently turn existing keys into false broken links
-		// (round-2 review).
+		// used to silently turn existing keys into false broken links.
 		const known = await database
 			.select({ objectKey: files.objectKey })
 			.from(files)
@@ -1036,7 +1012,7 @@ export async function runMediaAudit(deps: FilesDeps = {}): Promise<MediaAuditRep
 		if (!head) missingObjects.push(row);
 	}
 
-	// ④ Reference-table drift (3b2). Orphans are checked per ref_type: a row
+	// ④ Reference-table drift. Orphans are checked per ref_type: a row
 	// pointing at a deleted target means a deletion hook was missed; the two
 	// status counters flag flip-matrix violations the write side cannot
 	// produce (crash/legacy intermediate states). Expressed through the same

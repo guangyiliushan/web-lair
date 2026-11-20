@@ -1,13 +1,13 @@
 import { sql } from 'drizzle-orm';
 import { check, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
-/**
- * Slug history for 301 fallbacks (ledger §9.16/§11-A4): resolves an old
- * (type, lang, slug) to its current target.
- */
-/** Tracker type whitelist (notes plan v0.3 §7.3; storage line writes `photo`). */
+/** Tracker type whitelist (storage line writes `photo`). */
 export const SLUG_TRACKER_TYPES = ['post', 'tag', 'note', 'photo'] as const;
 
+/**
+ * Slug history for 301 fallbacks: resolves an old (type, lang, slug) to
+ * its current target.
+ */
 export const slugTrackers = pgTable(
 	'slug_trackers',
 	{

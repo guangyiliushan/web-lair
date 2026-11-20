@@ -24,7 +24,7 @@ import { parseTags, SLUG_RE } from './posts';
 import { m } from '$lib/paraglide/messages';
 
 /**
- * Draft-flow service (P2, ledger §9.10 / §9.14.2-3): the editor never writes
+ * Draft-flow service: the editor never writes
  * posts content directly - it upserts a single `drafts` row per target and the
  * publish transaction copies it onto `posts`. Everything that both the editor
  * routes and tests need lives here.
@@ -43,7 +43,7 @@ export function tempSlug(): string {
 	return `${PLACEHOLDER_SLUG_PREFIX}${randomBytes(5).toString('hex')}`;
 }
 
-/** Server-side minimum interval between autosave writes for one draft (§9.10). */
+/** Server-side minimum interval between autosave writes for one draft. */
 export const DRAFT_THROTTLE_MS = 30_000;
 
 export interface DraftPayload {
@@ -78,7 +78,7 @@ function normalizePayload(payload: DraftPayload): NormalizedDraft {
 		categoryId: payload.categoryId ?? '',
 		summary: payload.summary ?? '',
 		tags: parseTags(payload.tags),
-		// Canonical LF at the service entry (3b1 review 05-P3-6): FormData
+		// Canonical LF at the service entry: FormData
 		// submits CRLF-normalized text and the hash basis below hashes this
 		// exact value - normalizing here keeps hash and stored row in sync
 		// and makes the stored content the canonical shape for imports.
@@ -87,7 +87,8 @@ function normalizePayload(payload: DraftPayload): NormalizedDraft {
 	};
 }
 
-/** The "hash 不变不写" comparison basis (§9.10) - payload vs stored row. */
+/** The "don't write when the hash is unchanged" comparison basis - payload vs
+ * stored row. */
 export function draftHash(payload: DraftPayload): string {
 	return hashNormalized(normalizePayload(payload));
 }
@@ -117,7 +118,7 @@ function hashRow(row: DraftRow): string {
 	});
 }
 
-/** Replace a post's tags inside the caller's transaction (moved from the editor in P2). */
+/** Replace a post's tags inside the caller's transaction (moved from the editor). */
 export async function syncPostTags(executor: DbExecutor, postId: string, names: string[]) {
 	await executor.delete(postTags).where(eq(postTags.postId, postId));
 	for (const name of names) {
@@ -178,7 +179,7 @@ export interface SaveDraftInput {
 	draftId?: string | null;
 	/** Posts id (existing article, or absent for a brand-new article). */
 	postId?: string | null;
-	/** Draft version the client last saw (optimistic lock, §9.10). */
+	/** Draft version the client last saw (optimistic lock). */
 	expectedVersion?: number | null;
 	/** Language for a brand-new article (picker; the placeholder row stores it). */
 	lang?: string | null;
@@ -227,7 +228,7 @@ export async function saveDraftWork(input: SaveDraftInput): Promise<SaveDraftRes
 		try {
 			// Attaching the first draft to published content is a save path
 			// too: the content write and the reference diff share one
-			// transaction (Q15), the submitted body being the desired set.
+			// transaction, the submitted body being the desired set.
 			const created = await db.transaction(async (tx) => {
 				const [row] = await tx
 					.insert(drafts)
@@ -238,12 +239,12 @@ export async function saveDraftWork(input: SaveDraftInput): Promise<SaveDraftRes
 						version: 1,
 						baseVersion: post.version,
 						author: input.author ?? null,
-						// Application-level updated_at (§9.7): the column has no
+						// Application-level updated_at: the column has no
 						// DB default and $onUpdate only runs on updates.
 						updatedAt: new Date()
 					})
 					.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
-				// Draft identity (3b2): the published post's ref set keeps
+				// Draft identity: the published post's ref set keeps
 				// describing the published body until publish re-keys it.
 				await syncFileReferences(
 					tx,
@@ -277,7 +278,7 @@ export async function saveDraftWork(input: SaveDraftInput): Promise<SaveDraftRes
 	}
 
 	// Brand-new article: the first save materializes the placeholder posts row
-	// (§9.10 - WP auto-draft style). The posts row requires a category, so an
+	// (WP auto-draft style). The posts row requires a category, so an
 	// absent choice falls back to the server-side default bucket - never to a
 	// client-supplied stand-in.
 	const categoryId = payload.categoryId || (await defaultCategoryId());
@@ -296,7 +297,7 @@ export async function saveDraftWork(input: SaveDraftInput): Promise<SaveDraftRes
 						categoryId,
 						status: 'draft',
 						version: 0,
-						// posts.updated_at has no DB default either (see §9.7 note above).
+						// posts.updated_at has no DB default either.
 						updatedAt: new Date()
 					})
 					.returning({ id: posts.id });
@@ -315,8 +316,8 @@ export async function saveDraftWork(input: SaveDraftInput): Promise<SaveDraftRes
 						updatedAt: new Date()
 					})
 					.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
-				// References ride the materialization transaction (Q15), keyed
-				// on the draft's own identity (3b2).
+				// References ride the materialization transaction, keyed
+				// on the draft's own identity.
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: createdDraft.id },
@@ -356,12 +357,12 @@ async function updateExistingDraft(
 		categoryId: payload.categoryId || (draft.categoryId ?? '')
 	};
 
-	// "hash 不变不写" - identical payloads never bump the version.
+	// "don't write when the hash is unchanged" - identical payloads never bump the version.
 	if (hashRow(draft) === hashNormalized(effective)) {
 		return { kind: 'unchanged', draftId: draft.id, version: draft.version, postId };
 	}
 
-	// Autosave throttle: at most one write per draft per 30s (§9.10). Manual
+	// Autosave throttle: at most one write per draft per 30s. Manual
 	// saves bypass it; the client retries while still dirty using the
 	// `retryAfterMs` hint we return here (never guess the window length).
 	const lastWrite = draft.updatedAt?.getTime() ?? 0;
@@ -385,8 +386,8 @@ async function updateExistingDraft(
 	}
 
 	const expected = input.expectedVersion ?? draft.version;
-	// Content write + reference diff share one transaction (Q15); the
-	// hash/unchanged gate above is the autosave short-circuit (Q6) - a no-op
+	// Content write + reference diff share one transaction; the
+	// hash/unchanged gate above is the autosave short-circuit - a no-op
 	// autosave never re-scans the content.
 	const updated = await db.transaction(async (tx) => {
 		const rows = await tx
@@ -395,7 +396,7 @@ async function updateExistingDraft(
 			.where(and(eq(drafts.id, draft.id), eq(drafts.version, expected)))
 			.returning({ id: drafts.id, version: drafts.version, updatedAt: drafts.updatedAt });
 		if (rows.length > 0) {
-			// Draft identity (3b2): the working copy's refs never touch the
+			// Draft identity: the working copy's refs never touch the
 			// published set.
 			await syncFileReferences(
 				tx,
@@ -427,7 +428,7 @@ async function updateExistingDraft(
 	};
 }
 
-/* ── Publish transaction (§9.2 / §9.8 / §9.12 / §9.14.2) ─────────────── */
+/* ── Publish transaction ─────────────────────────────────────────────── */
 
 export type PublishResult =
 	| { kind: 'published'; postId: string; version: number }
@@ -452,8 +453,9 @@ export async function publishDraft(
 	const title = draft.title.trim();
 	const slug = (draft.slug ?? '').trim();
 	const categoryId = draft.categoryId ?? '';
-	// 共用 slug:译文的地址由源文章决定并在发布时继承，所以不校验它自己的
-	// slug（存量译文草稿仍可能是 null / placeholder）。
+	// Shared slug: a translation's address is decided by the source post and inherited at
+	// publish time, so its own slug is not validated (legacy translation drafts may still
+	// be null / placeholder).
 	// Boolean(), not an `!== null` test: a row that simply has no value must
 	// never read as a translation (that skipped slug validation entirely).
 	const isTranslation = Boolean(post.translatedFromPostId);
@@ -519,7 +521,7 @@ export async function publishDraft(
 			}
 
 			// Optimistic base check: fail when the article moved on meanwhile
-			// (another tab published), never silently overwrite (§9.10, 情景16).
+			// (another tab published), never silently overwrite.
 			if (locked.version !== lockedDraft.baseVersion) {
 				return { kind: 'conflict' as const, server: { version: locked.version } };
 			}
@@ -575,11 +577,13 @@ export async function publishDraft(
 				};
 			}
 
-			// 共用 slug（源文章定）:整组一个地址，换语言不换 slug。
-			// - 译文发布时直接采用源 slug（源是权威），UI 上 slug 是只读的，
-			//   但存量数据/旧草稿可能仍带着分叉 slug，这里强制收敛。
-			// - 源发布时若 slug 变了，整组跟随，每语言留一条 slug_trackers
-			//   保证旧地址 301 可达。
+			// Shared slug (fixed by the source post): one address for the whole group, changing
+			// language never changes the slug.
+			// - A translation publishes straight onto the source slug (the source is
+			//   authoritative); the UI shows it read-only, but legacy data / old drafts may still
+			//   carry a forked slug, so it is forced back in line here.
+			// - When the source's slug changes on publish the whole group follows, and every
+			//   language leaves a slug_trackers row so the old address still 301s.
 			let effectiveSlug = finalSlug;
 			if (isTranslation && locked.translatedFromPostId) {
 				const [sourceRow] = await tx
@@ -670,13 +674,13 @@ export async function publishDraft(
 			await tx.delete(drafts).where(eq(drafts.id, lockedDraft.id));
 
 			// The published body's key set is the durable reference set
-			// (Q15: same transaction as the content write).
+			// (same transaction as the content write).
 			await syncFileReferences(
 				tx,
 				{ type: 'post', id: locked.id },
 				keysFromContent(lockedDraft.content)
 			);
-			// The draft's own refs leave with the draft row (3b2: full clear).
+			// The draft's own refs leave with the draft row (full clear).
 			await syncFileReferences(tx, { type: 'draft', id: lockedDraft.id }, []);
 
 			return { kind: 'published' as const, postId: locked.id, version: nextVersion };
@@ -697,7 +701,7 @@ export async function publishDraft(
 	}
 }
 
-/* ── Discard (§9.14.3) ───────────────────────────────────────────────── */
+/* ── Discard ─────────────────────────────────────────────────────────── */
 
 export type DiscardResult =
 	| { kind: 'discarded'; postId: string | null; removedPlaceholder: boolean }
@@ -737,11 +741,10 @@ export async function discardDraft(draftId: string): Promise<DiscardResult> {
 				// The draft vanished under us (published concurrently).
 				if (deleted.length === 0) return { kind: 'not-found' as const };
 				// Revert references to the published body; a placeholder row is
-				// deleted right below, so its references must go with it (Q15
-				// deletion hooks: pages hard-delete + placeholder delete).
+				// deleted right below, so its references must go with it.
 				const placeholder = Boolean(post && post.version === 0 && post.status === 'draft');
 				// The restore-sync heals legacy interim rows written under the
-				// target identity before 3b2; the full clear then removes this
+				// target identity before the flip; the full clear then removes this
 				// draft's own refs (a draft-only image flips detached inside it).
 				await syncFileReferences(
 					tx,
@@ -750,7 +753,7 @@ export async function discardDraft(draftId: string): Promise<DiscardResult> {
 				);
 				await syncFileReferences(tx, { type: 'draft', id: draft.id }, []);
 				let removedPlaceholder = false;
-				// A never-published placeholder goes with its draft (§9.14.3).
+				// A never-published placeholder goes with its draft.
 				if (post && placeholder) {
 					await tx.delete(posts).where(eq(posts.id, post.id));
 					removedPlaceholder = true;
@@ -773,14 +776,14 @@ export async function discardDraft(draftId: string): Promise<DiscardResult> {
 	}
 }
 
-/* ── Create translation (§9.20.4) ────────────────────────────────────── */
+/* ── Create translation ──────────────────────────────────────────────── */
 
 export type CreateTranslationResult =
 	| { kind: 'created'; postId: string }
 	| { kind: 'not-found' }
 	| { kind: 'same-lang' }
 	| { kind: 'lang-exists' }
-	/** R7 禁链式: only a group source can spawn a translation. */
+	/** No chaining: only a group source can spawn a translation. */
 	| { kind: 'not-source' };
 
 export async function createTranslationDraft(
@@ -791,7 +794,7 @@ export async function createTranslationDraft(
 	const [source] = await db.select().from(posts).where(eq(posts.id, sourceId)).limit(1);
 	if (!source) return { kind: 'not-found' };
 	if (source.lang === lang) return { kind: 'same-lang' };
-	// R7 (ledger §14.4): translations always point at the group source; the
+	// Translations always point at the group source; the
 	// partial unique index cannot see this, it is an application-level rule.
 	if (source.translatedFromPostId) return { kind: 'not-source' };
 
@@ -804,17 +807,18 @@ export async function createTranslationDraft(
 
 	try {
 		return await db.transaction(async (tx) => {
-			// 共用 slug（源文章定）:译文从诞生起就带源 slug，而不是各自造一个
-			// （历史做法是 draft.slug = null + placeholder tempSlug()，译文因此
-			// 分叉，公共路由的「同 slug 语言提示」也就落空了）。源还没发布时
-			// 它自己就是 placeholder，此时无 slug 可继承，退回 tempSlug()。
+			// Shared slug (fixed by the source post): a translation carries the source slug from
+			// birth instead of minting its own (the historic draft.slug = null + placeholder
+			// tempSlug() forked translations, which also defeated the public route's "same slug,
+			// different language" hint). Before the source is published it is itself a
+			// placeholder, so there is no slug to inherit and tempSlug() is the fallback.
 			// Guarded on the value as well as the placeholder marker: an unset
 			// slug must fall back to a temp one, never to an empty string.
 			const inheritedSlug = source.slug && !isPlaceholderSlug(source.slug) ? source.slug : null;
 			const [created] = await tx
 				.insert(posts)
 				.values({
-					// Copy prefill (§9.20.4): title/content/summary ride in the draft
+					// Copy prefill: title/content/summary ride in the draft
 					// row; the placeholder keeps the identity columns only.
 					title: source.title,
 					slug: inheritedSlug ?? tempSlug(),
@@ -846,7 +850,7 @@ export async function createTranslationDraft(
 					updatedAt: new Date()
 				})
 				.returning({ id: drafts.id });
-			// The copied body's keys become this draft's own refs (3b2): a
+			// The copied body's keys become this draft's own refs: a
 			// later source edit must not orphan an image the draft carries.
 			await syncFileReferences(
 				tx,

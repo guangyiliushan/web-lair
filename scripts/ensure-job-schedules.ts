@@ -1,19 +1,12 @@
 /**
- * Default maintenance schedules (deploy audit L-5, 2026-10-18).
+ * Default maintenance schedules: a fresh install has no `job_schedules` rows,
+ * so the 1-min drain timer ticks with nothing due and maintenance never fires
+ * while the timer looks healthy. This seeds the listed defaults idempotently;
+ * everything else stays opt-in through the admin surface.
  *
- * `drain` runs every minute, but it only has work when `job_schedules` has a
- * due row. A fresh install had zero rows, so `jobs.prune` and
- * `system.resources` never ran while the timer looked healthy. This script
- * inserts the three safe defaults idempotently; everything else stays opt-in
- * through the admin surface.
- *
- * `subscriptions.sweep` (email hardening E1-2) deletes pending rows after 30
- * days. The pair `(job, cron_expr)` is unique
- * (`job_schedules_job_cron_expr_uniq`), so re-running is a no-op. The script
- * reads `options.site.timezone` and inserts it (fallback UTC), matching the
- * admin UI.
- *
- * Usage: node scripts/ensure-job-schedules.ts [--dry-run]
+ * One row per job (an operator may change the cron in admin), so re-running
+ * is a no-op; rows carry `options.site.timezone` (fallback UTC), matching the
+ * admin UI. Usage: `pnpm ops site ensure-schedules [--dry-run]`.
  */
 import postgres from 'postgres';
 
@@ -29,7 +22,7 @@ const SCHEDULES = [
 	{ job: 'jobs.prune', cron: '0 3 * * *' },
 	{ job: 'system.resources', cron: '*/15 * * * *' },
 	{ job: 'subscriptions.sweep', cron: '30 4 * * *' },
-	// M2 AI scanners: cheap no-ops when there is no work (pending translation
+	// AI scanners: cheap no-ops when there is no work (pending translation
 	// rows, auto-summary off, or no pending comments).
 	{ job: 'ai.translate', cron: '*/10 * * * *' },
 	{ job: 'ai.summarize', cron: '0 4 * * *' },
@@ -38,12 +31,12 @@ const SCHEDULES = [
 	// prune, so both rows must exist on a fresh install (prune runs after check).
 	{ job: 'links.check', cron: '0 5 * * *' },
 	{ job: 'links.prune', cron: '30 5 * * *' },
-	// M5 content maintenance: revisions keep a per-post cap (cheap, daily);
+	// Content maintenance: revisions keep a per-post cap (cheap, daily);
 	// trash/orphans are registered but seeded separately (single-operator rule:
 	// `trash.purge` gets no schedule by default).
 	{ job: 'revisions.prune', cron: '10 3 * * *' },
 	{ job: 'orphans.purge', cron: '40 3 * * 0' },
-	// M6 P4 mail probe (F-10): 05:10 daily; the job itself decides whether the
+	// Mail probe: 05:10 daily; the job itself decides whether the
 	// site-local Sunday real send is due.
 	{ job: 'mail.probe', cron: '10 5 * * *' }
 ] as const;

@@ -8,11 +8,23 @@ import {
 } from './e2e/test-keys';
 
 export default defineConfig({
+	// Flaky policy: one retry in CI only — Playwright
+	// labels tests that pass on retry as "flaky" in the report, which feeds the
+	// registry (rerun-to-green is evidence, not a fix). Trace on first retry
+	// keeps the artifact budget small while every retried test carries a
+	// timeline. `globalTimeout` catches hangs before the runner kills the job
+	// mid-run without a report (Playwright CI docs).
+	retries: process.env.CI ? 1 : 0,
+	globalTimeout: 50 * 60_000,
+	reporter: process.env.CI
+		? [['list'], ['junit', { outputFile: 'test-results/e2e-junit-results.xml' }]]
+		: 'list',
 	use: {
 		baseURL: 'http://localhost:4173',
 		// MapLibre needs a WebGL context: headless chromium falls back to
 		// SwiftShader, which recent versions gate behind this flag.
-		launchOptions: { args: ['--enable-unsafe-swiftshader'] }
+		launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+		trace: 'on-first-retry'
 	},
 	webServer: {
 		command: 'npm run build && npm run preview',
@@ -29,7 +41,7 @@ export default defineConfig({
 		// ORIGIN pins better-auth's baseURL: with it empty AND NODE_ENV=production,
 		// better-auth marks every cookie Secure (`__Secure-` prefix), and those
 		// set by form actions never reached the browser on this plain-http origin
-		// (B3.1 bootstrapping finding - the challenge/page flows lost their
+		// (the challenge/page flows lost their
 		// session cookie). Pinning the http origin makes the preview behave like
 		// a real deployment on its own scheme.
 		env: {
@@ -50,7 +62,7 @@ export default defineConfig({
 			SUBSCRIBE_TOKEN_SECRET: TEST_SUBSCRIBE_TOKEN_SECRET,
 			SUPPRESSION_HMAC_KEY: TEST_SUPPRESSION_HMAC_KEY,
 			MAIL_EVENTS_HMAC_KEY: TEST_MAIL_EVENTS_HMAC_KEY,
-			// W2: webhook signing secrets are encrypted before insert, so the
+			// Webhook signing secrets are encrypted before insert, so the
 			// preview needs a usable keyring for the create/rotate actions.
 			SECRETS_KEYS: `1:${TEST_SECRETS_KEY}`,
 			SECRETS_KEY_ACTIVE: '1'

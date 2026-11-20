@@ -1,21 +1,17 @@
 // scripts/verify-baseline.ts
 //
-// Unified baseline gate (feat/schema-integration): asserts BOTH
-//   (a) drizzle/0000_baseline.sql against the hard contract - table set, counts,
-//       naming rules, junction composite PKs, batch constraint pins, predicate
-//       pins, and the absence of retired tables; and
-//   (b) the target database against the parsed baseline - table/column/index/
-//       check/FK inventories, FK leading indexes, and the migration ledger
-//       hash vs the baseline file (only when DATABASE_URL is present).
+// Unified baseline gate: (a) `drizzle/0000_baseline.sql` against the hard
+// contract (table set, counts, naming rules, junction composite PKs,
+// constraint/predicate pins, retired tables); (b) the target database against
+// the parsed baseline (table/column/index/check/FK inventories, FK leading
+// indexes, migration ledger hash) - only when DATABASE_URL is set.
+// Phase A (default) is read-only and degrades to file checks without a
+// database. Phase B (--write-probes) drives the constraint teeth from a single
+// rolled-back transaction: run it on throwaway databases only (it consumes
+// identity numbers that rollback does not restore).
 //
-// Phase A (default) is read-only and degrades to file checks without a database.
-// Phase B (--write-probes) additionally drives the constraint teeth from a
-// single rolled-back transaction; run it on throwaway databases only, because
-// it consumes identity numbers that transaction rollback does not restore.
-//
-// Usage:
-//   pnpm db:verify-baseline                     (phase A; DATABASE_URL optional)
-//   pnpm db:verify-baseline -- --write-probes   (phase A + probes, throwaway DB)
+// Usage: `pnpm ops db verify-baseline` (phase A, DATABASE_URL optional);
+// `pnpm ops db verify-baseline --write-probes` (A + probes, throwaway DB).
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -94,18 +90,16 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'webhooks'
 ];
 
-// ---------------------------------------------------------------------------
 // Migration deltas (0001+): the live schema is the baseline plus these. The
 // FILE checks above keep pinning the generated baseline itself; the DB checks
 // below union both sets.
-// ---------------------------------------------------------------------------
 const MIGRATION_TABLE_NAMES = [
 	'ai_provider_secrets',
 	'webhook_secrets',
 	'home_hero',
 	'site_identity',
 	'storage_secrets',
-	// M6 P5 (approved schema exception): notification outbox, additive only.
+	// Approved schema exception: notification outbox, additive only.
 	'notification_deliveries'
 ] as const;
 
@@ -181,7 +175,7 @@ const MIGRATION_TABLE_COLUMNS = new Map<string, string[]>([
 /** Columns appended to a baseline table (A3 unions these into the expected set). */
 const MIGRATION_COLUMN_ADDITIONS = new Map<string, string[]>([
 	['user_profiles', ['header_label']],
-	// W6.2 (approved schema exception): comments.privacy stores the edge
+	// Approved schema exception: comments.privacy stores the edge
 	// region next to country_code; nullable and additive.
 	['comments', ['region_code']],
 	['webhook_deliveries', ['attempt_count', 'next_attempt_at']]
@@ -344,7 +338,7 @@ const RETIRED_INDEX_NAMES = [
 	'notes_published_public_created_idx',
 	'notes_topic_id_idx',
 	'projects_name_uniq',
-	// F-13: the plaintext token column and its index were dropped.
+	// The plaintext token column and its index were dropped.
 	'subscriptions_token_uniq'
 ];
 
@@ -356,7 +350,7 @@ const JUNCTION_PKS: Record<string, string> = {
 	file_references: 'file_references_file_id_ref_type_ref_id_pk'
 };
 
-/** Constraint names that must be present (batch pins; curated). */
+/** Constraint names that must be present (curated). */
 const REQUIRED_CONSTRAINT_NAMES: string[] = [
 	'notes_status_check',
 	'notes_content_format_check',
@@ -586,9 +580,7 @@ function sameSets(actual: string[], expected: string[], label: string): void {
 	);
 }
 
-// ---------------------------------------------------------------------------
 // Parse the baseline file (single source of truth for shape).
-// ---------------------------------------------------------------------------
 
 const baseline = readFileSync(BASELINE_PATH);
 const sha = createHash('sha256').update(baseline).digest('hex');
@@ -652,9 +644,7 @@ const fks = [
 const uuidv7Count = (text.match(/DEFAULT uuidv7\(\)/g) ?? []).length;
 const inlineUniques = [...text.matchAll(/CONSTRAINT "([a-z_0-9]+)" UNIQUE/g)].map((m) => m[1]);
 
-// ---------------------------------------------------------------------------
 // File-level checks (no database required).
-// ---------------------------------------------------------------------------
 
 async function fileChecks(): Promise<void> {
 	sameSets([...tableColumns.keys()], EXPECTED_TABLE_NAMES, 'table set');
@@ -684,7 +674,7 @@ async function fileChecks(): Promise<void> {
 	for (const name of RETIRED_INDEX_NAMES)
 		expect(!indexByName.has(name), `retired index still present: ${name}`);
 
-	// notes v0.3 reshape pins (plan §7.1): retired / added columns + NOT NULL.
+	// notes v0.3 reshape pins: retired / added columns + NOT NULL.
 	const notesBlock = tableBlocks.find((m) => m[1] === 'notes');
 	expect(notesBlock !== undefined, 'notes block missing from baseline');
 	const notesCols = tableColumns.get('notes') ?? [];
@@ -712,9 +702,8 @@ async function fileChecks(): Promise<void> {
 	expect(/"title" text NOT NULL/.test(notesBlock![2]), 'notes.title must be NOT NULL');
 	expect(/"slug" text NOT NULL/.test(notesBlock![2]), 'notes.slug must be NOT NULL');
 
-	// projects reshape pins (projects plan §2.1 / §7 T1): retired columns and
-	// the column count - closes the negative faces flagged in the S-batch
-	// review (images/text gone; 21 columns total).
+	// projects reshape pins: retired columns and
+	// the column count - closes the negative faces (images/text gone; 21 columns total).
 	const projectsCols = tableColumns.get('projects') ?? [];
 	expect(projectsCols.length === 21, `projects column count = ${projectsCols.length}`);
 	for (const gone of ['images', 'text'])
@@ -758,9 +747,7 @@ async function fileChecks(): Promise<void> {
 	);
 }
 
-// ---------------------------------------------------------------------------
 // Database checks (phase A) + constraint probes (phase B).
-// ---------------------------------------------------------------------------
 
 async function dbChecks(): Promise<void> {
 	if (!DB_URL) {
@@ -954,7 +941,7 @@ async function dbChecks(): Promise<void> {
 			await sql`insert into projects (name, project_url, provider, external_id) values ('c1v-p', 'https://p.example', 'github', 'c1v/g')`;
 			await sql`insert into projects (name, project_url, provider) values ('c1v-s', 'https://s.example', 'site')`;
 			await sql`insert into links (name, url, host, backlink_url) values ('c1v-ok-link', 'https://ok.example/', 'ok.example', 'https://ok.example/link')`;
-			// Positive control (review round 4): a full 10-element ring is
+			// Positive control: a full 10-element ring is
 			// legal - proves links_ring_check is not over-strict. NOTE:
 			// postgres.js infers the parameter type from the ::jsonb cast and
 			// would JSON-encode a plain string parameter into a jsonb STRING
@@ -1096,7 +1083,7 @@ begin
 		if c <> 'translations_draft_post_uniq' then raise exception 'FAIL post draft: wrong constraint %', c; end if;
 	end;
 
-	-- Junction PK (P0 repair): duplicate (photo_id, tag_id) must be rejected.
+	-- Junction PK: duplicate (photo_id, tag_id) must be rejected.
 	begin
 		insert into photo_tags (photo_id, tag_id) values (ph, tg);
 		raise exception 'FAIL photo_tags accepted a duplicate (photo_id, tag_id)';
@@ -1105,7 +1092,7 @@ begin
 		if c <> 'photo_tags_photo_id_tag_id_pk' then raise exception 'FAIL photo_tags pk: wrong constraint %', c; end if;
 	end;
 
-	-- Projects uniqueness (P0 repair).
+	-- Projects uniqueness.
 	begin
 		insert into projects (name, project_url, provider, external_id) values ('c1v-p2', 'https://p2.example', 'github', 'c1v/g');
 		raise exception 'FAIL projects_extid_uniq accepted a duplicate (provider, external_id)';
@@ -1130,7 +1117,7 @@ begin
 		if c <> 'projects_external_id_check' then raise exception 'FAIL projects extid check: wrong constraint %', c; end if;
 	end;
 
-	-- Projects S-batch teeth (2026-10-07): the provider / status whitelists,
+	-- Projects baseline teeth (2026-10-07): the provider / status whitelists,
 	-- the site row carrying an external_id (the false->true arm of the
 	-- biconditional), plus a cross-provider positive control proving
 	-- projects_extid_uniq is not over-broad.
@@ -1162,7 +1149,7 @@ begin
 	-- pass - projects_extid_uniq is keyed on (provider, external_id).
 	insert into projects (name, project_url, provider, external_id) values ('c1v-p3', 'https://p3.example', 'gitlab', 'c1v/g');
 
-	-- Subscriptions state machine (P1 repair): pending must not carry verified_at;
+	-- Subscriptions state machine: pending must not carry verified_at;
 	-- unsubscribed must carry unsubscribed_at; verified history is retained.
 	begin
 		insert into subscriptions (email, token_nonce, token_hash, status, verified_at) values ('c1v-1@example.com', repeat('a', 43), repeat('f', 64), 'pending', now());
@@ -1232,7 +1219,7 @@ begin
 		if c <> 'photos_coords_check' then raise exception 'FAIL photos coords: wrong constraint %', c; end if;
 	end;
 
-	-- ST-2/A2 teeth (single-baseline regen, 2026-10-09): file_references is
+	-- FK teeth (single-baseline regen, 2026-10-09): file_references is
 	-- NO ACTION - deleting a referenced file must fail loudly (never silently
 	-- cascade the reference away), and must succeed once the ref is gone.
 	insert into files (object_key, content_hash, file_name, mime_type, byte_size)
@@ -1261,7 +1248,7 @@ begin
 		if c <> 'links_ring_check' then raise exception 'FAIL links ring: wrong constraint %', c; end if;
 	end;
 
-	-- L1 acceptance teeth (links plan §2.2; 2026-10-06): the remaining seven
+	-- Acceptance teeth: the remaining seven
 	-- negatives - banned without reason, lost_since both directions, plain
 	-- http, approved without backlink, an 11-element ring, duplicate url.
 	begin
@@ -1377,7 +1364,7 @@ begin
 		end if;
 	end;
 
-	-- notes v0.3 reshape teeth (plan §7.5)
+	-- notes v0.3 reshape teeth
 	begin
 		insert into notes (content_format, lang, title, slug, status)
 			values ('markdown', 'en', 'c1v-st', 'c1v-st', 'x');
@@ -1465,7 +1452,7 @@ begin
 		if c <> 'slug_trackers_type_check' then raise exception 'FAIL tracker type: wrong constraint %', c; end if;
 	end;
 
-	-- Source-deletion trap (ledger §17): with >=2 translated rows in the group
+	-- Source-deletion trap: with >=2 translated rows in the group
 	-- the DB refuses deleting the source (SET NULL would collide with
 	-- notes_group_source_uniq). With exactly one translated row the delete
 	-- currently succeeds and that row silently becomes the group source -
@@ -1481,7 +1468,7 @@ begin
 		get stacked diagnostics c = constraint_name;
 		if c <> 'notes_group_source_uniq' then raise exception 'FAIL delete-source: wrong constraint %', c; end if;
 	end;
-	-- Taxonomy i18n teeth (2026-10-23): the source locale must never appear in
+	-- Taxonomy i18n teeth: the source locale must never appear in
 	-- name_i18n, and tag names/slugs are ASCII/URL-safe only.
 	begin
 		insert into categories (name, slug, source_lang, name_i18n) values ('c1v-tax', 'c1v-tax', 'zh-cn', '{"zh-cn":"c1v"}');

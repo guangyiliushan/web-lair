@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Route-level tests for the /admin/maintenance/[name] actions (J-3): guard
+ * Route-level tests for the /admin/maintenance/[name] actions: guard
  * first, the `baseHash` form-field contract (`''` = null = first save, which
  * forks a builtin), the 409 conflict passthrough with the fresh server hash,
  * save-and-run queuing through the re-resolved definition, and the lifecycle
  * actions (revert / delete redirect / ignore update). Services are mocked
- * wholesale; the editor itself is covered by its own browser spec (J-2).
+ * wholesale; the editor itself is covered by its own browser spec.
  */
 
 const { mocks, state } = vi.hoisted(() => {
@@ -187,11 +187,11 @@ describe('admin maintenance [name] actions', () => {
 			event: 'job.run',
 			payload: { name: 'my-task', via: 'save-and-run' }
 		});
-		// 跳台账 (plan §4.4) - redirect, not a stay-on-page result.
+		// Jump to the ledger - a redirect, not a stay-on-page result.
 		expect(thrown).toMatchObject({ status: 303, location: '/admin/maintenance' });
 	});
 
-	it('saveRun: refuses non-manual definitions and enqueue failures with 400 (J-3 review J3-3)', async () => {
+	it('saveRun: refuses non-manual definitions and enqueue failures with 400', async () => {
 		state.resolveResult = { name: 'my-task', manual: false };
 		const nonManual = await callAction('saveRun', { code: 'x', baseHash: '' });
 		expect(nonManual.result).toMatchObject({ status: 400 });
@@ -203,7 +203,7 @@ describe('admin maintenance [name] actions', () => {
 		expect(state.auditCalls).toHaveLength(0);
 	});
 
-	it('saveRun: gate-invalid passes errors through; unresolvable answers 404 with the fresh hash (J-3 review R2 additions)', async () => {
+	it('saveRun: gate-invalid passes errors through; unresolvable answers 404 with the fresh hash', async () => {
 		state.saveResult = { kind: 'invalid', errors: [{ source: 'typescript', line: 1 }] };
 		const invalid = await callAction('saveRun', { code: 'enum E {}', baseHash: '' });
 		expect(invalid.result).toMatchObject({ status: 400 });

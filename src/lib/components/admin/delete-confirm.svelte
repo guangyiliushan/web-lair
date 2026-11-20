@@ -38,7 +38,7 @@
 		onclose
 	}: Props = $props();
 
-	// Double-submit guard (C3 review): kit does not merge submissions, so a
+	// Double-submit guard: kit does not merge submissions, so a
 	// replayed delete would answer 404 and surface a misleading error.
 	let submitting = $state(false);
 </script>
@@ -64,7 +64,7 @@
 				{action}
 				use:enhance={() => {
 					submitting = true;
-					// Round-4 review: remember which row this submission belongs to -
+					// Remember which row this submission belongs to -
 					// a success result must not close a dialog the user has meanwhile
 					// reopened for another row (cancel-in-flight race).
 					const submittedId = id;

@@ -262,7 +262,8 @@
 		const draft = data.draft;
 		const post = data.post;
 		title = draft?.title ?? post?.title ?? '';
-		// 译文与源共用一份 slug：编辑器展示源的地址（存量草稿可能还是空的）。
+		// Translations share one slug with the source: the editor shows the source address
+		// (legacy drafts may still be empty).
 		const loadedSlug =
 			(draft ? (draft.slug ?? '') : post && !post.placeholder ? post.slug : '') ||
 			data.source?.slug ||
@@ -538,9 +539,9 @@
 	}
 
 	/**
-	 * Publish in ONE request (UX-1020-04): the action saves the working copy
-	 * and publishes it together, so a first-time publish (no draft row yet) can
-	 * no longer lose the race between the old two client-side requests.
+	 * Publish in ONE request: the action saves the working copy and publishes it
+	 * together, so a first-time publish (no draft row yet) can no longer lose the
+	 * race between two client-side requests.
 	 */
 	async function runPublish(): Promise<void> {
 		if (inFlight) {
@@ -625,9 +626,9 @@
 	}
 
 	/**
-	 * Inline category creation (UX-1020-03): the result is appended to the
-	 * LOCAL option list and selected at once - never `invalidateAll()`, which
-	 * would re-run load and replay the server copy over unsaved edits.
+	 * Inline category creation: the result is appended to the LOCAL option list and
+	 * selected at once - never `invalidateAll()`, which would re-run load and replay
+	 * the server copy over unsaved edits.
 	 */
 	async function onCreateCategory() {
 		const name = newCategoryName.trim();
@@ -934,7 +935,7 @@
 	function onTitleInput(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		title = input.value;
-		// 译文不自己造 slug：地址由源文章决定。
+		// A translation never mints its own slug: the address is decided by the source post.
 		if (!slugTouched && !isTranslation) slug = normalizeSlug(title.replace(/[^a-z0-9]+/g, '-'));
 	}
 
@@ -946,7 +947,7 @@
 
 	// Transient banners for ?published=1 / ?discarded=1 / ?translation=1.
 	// afterNavigate (not $effect) - replaceState throws before the router is
-	// initialized, which a hard load of such a URL used to hit (dev probe).
+	// initialized, which a hard load of such a URL used to hit.
 	afterNavigate(() => {
 		const params = page.url.searchParams;
 		let message: string | null = null;
@@ -963,7 +964,7 @@
 		replaceState(url.pathname + url.search, {});
 	});
 
-	// ── Leave guard (UX-1020-03): `beforeunload` alone never sees in-app nav ──
+	// ── Leave guard: `beforeunload` alone never sees in-app nav ─────────────
 	beforeNavigate(({ cancel }) => {
 		if (leavingIntentionally) return;
 		if (saveState === 'conflict') return;

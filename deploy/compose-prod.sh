@@ -4,7 +4,7 @@
 #
 # Why a wrapper: compose.override.yaml is auto-loaded by any bare
 # `docker compose` call, so production commands must pass an explicit -f list.
-# Keeping that list here means the RUNBOOK, systemd and backup script cannot
+# Keeping that list here means the systemd units and the backup script cannot
 # drift apart.
 set -euo pipefail
 
@@ -16,12 +16,12 @@ if command -v cygpath >/dev/null 2>&1; then
 	APP_DIR=$(cygpath -m "$APP_DIR")
 fi
 
-# F-12 / RUNBOOK §8: the app fails closed at boot when this key is missing or
+# The app fails closed at boot when this key is missing or
 # malformed (suppression hashes must never be written unkeyed). Fail here with
 # an actionable message instead of letting the container crash-loop.
 require_env_file() {
 	if [ ! -f "$APP_DIR/.env" ]; then
-		echo "[compose-prod] $APP_DIR/.env is missing; create it from .env.example (RUNBOOK §1)" >&2
+		echo "[compose-prod] $APP_DIR/.env is missing; create it from .env.example (RUNBOOK)" >&2
 		exit 1
 	fi
 }
@@ -43,16 +43,16 @@ require_suppression_key() {
 	local value
 	value=$(env_value SUPPRESSION_HMAC_KEY)
 	if [ -z "$value" ]; then
-		echo "[compose-prod] SUPPRESSION_HMAC_KEY is missing in $APP_DIR/.env; generate one with 'openssl rand -base64 32' (RUNBOOK §8)" >&2
+		echo "[compose-prod] SUPPRESSION_HMAC_KEY is missing in $APP_DIR/.env; generate one with 'openssl rand -base64 32' (RUNBOOK)" >&2
 		exit 1
 	fi
 	if [ "$(printf '%s' "$value" | base64 -d 2>/dev/null | wc -c | tr -d ' ')" != "32" ]; then
-		echo "[compose-prod] SUPPRESSION_HMAC_KEY is not 32 base64-encoded bytes (RUNBOOK §8)" >&2
+		echo "[compose-prod] SUPPRESSION_HMAC_KEY is not 32 base64-encoded bytes (RUNBOOK)" >&2
 		exit 1
 	fi
 }
 
-# P0-1 / RUNBOOK §1.1: compose.prod.yaml builds DATABASE_URL from
+# compose.prod.yaml builds DATABASE_URL from
 # ${POSTGRES_PASSWORD} at parse time. A missing or non-URL-safe value produces
 # an unparseable DSN and an opaque auth failure inside the app, so refuse to
 # start instead of shipping the mistake to the container.
@@ -64,18 +64,18 @@ require_postgres_password() {
 	local value
 	value=$(env_value POSTGRES_PASSWORD)
 	if [ -z "$value" ]; then
-		echo "[compose-prod] POSTGRES_PASSWORD is missing in $APP_DIR/.env; the app DSN is built from it (RUNBOOK §1.1)" >&2
+		echo "[compose-prod] POSTGRES_PASSWORD is missing in $APP_DIR/.env; the app DSN is built from it (RUNBOOK)" >&2
 		exit 1
 	fi
 	case "$value" in
 	*[!A-Za-z0-9._~+=-]*)
-		echo "[compose-prod] POSTGRES_PASSWORD contains characters that are not URL-safe (allowed: A-Z a-z 0-9 . _ ~ + = -); generate one with 'openssl rand -hex 32' (RUNBOOK §1.1)" >&2
+		echo "[compose-prod] POSTGRES_PASSWORD contains characters that are not URL-safe (allowed: A-Z a-z 0-9 . _ ~ + = -); generate one with 'openssl rand -hex 32' (RUNBOOK)" >&2
 		exit 1
 		;;
 	esac
 }
 
-# M6 P2 (T2.1): backrest is part of the production model now. Without its
+# Backrest is part of the production model now. Without its
 # credentials the container comes up healthy and then silently never backs
 # anything up, so refuse the deploy instead of shipping that. `run` is
 # deliberately excluded: the drain timer calls it every minute and must not
@@ -83,12 +83,12 @@ require_postgres_password() {
 require_backup_env() {
 	local file="$APP_DIR/deploy/backup.env" key
 	if [ ! -f "$file" ]; then
-		echo "[compose-prod] $file is missing; copy deploy/backup.env.example, fill it in and chmod 600 (RUNBOOK §4)" >&2
+		echo "[compose-prod] $file is missing; copy deploy/backup.env.example, fill it in and chmod 600 (RUNBOOK)" >&2
 		exit 1
 	fi
 	for key in POSTGRES_PASSWORD RESTIC_REPOSITORY RESTIC_PASSWORD RESTIC_CONFIG_REPOSITORY RESTIC_CONFIG_PASSWORD DATA_DIR BACKUP_DIR; do
 		if [ -z "$(env_value "$key" "$file")" ]; then
-			echo "[compose-prod] $key is empty in $file; the scheduled backup would fail every night (RUNBOOK §4)" >&2
+			echo "[compose-prod] $key is empty in $file; the scheduled backup would fail every night (RUNBOOK)" >&2
 			exit 1
 		fi
 	done
@@ -97,7 +97,7 @@ require_backup_env() {
 	# .env makes every night fail the dump gate — and ON_ERROR_CANCEL skips the
 	# END hook, so there is no /fail, only a check that goes late.
 	if [ "$(env_value POSTGRES_PASSWORD "$file")" != "$(env_value POSTGRES_PASSWORD)" ]; then
-		echo "[compose-prod] POSTGRES_PASSWORD differs between $file and $APP_DIR/.env; rotate both together (RUNBOOK §1.1/§4)" >&2
+		echo "[compose-prod] POSTGRES_PASSWORD differs between $file and $APP_DIR/.env; rotate both together (RUNBOOK)" >&2
 		exit 1
 	fi
 	# The container bind-mounts .env's DATA_DIR; a relative or empty value would be
@@ -107,14 +107,14 @@ require_backup_env() {
 	case "$(env_value DATA_DIR)" in
 	/*) ;;
 	*)
-		echo "[compose-prod] DATA_DIR must be an absolute path in $APP_DIR/.env; the backrest mount uses it (RUNBOOK §4.4)" >&2
+		echo "[compose-prod] DATA_DIR must be an absolute path in $APP_DIR/.env; the backrest mount uses it (RUNBOOK)" >&2
 		exit 1
 		;;
 	esac
 	case "$(env_value DATA_DIR "$file")" in
 	/*) ;;
 	*)
-		echo "[compose-prod] DATA_DIR must be an absolute path in $file; the manual fallback uses it (RUNBOOK §4)" >&2
+		echo "[compose-prod] DATA_DIR must be an absolute path in $file; the manual fallback uses it (RUNBOOK)" >&2
 		exit 1
 		;;
 	esac
@@ -122,12 +122,12 @@ require_backup_env() {
 	# fallback reads this file); a mismatch silently splits the staging directory.
 	if [ -n "$(env_value BACKUP_DIR "$file")" ] && [ -n "$(env_value BACKUP_DIR)" ] &&
 		[ "$(env_value BACKUP_DIR "$file")" != "$(env_value BACKUP_DIR)" ]; then
-		echo "[compose-prod] BACKUP_DIR differs between $file and $APP_DIR/.env; keep one value (RUNBOOK §4.4)" >&2
+		echo "[compose-prod] BACKUP_DIR differs between $file and $APP_DIR/.env; keep one value (RUNBOOK)" >&2
 		exit 1
 	fi
 }
 
-# M6 P3: Gatus reads a merged config directory (GATUS_CONFIG_PATH). Only the
+# Gatus reads a merged config directory (GATUS_CONFIG_PATH). Only the
 # optional fragments that CANNOT be expressed by an empty value are rendered
 # (domain: "https://" would be a permanently red endpoint; drain: Gatus
 # rejects an external endpoint without a token). Bark lives in gatus.yaml and
@@ -148,7 +148,7 @@ render_monitoring() {
 	if [ -z "$site_domain" ] && [ -n "$domain" ]; then
 		# Single source: DOMAIN is the deploy-wide value; SITE_DOMAIN only
 		# overrides it. Silently keeping the monitors on an old domain while
-		# the site moved is worse than inheriting (review P1-5).
+		# the site moved is worse than inheriting.
 		site_domain="$domain"
 		echo "[compose-prod] SITE_DOMAIN is unset; inheriting DOMAIN ($domain) for the TLS/domain monitors" >&2
 	elif [ -n "$site_domain" ] && [ -n "$domain" ] && [ "$site_domain" != "$domain" ]; then
@@ -164,7 +164,7 @@ render_monitoring() {
 			echo "[compose-prod] failed to render deploy/monitoring/conf.d" >&2
 			exit 1
 		}
-	# P0: the fragment keeps the literal `${SITE_DOMAIN}` and Gatus expands it
+	# The fragment keeps the literal `${SITE_DOMAIN}` and Gatus expands it
 	# from ITS OWN environment, so the value the renderer just resolved must also
 	# reach compose - otherwise an install that sets only DOMAIN renders the TLS
 	# monitors and then expands them to "https:///", which makes Gatus exit 2 in a
@@ -175,7 +175,7 @@ render_monitoring() {
 	fi
 }
 
-# P6 / T6.1: the Sentinel overlay is part of every production command once it
+# The Sentinel overlay is part of every production command once it
 # exists. Up-like commands need a bearer token: without one Sentinel would
 # crash-loop and the analytics page would silently degrade to "—".
 require_sentinel_token() {
@@ -196,8 +196,8 @@ require_sentinel_token() {
 # KEEP IN SYNC with `deploy/compose-prod.sh config --services`:
 # app db caddy whisper rustfs valkey sentinel gatus backrest kuma.
 # A service missing from this list is read as "whole stack" and inherits the
-# token requirement - the exact failure that shipped with the P6 guard when the
-# list only knew the pre-M6 services.
+# token requirement - so a service added later must join this list too, or its
+# targeted commands demand the analytics token.
 sentinel_guard_needed() {
 	local seen_cmd=0 seen_service=0 arg
 	for arg in "$@"; do
@@ -251,7 +251,7 @@ if [ "$need_render" = 1 ]; then
 	render_monitoring
 fi
 
-# M6 P6: a whole-stack `up` (or an explicit `sentinel`) needs the bearer token,
+# A whole-stack `up` (or an explicit `sentinel`) needs the bearer token,
 # because Sentinel crash-loops without one and analytics degrades silently.
 # Targeted commands (`up app`, `restart caddy`) stay usable on installs that
 # have not enabled analytics yet.
@@ -259,7 +259,7 @@ if sentinel_guard_needed "$@"; then
 	require_sentinel_token
 fi
 
-# Overlay list (M6 P3 monitoring + M6 P6 sentinel). Both are committed, so the
+# Overlay list (monitoring + sentinel). Both are committed, so the
 # `-f` list is stable in practice; the existence checks only keep a partially
 # synced checkout from failing every command.
 COMPOSE_FILES=(

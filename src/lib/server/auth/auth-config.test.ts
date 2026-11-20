@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * The W1 security options are inert if auth.ts stops wiring them; the unit
+ * The security options are inert if auth.ts stops wiring them; the unit
  * specs for the policy module alone cannot see that. `betterAuth` is captured
  * as a plain options object (no adapter/context init), so this pins exactly the
  * config auth.ts hands to better-auth.
@@ -68,7 +68,7 @@ describe('auth config security wiring', () => {
 			defaultLang: { type: 'string', required: false, input: false }
 		});
 		// The adapter stays the official drizzle adapter (mocked by id): no
-		// wrapper that would change better-auth's own storage semantics (H3).
+		// wrapper that would change better-auth's own storage semantics.
 		expect(options.database).toEqual({ id: 'test-adapter' });
 	});
 

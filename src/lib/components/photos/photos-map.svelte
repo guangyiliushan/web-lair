@@ -10,12 +10,12 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 
 	/**
-	 * Public map (ST-2d, plan §8): the world basemap is OUR PMTiles archive in
+	 * Public map: the world basemap is OUR PMTiles archive in
 	 * RustFS, served by `/maps/world-z0-6.pmtiles` (Range-capable route);
 	 * one marker per located photo, each a real anchor so keyboard, new-tab
 	 * and middle-click all behave like links.
 	 *
-	 * Failure handling (round-2 review): MapLibre's vector source is lazy, so
+	 * Failure handling: MapLibre's vector source is lazy, so
 	 * a 404 archive used to mean a silently blank canvas. Now (a) a 2-byte
 	 * Range probe hits the archive BEFORE mounting, (b) WebGL/context errors
 	 * and a 12s never-loaded timer still flip the fallback, and (c) the
@@ -29,7 +29,7 @@
 
 	const pmProtocol = new PmProtocol();
 	const locale = $derived(getLocale());
-	/** Label language follows the site locale (review round 1: hardcoded zh). */
+	/** Label language follows the site locale (a hardcoded zh was the bug). */
 	const mapLang = $derived(locale === 'zh-cn' ? 'zh' : locale === 'ja' ? 'ja' : 'en');
 
 	let mapFailed = $state(false);
@@ -107,7 +107,7 @@
 	});
 
 	// `bounds` needs ≥2 points; a single photo gets an explicit center+zoom
-	// (round-2 review: a degenerate bounds box relied on maxZoom clamping).
+	// (a degenerate bounds box relied on maxZoom clamping).
 	// Antimeridian-crossing bounds remain registered as a known limit.
 	const single = $derived(photos.length === 1 ? photos[0]! : null);
 	const bounds = $derived.by(() => {
@@ -153,7 +153,7 @@
 		zoom={single ? 10 : 1}
 		{bounds}
 		fitBoundsOptions={{ padding: 64, maxZoom: 12 }}
-		class="h-[70vh] min-h-[320px] w-full overflow-hidden rounded-lg border"
+		class="h-[70vh] min-h-80 w-full overflow-hidden rounded-lg border"
 		autoloadGlobalCss={false}
 		onload={() => {
 			mapReady = true;
@@ -176,7 +176,7 @@
 	</MapLibre>
 {:else}
 	<!-- Same footprint while the probe runs: no layout jump on success. -->
-	<div class="h-[70vh] min-h-[320px] w-full rounded-lg border" aria-hidden="true"></div>
+	<div class="h-[70vh] min-h-80 w-full rounded-lg border" aria-hidden="true"></div>
 {/if}
 
 <style>

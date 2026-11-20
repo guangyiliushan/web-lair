@@ -2,7 +2,7 @@ import { localizeHref, locales } from '$lib/paraglide/runtime';
 import { m } from '$lib/paraglide/messages';
 
 /**
- * Admin comment-queue target display (comment P3a, spec §9): resolve the
+ * Admin comment-queue target display: resolve the
  * exclusive-arc target of a queue row into a type label, a human title and a
  * best-effort front link. Admin-only: the type labels come from the message
  * catalog (A2) - it lives next to the admin components so
@@ -58,7 +58,7 @@ function missingTitle(id: string): string {
 
 /**
  * Content pages resolve (lang, slug): link with the row's own language so the
- * admin cookie locale cannot hijack the target (code review / UI review).
+ * admin cookie locale cannot hijack the target.
  */
 function frontHref(path: string, lang: string | null): string {
 	if (lang && (locales as readonly string[]).includes(lang)) {

@@ -7,17 +7,17 @@
 	} from './presence-client';
 
 	/**
-	 * Site heartbeat (realtime R3): one POST per tab per 15s on every public
+	 * Site heartbeat: one POST per tab per 15s on every public
 	 * reading surface. Mounted once in the (site) layout; renders nothing.
 	 * The effect keys on the TRACKED BOOLEAN, so client-side navigation
 	 * between tracked pages keeps the loop (and its cadence) alive instead of
-	 * restarting it; /account and the five auth pages never beat (R-6) and
+	 * restarting it; /account and the five auth pages never beat and
 	 * the admin shell has its own surface.
 	 */
 
 	interface Props {
 		/**
-		 * Required on purpose (review finding): the (site) layout must pass
+		 * Required on purpose: the (site) layout must pass
 		 * `data.presence.enabled` explicitly — omitting the prop now fails
 		 * svelte-check instead of silently defaulting to on.
 		 */

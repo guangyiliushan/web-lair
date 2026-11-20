@@ -19,7 +19,7 @@
 	import * as Empty from '$lib/components/ui/empty';
 
 	/**
-	 * /admin/maintenance (J-3, plan §5.7): scripts (registry ∪ user layer)
+	 * /admin/maintenance: scripts (registry ∪ user layer)
 	 * with inline schedule management, the run ledger with filters, and the
 	 * job/schedule audit trail. Copy resolves from the message catalog.
 	 */
@@ -42,7 +42,7 @@
 	const flash = $derived(maintenanceFlash(form));
 
 	/** Query suffix so schedule/run actions keep the active ledger filters
-	 * (a bare `?/action` POST would otherwise reset them, review P3-20). */
+	 * (a bare `?/action` POST would otherwise reset them). */
 	const filterQuery = $derived(buildFilterQuery(data.filters));
 
 	const schedulesByJob = $derived.by(() => {
@@ -352,7 +352,7 @@
 			</Empty.Root>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border">
-				<div class="min-w-[44rem]">
+				<div class="min-w-176">
 					{#each data.runs as run (run.id)}
 						<details class="group border-b last:border-b-0" data-slot="run-row">
 							<summary
@@ -413,7 +413,7 @@
 			</Empty.Root>
 		{:else}
 			<div class="overflow-x-auto rounded-lg border">
-				<div class="min-w-[34rem]">
+				<div class="min-w-136">
 					{#each data.activities as activity (activity.id)}
 						<div
 							class="grid grid-cols-[10rem_12rem_1fr] items-center gap-2 border-b px-3 py-2 text-xs last:border-b-0"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runtime-image smoke gate (F-2).
+# Runtime-image smoke gate.
 #
 # The image ships `jobs/` + `src/` and runs drain with Node's type stripping.
 # A syntax feature Vite accepts but the stripper rejects would only fail in
@@ -34,6 +34,25 @@ esac
 
 echo "OK: drain graph loads and stops on configuration"
 
+# The operator entry is what the deploy calls; prove the manifest + shim +
+# scripts tree are all present in the image before shipping it.
+echo "-> lair entry"
+set +e
+out="$(docker run --rm --entrypoint node "$IMAGE" bin/lair --list 2>&1)"
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+	echo "FAIL: bin/lair --list exited $status" >&2
+	printf '%s\n' "$out" >&2
+	exit 1
+fi
+if ! printf '%s\n' "$out" | grep -q 'verify-baseline'; then
+	echo "FAIL: bin/lair --list does not expose db verify-baseline:" >&2
+	printf '%s\n' "$out" >&2
+	exit 1
+fi
+echo "OK: lair manifest resolves inside the image"
+
 # The entry only loads its static imports; builtin jobs are imported lazily by
 # the loader on the first tick. Load every registered builtin here so an
 # unsupported-syntax regression fails at release time, not at 03:00.
@@ -56,7 +75,7 @@ fi
 
 echo "OK: all builtin job modules load"
 
-# Native runtime dependencies (review P1-3). `sharp` and `exiftool-vendored`
+# Native runtime dependencies. `sharp` and `exiftool-vendored`
 # are module-scope imports in the media routes; `/api/health` never loads those
 # chunks, so a broken native build (glibc, missing `perl`) would pass every
 # other gate and only fail on the first upload. Importing them here costs ~5s.
@@ -83,11 +102,10 @@ echo "OK: sharp + exiftool-vendored load"
 # (a build-server import missing from dependencies only fails here).
 #
 # The two boot guards in `src/hooks.server.ts` run in production builds:
-# `SUPPRESSION_HMAC_KEY` and `SUBSCRIBE_TOKEN_SECRET` (F-13). Both are throwaway
+# `SUPPRESSION_HMAC_KEY` and `SUBSCRIBE_TOKEN_SECRET`. Both are throwaway
 # values generated per run - never deployment credentials. They go through a
 # 0600 env-file instead of `-e`: `docker run -e` leaves the value in the host
-# argv (visible to `ps`) and in the container's Config.Env (`docker inspect`)
-# (review P2-4).
+# argv (visible to `ps`) and in the container's Config.Env (`docker inspect`).
 echo "-> server startup"
 app="web-lair-verify-$$"
 envfile="$(mktemp)"

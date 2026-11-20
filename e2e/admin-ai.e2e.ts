@@ -10,14 +10,11 @@ test.use(zhCnLocale);
  * the memory-card round trip. The localhost origin auto-authenticates as the
  * site owner (see auth.e2e.ts / TAILSCALE_ALLOW_LOOPBACK).
  *
- * Two repo-proven hazards are handled here:
- * - The settings shell renders its children twice (mobile + desktop
- *   branches, one hidden by CSS). Role locators only see the accessibility
- *   tree (hidden copies are excluded), but text/CSS locators see both, so
- *   those are filtered to the visible one.
- * - Any click on a control that exists in the SSR HTML must retry until the
- *   state actually flips (SvelteKit attaches handlers after hydration; under
- *   load the first click is swallowed) - hence the toPass loops below.
+ * Two repo-proven hazards shape this spec: the settings shell renders its
+ * children twice (mobile + desktop, one hidden by CSS), so text/CSS locators
+ * are filtered to the visible one (role locators already exclude hidden
+ * copies); and a click on an SSR-rendered control must retry until the state
+ * actually flips, hence the toPass loops below.
  */
 const PROVIDER = 'E2E Provider';
 const MEMORY_TEXT = 'E2E memory card: keep the tone dry.';
@@ -146,7 +143,7 @@ test('saves the moderation switches and thresholds', async ({ page }) => {
 	await page.goto('/admin/settings/ai');
 
 	const toggle = page.getByRole('switch', { name: '启用 AI 分诊' });
-	// Hydration gate (round-4 flake): force two real flips - a pre-hydration
+	// Hydration gate (flake): force two real flips - a pre-hydration
 	// click never changes aria-checked, so observing both flips proves the JS
 	// is live before we fill and save (also guarantees the hidden notes-style
 	// inputs exist, so a stray native POST cannot drop them).
@@ -164,7 +161,7 @@ test('saves the moderation switches and thresholds', async ({ page }) => {
 	}).toPass({ timeout: 20000 });
 
 	// Converge on the persisted value: a pre-hydration fill only writes the
-	// DOM, so re-fill + re-save until the option row matches (round-4 flake).
+	// DOM, so re-fill + re-save until the option row matches.
 	await expect(async () => {
 		await vis(page.locator('#mod-link-threshold')).fill('3');
 		await page.getByRole('button', { name: '保存审核设置' }).click();

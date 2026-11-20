@@ -7,7 +7,7 @@ import { overwriteGetLocale } from '$lib/paraglide/runtime';
 overwriteGetLocale(() => 'zh-cn');
 
 /**
- * Unit tests for the options registry (AI-1.1): defaults, validation on both
+ * Unit tests for the options registry: defaults, validation on both
  * paths, unknown-key rejection and the defensive default clone. The db module
  * is mocked; the options table object is real so the fake executor can verify
  * the target table.
@@ -22,7 +22,7 @@ const { dbMock, state, pgTz } = vi.hoisted(() => ({
 }));
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
-// Batch-5 closure: the site.timezone write consults pg_timezone_names.
+// The site.timezone write consults pg_timezone_names.
 vi.mock('$lib/server/pg-timezone', () => ({
 	isPgAcceptableTimeZone: pgTz.isPgAcceptableTimeZone
 }));
@@ -111,7 +111,7 @@ describe('options registry (AI-1.1)', () => {
 		await expect(getOption('site.languages')).resolves.toEqual({
 			enabled: ['en', 'zh-cn', 'ja']
 		});
-		// W6.1/W6.2: the shipped defaults are part of the contract (comments
+		// The shipped defaults are part of the contract (comments
 		// open by default; privacy collection off until the owner opts in).
 		await expect(getOption('comments.enabled')).resolves.toBe(true);
 		await expect(getOption('comments.privacy')).resolves.toMatchObject({
@@ -264,7 +264,7 @@ describe('options registry (AI-1.1)', () => {
 			name: 'site.timezone',
 			value: 'Asia/Taipei'
 		});
-		// The write also consults the PostgreSQL zone set (batch-5 closure).
+		// The write also consults the PostgreSQL zone set.
 		expect(pgTz.isPgAcceptableTimeZone).toHaveBeenCalledWith('Asia/Taipei', undefined);
 		await expect(setOption('site.timezone', 'Not/AZone' as never)).rejects.toThrow(
 			/无效的 IANA 时区名/

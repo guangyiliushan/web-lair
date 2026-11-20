@@ -3,22 +3,18 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
 /**
- * Route-level tests for the notification Webhooks actions. J-3 covered the
- * retry action (guard first, uuid guard, only failed deliveries retry,
- * disabled endpoints refused, a successful retry inserts a NEW queued row
- * copying webhookId/event/payload - the failed row stays for the record).
- *
- * SY S2 adds endpoint CRUD: every action runs `requireAdminRole` first, form
- * validation happens before any DB access, names are soft-rejected
- * case-insensitively (no DB constraint - the G3 ruling), secrets are
- * server-generated `whsec_` values revealed exactly once, and the update
- * write set is asserted EXACTLY (secret/isEnabled must stay untouched).
- *
- * Review round-1 teeth: the mock now records the TARGET TABLE of every
- * write and the WHERE conditions of every select, so a write moved to the
- * wrong table or a lost `lower(...)`/`<>` predicate turns a test red; the
- * stored URL must be the normalized `href`, the load must never ship the
- * raw secret, and the empty selection is pinned as intentional.
+ * Route-level tests for the notification webhooks actions.
+ * Retry: guard first, uuid guard, only failed deliveries retry, disabled endpoints refused,
+ * and a successful retry inserts a NEW queued row copying webhookId/event/payload while the
+ * failed row stays for the record.
+ * Endpoint CRUD: every action runs `requireAdminRole` first, form validation happens before
+ * any DB access, names are soft-rejected case-insensitively (no DB constraint), secrets are
+ * server-generated `whsec_` values revealed exactly once, and the update write set is
+ * asserted EXACTLY (secret/isEnabled must stay untouched).
+ * The mock records the TARGET TABLE of every write and the WHERE conditions of every select,
+ * so a write moved to the wrong table or a lost `lower(...)`/`<>` predicate turns a test
+ * red; the stored URL must be the normalized `href`, the load must never ship the raw
+ * secret, and the empty selection is pinned as intentional.
  */
 
 const { mocks, state } = vi.hoisted(() => {
@@ -71,7 +67,7 @@ vi.mock('$lib/server/db', () => {
 					orderBy: () => ({ limit: async () => rows })
 				});
 			},
-			// W2.6: the ids-only select (`select({ id }).from(webhooks)`) has no
+			// The ids-only select (`select({ id }).from(webhooks)`) has no
 			// orderBy/where and is awaited directly.
 			then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
 				const rows = state.selectQueue.shift() ?? [];
@@ -81,7 +77,7 @@ vi.mock('$lib/server/db', () => {
 	});
 	const db = {
 		// selectCount makes the "no db work before the guard" assertions real
-		// (review round-2 SYT-5: selectQueue-only assertions were tautological).
+		// (selectQueue-only assertions were tautological).
 		select: () => {
 			state.selectCount += 1;
 			return makeSelect();
@@ -103,7 +99,7 @@ vi.mock('$lib/server/db', () => {
 							await settle();
 							return state.insertRows;
 						},
-						// W2.6 awaits `insert(...).values(...)` directly (no
+						// The route awaits `insert(...).values(...)` directly (no
 						// `.returning()`), so the fake has to be thenable.
 						then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
 							settle().then(() => resolve(undefined), reject)
@@ -111,7 +107,7 @@ vi.mock('$lib/server/db', () => {
 				}
 			};
 		},
-		// W2.6: create/rotate write the endpoint and its encrypted secret in one
+		// create/rotate write the endpoint and its encrypted secret in one
 		// transaction; the fake runs the callback against the same recorder.
 		transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(db),
 		update: (table: unknown) => {
@@ -145,7 +141,7 @@ vi.mock('$lib/server/db', () => {
 	};
 	return { db };
 });
-// The whole barrel passes through (round-3 SY3-4): the real tables keep
+// The whole barrel passes through: the real tables keep
 // their column names for the write-predicate teeth; only the db CLIENT is
 // faked (separate mock).
 vi.mock('$lib/server/db/system', async (importOriginal) => {
@@ -158,7 +154,7 @@ vi.mock('$lib/server/mail/transport', () => ({
 	isMailConfigured: mocks.isMailConfigured,
 	sendMail: mocks.sendMail
 }));
-// W2.6: the secret is encrypted before it is stored, so the route needs a
+// The secret is encrypted before it is stored, so the route needs a
 // usable keyring. One fixed 32-byte test key, version 1.
 vi.mock('$env/dynamic/private', () => ({
 	env: {
@@ -167,7 +163,7 @@ vi.mock('$env/dynamic/private', () => ({
 	}
 }));
 vi.mock('$lib/server/config/options-registry', () => ({ getOption: vi.fn(async () => 'Etc/UTC') }));
-// W9.3: the URL guard resolves hostnames; tests pin a public address so the
+// The URL guard resolves hostnames; tests pin a public address so the
 // suite is deterministic and offline. Literal-IP cases never hit this mock.
 vi.mock('node:dns/promises', () => ({
 	lookup: vi.fn(async (hostname: string) =>
@@ -268,7 +264,7 @@ function resetState() {
 	state.whereConds = [];
 }
 
-describe('notification mail test (W9.1)', () => {
+describe('notification mail test', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		resetState();
@@ -564,7 +560,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(state.insertValues).toHaveLength(0);
 	});
 
-	it('create refuses http, credentials and private/metadata targets (W9.3 T2a)', async () => {
+	it('create refuses http, credentials and private/metadata targets', async () => {
 		const cases = [
 			'http://example.com/hook',
 			'https://user:pass@example.com/hook',
@@ -587,7 +583,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(result).toMatchObject({ status: 400, data: { op: 'create' } });
 		expect(state.insertValues).toHaveLength(0);
 		// The dup lookup is case-insensitive at the SQL layer: the name COLUMN
-		// must sit inside lower(...) (round-2 SYT-3: a bare 'lower(' match also
+		// must sit inside lower(...) (a bare 'lower(' match also
 		// passed a one-sided lower($1) regression).
 		expect(sqlOf(state.whereConds[0])).toMatch(/lower\([^)]*name[^)]*\)/);
 	});
@@ -601,7 +597,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(endpointRow.name).toBe('ops');
 		expect(endpointRow.payloadUrl).toBe('https://example.com/hook');
 		expect(endpointRow.events).toEqual(['job.run', 'schedule.toggle']);
-		// The plaintext column is not written by the new path (W2.6).
+		// The plaintext column is not written by the new path.
 		expect(endpointRow).not.toHaveProperty('secret');
 		const secretRow = state.insertValues[1] as Record<string, unknown>;
 		// 32 random bytes -> exactly 44 base64 chars incl. the padding `=`.
@@ -622,7 +618,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(audit.deliver).toBe(false);
 		expect(audit.payload?.hint).toBe(secretRow.hint);
 		expect(JSON.stringify(audit)).not.toContain(String(result?.secret));
-		// W9.3 config audit: host + subscription, local only, never the secret.
+		// Config audit: host + subscription, local only, never the secret.
 		const createAudit = recordCalls.find(
 			(call) => (call[1] as { event?: string }).event === 'webhook.create'
 		);
@@ -637,7 +633,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(JSON.stringify(config)).not.toContain(String(result?.secret));
 	});
 
-	it('create stores the normalized href for odd-but-valid urls (review round-1)', async () => {
+	it('create stores the normalized href for odd-but-valid urls', async () => {
 		await callAction('create', { ...validForm, payloadUrl: 'https:example.com' });
 		await callAction('create', { ...validForm, payloadUrl: 'HTTPS://Example.com' });
 		// Each create writes two rows (endpoint + encrypted secret).
@@ -679,7 +675,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(dup.result).toMatchObject({ status: 400, data: { op: 'update' } });
 		expect(state.updateSets).toHaveLength(0);
 		// The self-exclusion rides on the recorded predicate: the name column
-		// inside lower(...) AND <> (round-2 SYT-3).
+		// inside lower(...) AND <>.
 		const dupSql = sqlOf(state.whereConds[0]);
 		expect(dupSql).toMatch(/lower\([^)]*name[^)]*\)/);
 		expect(dupSql).toContain('<>');
@@ -700,7 +696,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 			payloadUrl: 'https://example.com/hook',
 			events: ['job.run', 'schedule.toggle']
 		});
-		// The write predicate must target the row id (round-2 SYT-1: write
+		// The write predicate must target the row id (write
 		// WHEREs are recorded so a dropped/mis-aimed predicate turns red).
 		expect(sqlOf(state.updateWheres[0])).toContain('"webhooks"."id"');
 		const updateAudit = vi
@@ -733,9 +729,9 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		const ok = await callAction('delete', { id: WEBHOOK_ID });
 		expect(ok.result).toMatchObject({ op: 'delete', deleted: true });
 		expect(state.deleteTables[0]).toBe(webhooksMock);
-		// The delete predicate must target the row id (round-2 SYT-1).
+		// The delete predicate must target the row id.
 		expect(sqlOf(state.deleteWheres[0])).toContain('"webhooks"."id"');
-		// W9.3: deleting an endpoint is a config change and leaves an audit row.
+		// Deleting an endpoint is a config change and leaves an audit row.
 		const deleteAudit = vi
 			.mocked(mocks.recordActivity)
 			.mock.calls.find((call) => (call[1] as { event?: string }).event === 'webhook.delete');
@@ -757,7 +753,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(off.result).toMatchObject({ op: 'toggle', toggled: true });
 		expect(state.updateTables[0]).toBe(webhooksMock);
 		expect(state.updateSets[0]).toEqual({ isEnabled: false });
-		// The toggle predicate must target the row id (round-2 SYT-1).
+		// The toggle predicate must target the row id.
 		expect(sqlOf(state.updateWheres[0])).toContain('"webhooks"."id"');
 		const toggleAudit = vi
 			.mocked(mocks.recordActivity)
