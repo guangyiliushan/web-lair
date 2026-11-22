@@ -1,5 +1,5 @@
 {
-  "id": "ed11b620-2702-43a7-b641-b97eccd5ca3c",
+  "id": "613ab3c1-a5ba-4ae2-a881-0dafe77d7e7f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -19,6 +19,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "header_label": {
+          "name": "header_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "slug": {
           "name": "slug",
@@ -132,6 +138,10 @@
         "user_profiles_links_is_array_check": {
           "name": "user_profiles_links_is_array_check",
           "value": "\"user_profiles\".\"links\" is null or jsonb_typeof(\"user_profiles\".\"links\") = 'array'"
+        },
+        "user_profiles_header_label_check": {
+          "name": "user_profiles_header_label_check",
+          "value": "\"user_profiles\".\"header_label\" is null or (char_length(\"user_profiles\".\"header_label\") between 1 and 64 and \"user_profiles\".\"header_label\" = btrim(\"user_profiles\".\"header_label\"))"
         }
       },
       "isRLSEnabled": false
@@ -707,6 +717,103 @@
         "ai_providers_kind_check": {
           "name": "ai_providers_kind_check",
           "value": "\"ai_providers\".\"kind\" in ('openai-compatible', 'deepl', 'custom')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_provider_secrets": {
+      "name": "ai_provider_secrets",
+      "schema": "",
+      "columns": {
+        "provider_id": {
+          "name": "provider_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "ciphertext": {
+          "name": "ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_provider_secrets_provider_id_ai_providers_id_fk": {
+          "name": "ai_provider_secrets_provider_id_ai_providers_id_fk",
+          "tableFrom": "ai_provider_secrets",
+          "tableTo": "ai_providers",
+          "columnsFrom": [
+            "provider_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_provider_secrets_updated_by_user_id_fk": {
+          "name": "ai_provider_secrets_updated_by_user_id_fk",
+          "tableFrom": "ai_provider_secrets",
+          "tableTo": "user",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_provider_secrets_key_version_check": {
+          "name": "ai_provider_secrets_key_version_check",
+          "value": "\"ai_provider_secrets\".\"key_version\" > 0"
+        },
+        "ai_provider_secrets_ciphertext_check": {
+          "name": "ai_provider_secrets_ciphertext_check",
+          "value": "length(\"ai_provider_secrets\".\"ciphertext\") > 0"
+        },
+        "ai_provider_secrets_hint_check": {
+          "name": "ai_provider_secrets_hint_check",
+          "value": "length(\"ai_provider_secrets\".\"hint\") > 0"
         }
       },
       "isRLSEnabled": false
@@ -1593,6 +1700,12 @@
         },
         "country_code": {
           "name": "country_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "region_code": {
+          "name": "region_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -6075,6 +6188,214 @@
       },
       "isRLSEnabled": false
     },
+    "public.home_hero": {
+      "name": "home_hero",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "title": {
+          "name": "title",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "subtitle_prefix": {
+          "name": "subtitle_prefix",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "subtitle_highlight": {
+          "name": "subtitle_highlight",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "description": {
+          "name": "description",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "welcome": {
+          "name": "welcome",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "home_hero_updated_by_user_id_fk": {
+          "name": "home_hero_updated_by_user_id_fk",
+          "tableFrom": "home_hero",
+          "tableTo": "user",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "home_hero_singleton_check": {
+          "name": "home_hero_singleton_check",
+          "value": "\"home_hero\".\"id\" = 1"
+        },
+        "home_hero_title_object_check": {
+          "name": "home_hero_title_object_check",
+          "value": "jsonb_typeof(\"home_hero\".\"title\") = 'object'"
+        },
+        "home_hero_subtitle_prefix_object_check": {
+          "name": "home_hero_subtitle_prefix_object_check",
+          "value": "jsonb_typeof(\"home_hero\".\"subtitle_prefix\") = 'object'"
+        },
+        "home_hero_subtitle_highlight_object_check": {
+          "name": "home_hero_subtitle_highlight_object_check",
+          "value": "jsonb_typeof(\"home_hero\".\"subtitle_highlight\") = 'object'"
+        },
+        "home_hero_description_object_check": {
+          "name": "home_hero_description_object_check",
+          "value": "jsonb_typeof(\"home_hero\".\"description\") = 'object'"
+        },
+        "home_hero_welcome_object_check": {
+          "name": "home_hero_welcome_object_check",
+          "value": "jsonb_typeof(\"home_hero\".\"welcome\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.site_identity": {
+      "name": "site_identity",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "site_identity_owner_user_id_idx": {
+          "name": "site_identity_owner_user_id_idx",
+          "columns": [
+            {
+              "expression": "owner_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "site_identity_owner_user_id_user_id_fk": {
+          "name": "site_identity_owner_user_id_user_id_fk",
+          "tableFrom": "site_identity",
+          "tableTo": "user",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "site_identity_updated_by_user_id_fk": {
+          "name": "site_identity_updated_by_user_id_fk",
+          "tableFrom": "site_identity",
+          "tableTo": "user",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "site_identity_singleton_check": {
+          "name": "site_identity_singleton_check",
+          "value": "\"site_identity\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.activities": {
       "name": "activities",
       "schema": "",
@@ -6734,6 +7055,277 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.job_scripts": {
+      "name": "job_scripts",
+      "schema": "",
+      "columns": {
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "builtin_hash": {
+          "name": "builtin_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forked_at": {
+          "name": "forked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dismissed_hashes": {
+          "name": "dismissed_hashes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "timeout_ms": {
+          "name": "timeout_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "job_scripts_name_check": {
+          "name": "job_scripts_name_check",
+          "value": "\"job_scripts\".\"name\" ~ '^[a-z0-9][a-z0-9.-]*$' and octet_length(\"job_scripts\".\"name\") <= 64"
+        },
+        "job_scripts_code_size_check": {
+          "name": "job_scripts_code_size_check",
+          "value": "octet_length(\"job_scripts\".\"code\") <= 262144"
+        },
+        "job_scripts_content_hash_check": {
+          "name": "job_scripts_content_hash_check",
+          "value": "\"job_scripts\".\"content_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "job_scripts_builtin_hash_check": {
+          "name": "job_scripts_builtin_hash_check",
+          "value": "\"job_scripts\".\"builtin_hash\" is null or \"job_scripts\".\"builtin_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "job_scripts_dismissed_shape_check": {
+          "name": "job_scripts_dismissed_shape_check",
+          "value": "jsonb_typeof(\"job_scripts\".\"dismissed_hashes\") = 'array'"
+        },
+        "job_scripts_timeout_check": {
+          "name": "job_scripts_timeout_check",
+          "value": "\"job_scripts\".\"timeout_ms\" is null or (\"job_scripts\".\"timeout_ms\" >= 5000 and \"job_scripts\".\"timeout_ms\" <= 3600000)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.notification_deliveries": {
+      "name": "notification_deliveries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_key": {
+          "name": "event_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "response_code": {
+          "name": "response_code",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "notification_deliveries_event_channel_uniq": {
+          "name": "notification_deliveries_event_channel_uniq",
+          "columns": [
+            {
+              "expression": "event_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notification_deliveries_due_idx": {
+          "name": "notification_deliveries_due_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "notification_deliveries_created_at_idx": {
+          "name": "notification_deliveries_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "notification_deliveries_channel_check": {
+          "name": "notification_deliveries_channel_check",
+          "value": "\"notification_deliveries\".\"channel\" in ('email', 'bark')"
+        },
+        "notification_deliveries_status_check": {
+          "name": "notification_deliveries_status_check",
+          "value": "\"notification_deliveries\".\"status\" in ('queued', 'sent', 'failed')"
+        },
+        "notification_deliveries_attempts_check": {
+          "name": "notification_deliveries_attempts_check",
+          "value": "\"notification_deliveries\".\"attempts\" >= 0"
+        },
+        "notification_deliveries_event_type_check": {
+          "name": "notification_deliveries_event_type_check",
+          "value": "\"notification_deliveries\".\"event_type\" ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'"
+        },
+        "notification_deliveries_event_key_check": {
+          "name": "notification_deliveries_event_key_check",
+          "value": "length(\"notification_deliveries\".\"event_key\") between 1 and 200 and \"notification_deliveries\".\"event_key\" !~ '\\s'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.slug_trackers": {
       "name": "slug_trackers",
       "schema": "",
@@ -6836,6 +7428,116 @@
         "slug_trackers_type_check": {
           "name": "slug_trackers_type_check",
           "value": "\"slug_trackers\".\"type\" in ('post', 'tag', 'note', 'photo')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.storage_secrets": {
+      "name": "storage_secrets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "access_key_ciphertext": {
+          "name": "access_key_ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_key_hint": {
+          "name": "access_key_hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_key_key_version": {
+          "name": "access_key_key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_ciphertext": {
+          "name": "secret_ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_hint": {
+          "name": "secret_hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_key_version": {
+          "name": "secret_key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "storage_secrets_updated_by_user_id_fk": {
+          "name": "storage_secrets_updated_by_user_id_fk",
+          "tableFrom": "storage_secrets",
+          "tableTo": "user",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "storage_secrets_id_check": {
+          "name": "storage_secrets_id_check",
+          "value": "\"storage_secrets\".\"id\" = 's3'"
+        },
+        "storage_secrets_access_key_version_check": {
+          "name": "storage_secrets_access_key_version_check",
+          "value": "\"storage_secrets\".\"access_key_key_version\" > 0"
+        },
+        "storage_secrets_secret_key_version_check": {
+          "name": "storage_secrets_secret_key_version_check",
+          "value": "\"storage_secrets\".\"secret_key_version\" > 0"
+        },
+        "storage_secrets_ciphertext_check": {
+          "name": "storage_secrets_ciphertext_check",
+          "value": "length(\"storage_secrets\".\"access_key_ciphertext\") > 0 and length(\"storage_secrets\".\"secret_ciphertext\") > 0"
+        },
+        "storage_secrets_hint_check": {
+          "name": "storage_secrets_hint_check",
+          "value": "length(\"storage_secrets\".\"access_key_hint\") > 0 and length(\"storage_secrets\".\"secret_hint\") > 0"
         }
       },
       "isRLSEnabled": false
@@ -7040,6 +7742,20 @@
           "notNull": true,
           "default": "'queued'"
         },
+        "attempt_count": {
+          "name": "attempt_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
         "response_code": {
           "name": "response_code",
           "type": "integer",
@@ -7101,6 +7817,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "webhook_deliveries_due_idx": {
+          "name": "webhook_deliveries_due_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7125,6 +7862,10 @@
         "webhook_deliveries_status_check": {
           "name": "webhook_deliveries_status_check",
           "value": "\"webhook_deliveries\".\"status\" in ('queued', 'succeeded', 'failed')"
+        },
+        "webhook_deliveries_attempt_count_check": {
+          "name": "webhook_deliveries_attempt_count_check",
+          "value": "\"webhook_deliveries\".\"attempt_count\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -7176,7 +7917,7 @@
           "name": "secret",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "is_enabled": {
           "name": "is_enabled",
@@ -7195,6 +7936,129 @@
         "webhooks_payload_url_check": {
           "name": "webhooks_payload_url_check",
           "value": "\"webhooks\".\"payload_url\" ~ '^https?://'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.webhook_secrets": {
+      "name": "webhook_secrets",
+      "schema": "",
+      "columns": {
+        "webhook_id": {
+          "name": "webhook_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "ciphertext": {
+          "name": "ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "previous_ciphertext": {
+          "name": "previous_ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_key_version": {
+          "name": "previous_key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_expires_at": {
+          "name": "previous_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "webhook_secrets_webhook_id_webhooks_id_fk": {
+          "name": "webhook_secrets_webhook_id_webhooks_id_fk",
+          "tableFrom": "webhook_secrets",
+          "tableTo": "webhooks",
+          "columnsFrom": [
+            "webhook_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "webhook_secrets_updated_by_user_id_fk": {
+          "name": "webhook_secrets_updated_by_user_id_fk",
+          "tableFrom": "webhook_secrets",
+          "tableTo": "user",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "webhook_secrets_key_version_check": {
+          "name": "webhook_secrets_key_version_check",
+          "value": "\"webhook_secrets\".\"key_version\" > 0"
+        },
+        "webhook_secrets_ciphertext_check": {
+          "name": "webhook_secrets_ciphertext_check",
+          "value": "length(\"webhook_secrets\".\"ciphertext\") > 0"
+        },
+        "webhook_secrets_hint_check": {
+          "name": "webhook_secrets_hint_check",
+          "value": "length(\"webhook_secrets\".\"hint\") > 0"
+        },
+        "webhook_secrets_previous_pair_check": {
+          "name": "webhook_secrets_previous_pair_check",
+          "value": "(\"webhook_secrets\".\"previous_ciphertext\" is null) = (\"webhook_secrets\".\"previous_expires_at\" is null) and (\"webhook_secrets\".\"previous_ciphertext\" is null) = (\"webhook_secrets\".\"previous_key_version\" is null)"
+        },
+        "webhook_secrets_previous_key_version_check": {
+          "name": "webhook_secrets_previous_key_version_check",
+          "value": "\"webhook_secrets\".\"previous_key_version\" is null or \"webhook_secrets\".\"previous_key_version\" > 0"
         }
       },
       "isRLSEnabled": false

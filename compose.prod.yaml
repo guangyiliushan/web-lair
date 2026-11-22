@@ -180,7 +180,11 @@ services:
       # DRILL and same-generation recovery only: restore from
       # /srv/web-lair/pre-migrate dumps that match APP_IMAGE, and the nightly
       # staging dump carries no generation marker — never mix the two.
-      # Keep BACKUP_DIR identical in .env (this mount) and deploy/backup.env.
+      # BACKUP_DIR is optional: .env.example does not set it, so this mount uses
+      # the default /srv/web-lair/backup. The name is documented in
+      # deploy/backup.env.example, the template the hooks read. If .env does set
+      # it, keep both files identical — the dump the schedule validates must be
+      # the one this mount stages.
       - ${BACKUP_DIR:-/srv/web-lair/backup}:/staging
       - ${DATA_DIR:-./data}:/lair-data:ro
       - rustfsdata:/lair-rustfs:ro

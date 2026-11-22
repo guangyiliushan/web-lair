@@ -1,0 +1,130 @@
+name: contract-regression
+
+# Post-merge guard for the install contract.
+#
+# `ci / verify` already runs the contract tests on every pull request. This
+# workflow exists for the other paths onto a deployment branch - a direct push,
+# an admin merge, a skipped check - and its only extra duty is to leave a
+# machine-written record: it opens or updates one rolling issue and nothing
+# else. It never opens a pull request (the repository must not edit its own
+# governance gates, and GITHUB_TOKEN-created PRs wait for approval anyway) and
+# it is not a required check.
+#
+# Not path-filtered on purpose: a path-filtered workflow would leave a required
+# check "Pending" on pull requests that never touch those paths (GitHub docs,
+# "Handling skipped but required checks"). Promotion to required is a human
+# decision after two regressions in 90 days; the ledger in the issue body is
+# the input to that decision.
+
+on:
+  push:
+    branches: [main, dev, 'dev/**']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    # Frozen install plus two short gates; the cap is for a hung install.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Only writing a record is allowed. Reading the repo is enough for
+      # checkout, and no other scope is needed (least privilege).
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: install
+        run: pnpm install --frozen-lockfile
+
+      # Both gates run even when the first fails, so one issue records the whole
+      # picture instead of the first symptom. The job still ends failed below.
+      - name: contract docs are regenerated
+        id: docs
+        continue-on-error: true
+        run: node scripts/contract-docs.ts --check
+
+      - name: contract consistency tests
+        id: tests
+        continue-on-error: true
+        run: pnpm exec vitest run src/lib/server/contract
+
+      - name: record regression
+        if: steps.docs.outcome == 'failure' || steps.tests.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DOCS: ${{ steps.docs.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euo pipefail
+
+          title='[contract-regression] contract gates failed'
+          stamp=$(date -u +%Y-%m-%dT%H:%MZ)
+          short=${COMMIT:0:7}
+          row="- $stamp · \`$BRANCH\` · \`$short\` · docs=$DOCS tests=$TESTS · [run]($RUN_URL)"
+
+          # Idempotency without labels: one open issue, matched on its exact
+          # title. Filtering with node avoids shell quoting inside gh's --jq.
+          issue=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,title |
+            TITLE="$title" node -e '
+              let s = "";
+              process.stdin.on("data", (d) => (s += d)).on("end", () => {
+                const hit = JSON.parse(s).find((i) => i.title === process.env.TITLE);
+                if (hit) console.log(hit.number);
+              });
+            ')
+
+          if [ -z "$issue" ]; then
+            body=$(cat <<EOF
+          Contract gates failed on a deployment branch. This issue is maintained by
+          \`.github/workflows/contract-regression.yml\`; two failures within 90 days are
+          the threshold for proposing the runtime gate as a required check.
+          Only a human edits the gates.
+
+          ## Failures (newest first)
+
+          $row
+          EOF
+            )
+            gh issue create --repo "$REPO" --title "$title" --body "$body" >/dev/null
+          else
+            current=$(gh issue view "$issue" --repo "$REPO" --json body --jq .body)
+            # Prepend the new row under the heading, drop an older row for the
+            # same commit (a retry is not a new regression — the 90-day threshold
+            # must count distinct commits, not attempts), and keep the newest 20.
+            body=$(printf '%s\n' "$current" | awk -v row="$row" -v marker="\`$short\`" '
+              BEGIN { done = 0; kept = 0 }
+              /^## Failures \(newest first\)$/ { print; print ""; print row; done = 1; next }
+              done && /^[[:space:]]*$/ { next }
+              done && /^- / { if (index($0, marker) == 0) { kept++; if (kept <= 19) print }; next }
+              { print }
+            ')
+            gh issue edit "$issue" --repo "$REPO" --body "$body" >/dev/null
+          fi
+
+          echo "recorded: $row"
+
+      - name: fail when a contract gate failed
+        if: steps.docs.outcome == 'failure' || steps.tests.outcome == 'failure'
+        run: exit 1

@@ -67,17 +67,20 @@ vi.mock('$lib/server/db', () => ({ db: {} }));
 vi.mock('$lib/server/authz', () => ({ requireAdminRole: mocks.requireAdminRole }));
 vi.mock('$lib/server/audit', () => ({ recordActivity: mocks.recordActivity }));
 vi.mock('$lib/server/jobs/data-dir', () => ({ resolveDataDir: mocks.resolveDataDir }));
-vi.mock('$lib/server/jobs/job-scripts', () => ({
-	saveScript: mocks.saveScript,
-	revertToBuiltin: mocks.revertToBuiltin,
-	deleteUserJob: mocks.deleteUserJob,
-	ignoreBuiltinUpdate: mocks.ignoreBuiltinUpdate,
-	getScript: mocks.getScript
+vi.mock('$lib/server/jobs/script-source', () => ({
+	// Every editor action goes through the facade; the stub mirrors its
+	// surface so the route contract (status mapping, baseHash, redirects) is
+	// what the assertions pin, not the storage layer.
+	createJobScriptsSource: () => ({
+		get: mocks.getScript,
+		save: mocks.saveScript,
+		resolve: mocks.resolveJobDefinition,
+		revertToBuiltin: mocks.revertToBuiltin,
+		delete: mocks.deleteUserJob,
+		dismissBuiltinUpdate: mocks.ignoreBuiltinUpdate
+	})
 }));
 vi.mock('$lib/server/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock('$lib/server/jobs/user-layer', () => ({
-	resolveJobDefinition: mocks.resolveJobDefinition
-}));
 
 import { actions, load } from './+page.server';
 
@@ -215,7 +218,7 @@ describe('admin maintenance [name] actions', () => {
 		expect((unresolvable.result as { data: { hash?: string } }).data.hash).toBe('newhash');
 	});
 
-	it('load requires the admin role first (J-3 review I1)', async () => {
+	it('load requires the admin role first', async () => {
 		guardMock.mockRejectedValueOnce(new Error('redirect: no session'));
 		await expect(load({ params: { name: 'my-task' } } as never)).rejects.toThrow(
 			'redirect: no session'

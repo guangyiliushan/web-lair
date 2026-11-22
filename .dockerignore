@@ -14,4 +14,16 @@ e2e
 notes
 docs
 *.log
+# CI probe dumps (release workflow): these are written to $RUNNER_TEMP, and the
+# entries here are defence in depth — a probe file inside the build context
+# changes `COPY . .`'s checksum and turns the second release build from a cache
+# hit into a rebuild.
+labels.json
+local-image.json
+pushed-manifest.json
+pushed-image.json
+leg-*.json
+manifest-list.json
+sha-manifest-list.json
+digests
 src/lib/paraglide

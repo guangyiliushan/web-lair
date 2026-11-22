@@ -1,0 +1,879 @@
+{
+	"schemaVersion": 1,
+	"contractVersion": "1.0.0",
+	"hostRequirements": "deploy/host-requirements.md",
+	"image": {
+		"repository": "ghcr.io/guangyiliushan/web-lair",
+		"platforms": ["linux/amd64", "linux/arm64"],
+		"user": "1000:1000",
+		"port": 3000,
+		"digestPinned": true
+	},
+	"env": {
+		"compose": [
+			{
+				"name": "POSTGRES_USER",
+				"layer": "compose",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer",
+				"derivedTo": ["DATABASE_URL"]
+			},
+			{
+				"name": "POSTGRES_PASSWORD",
+				"layer": "compose",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer",
+				"derivedTo": ["DATABASE_URL"]
+			},
+			{
+				"name": "POSTGRES_DB",
+				"layer": "compose",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer",
+				"derivedTo": ["DATABASE_URL"]
+			},
+			{
+				"name": "DATA_DIR",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "OWNER_EMAIL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "OWNER_PASSWORD",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "RUSTFS_ENDPOINT",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "RUSTFS_ACCESS_KEY",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "RUSTFS_SECRET_KEY",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "RUSTFS_BUCKET",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "DOMAIN",
+				"layer": "compose",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "ACME_EMAIL",
+				"layer": "compose",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "APP_IMAGE",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "WHISPER_MODEL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "WHISPER_BUILD_PROXY",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "DEADMAN_PING_URL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "ALERT_WEBHOOK_URL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BARK_URL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "SITE_DOMAIN",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "DRAIN_HEARTBEAT_TOKEN",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_APP_ADDR",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_PG_ADDR",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_RUSTFS_ADDR",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_INTERVAL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_FAILURE_THRESHOLD",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MONITOR_SUCCESS_THRESHOLD",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "GATUS_LOG_LEVEL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "HC_DEADMAN_URL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "HC_BACKUP_URL",
+				"layer": "compose",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_IMAGE",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_TZ",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_INSTANCE",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_DATA_CRON",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_CONFIG_CRON",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_CHECK_CRON",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_CONFIG_CHECK_CRON",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_PRUNE_CRON",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_RENDER_CONFIG",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKREST_BUILD_PROXY",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BACKUP_DIR",
+				"layer": "compose",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			}
+		],
+		"app": [
+			{
+				"name": "DATABASE_URL",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer",
+				"derivedFrom": {
+					"by": "compose-prod",
+					"template": "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+				}
+			},
+			{
+				"name": "ORIGIN",
+				"layer": "app",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "BETTER_AUTH_SECRET",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "BETTER_AUTH_SECRETS",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "PASSWORD_HASH_ALGO",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "ADMIN_LOGIN_SLUG",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "DEV_ADMIN_BYPASS",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "ADMIN_SETUP_TOKEN",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "READY_TOKEN",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "SECRETS_KEYS",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "SECRETS_KEY_ACTIVE",
+				"layer": "app",
+				"required": true,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "SECRETS_KEY",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "JOBS_HEARTBEAT_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "HEALTHCHECKS_RESOURCES_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "HEALTHCHECKS_MAIL_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "TAILSCALE_OWNER_LOGINS",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "TAILSCALE_ALLOW_LOOPBACK",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "TAILSCALE_CLI",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "GITHUB_CLIENT_ID",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "GITHUB_CLIENT_SECRET",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "GITHUB_TOKEN",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "GOOGLE_CLIENT_ID",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "GOOGLE_CLIENT_SECRET",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "STORAGE_S3_ACCESS_KEY",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "STORAGE_S3_SECRET_KEY",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "ALLOW_PRIVATE_STORAGE_ENDPOINT",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "VALKEY_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "PROJECTS_GITHUB_TOKEN",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "PROJECTS_GITLAB_TOKEN",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "PROJECTS_GITEE_TOKEN",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "PROJECTS_BITBUCKET_USER",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "PROJECTS_BITBUCKET_TOKEN",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "BODY_SIZE_LIMIT",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "WHISPER_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "ADDRESS_HEADER",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "XFF_DEPTH",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "GEOIP_COUNTRY_HEADER",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "GEOIP_REGION_HEADER",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_ENABLED",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_DEV_LOG",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_DEV_LOG_OK",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_SMTP_HOST",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_SMTP_PORT",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_SMTP_SECURE",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_SMTP_REQUIRE_TLS",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_SMTP_USER",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_SMTP_PASS",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_FROM",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_DKIM_DOMAIN",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_DKIM_SELECTOR",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "MAIL_DKIM_PRIVATE_KEY",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "SUBSCRIBE_TOKEN_TTL_DAYS",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "SUBSCRIBE_HMAC_KEY",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "SUBSCRIBE_TOKEN_SECRET",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "boot"
+			},
+			{
+				"name": "SUPPRESSION_HMAC_KEY",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "boot"
+			},
+			{
+				"name": "SUPPRESSION_HMAC_KEY_VERSION",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "MAIL_EVENTS_HMAC_KEY",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			},
+			{
+				"name": "AI_ALLOW_PRIVATE_HOSTS",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "BARK_SERVER_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "BARK_DEVICE_KEY",
+				"layer": "app",
+				"required": false,
+				"sensitive": true,
+				"lifecycle": "runtime",
+				"enforcedBy": "feature"
+			},
+			{
+				"name": "SENTINEL_URL",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "runtime",
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "SENTINEL_TOKEN",
+				"layer": "app",
+				"required": true,
+				"sensitive": true,
+				"lifecycle": "install+upgrade",
+				"enforcedBy": "installer"
+			}
+		]
+	},
+	"installer": {
+		"registry": "ghcr.io",
+		"pullCredential": {
+			"env": "GHCR_PULL_TOKEN",
+			"scope": "read:packages",
+			"sensitive": true,
+			"lifecycle": "install+upgrade",
+			"credentialSession": "per-command"
+		},
+		"digestSource": "image-label"
+	},
+	"probes": {
+		"liveness": "/api/health",
+		"readiness": "/api/ready",
+		"readyAuth": "bearer",
+		"readyNoTokenStatus": 404
+	},
+	"signals": {
+		"sigterm": true,
+		"shutdownTimeoutSeconds": 30
+	},
+	"storage": {
+		"postgresMin": 18,
+		"s3Style": "path",
+		"s3Ops": ["PUT", "GET", "DELETE", "HEAD"]
+	},
+	"migrations": {
+		"entry": "node bin/lair db migrate-prod",
+		"mode": "single-instance"
+	},
+	"logs": {
+		"destination": "stdout",
+		"requestIdHeader": "x-request-id"
+	},
+	"verify": {
+		"entry": "node bin/lair install verify --json",
+		"schema": "install-verify/v1"
+	}
+}

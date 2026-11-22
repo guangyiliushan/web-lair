@@ -81,6 +81,19 @@ jobs:
       - name: entry contract
         run: node scripts/check-entries.ts
 
+      # Schema baseline contract, file half only: the table/index/check/FK/uuidv7
+      # name sets in `drizzle/0000_baseline.sql` are pinned, and the script
+      # prints the baseline sha256. Same command as the runbook's
+      # `db verify-baseline`, minus the database.
+      # `DATABASE_URL: ''` is deliberate: the job-level value is the build
+      # placeholder, and `verify-baseline` dials any non-empty value. With it
+      # empty the script prints "file checks only" and returns before opening a
+      # connection, so this step needs no service container and no network.
+      - name: db baseline (file checks)
+        env:
+          DATABASE_URL: ''
+        run: node bin/lair db verify-baseline
+
       # Generates `src/lib/paraglide` with the Vite plugin's real options. Every
       # later gate (check, vitest, and the production build already on disk)
       # then reads one consistent artifact.

@@ -1,9 +1,19 @@
 name: image
 
-# Build the deployment image and prove it before merge: three real executions in
-# order — `deploy/verify-image.sh`, `deploy/image-size-check.sh` (absolute target
-# + 10% regression budget against `deploy/image-size-baseline.json`), and the
-# build itself (catches lockfile/pnpm-version drift).
+# Build the deployment image and prove it before merge: four real executions in
+# order — `deploy/verify-image.sh`, `deploy/verify-contract.sh` (the runtime
+# contract: uid, port, entry graph, readiness states, SIGTERM; advisory here
+# because this workflow is not a required check), `deploy/image-size-check.sh`
+# (absolute target + 10% regression budget against
+# `deploy/image-size-baseline.json`), and the build itself (catches
+# lockfile/pnpm-version drift).
+# Buildx is pinned at the buildx step (`version: v0.35.0`) instead of taking the
+# action's `latest` default: the builder decides how layers and `type=gha` cache
+# entries are produced, so an upstream release would change the bytes the size
+# gate measures with no change in this repo. v0.35.0 is the buildx shipped with
+# the Docker Desktop 29.6.2 that recorded the local baseline. Dependabot bumps
+# `uses:` refs, not `with:` inputs, so this pin is bumped by hand - deliberately,
+# not as a drive-by.
 # Path-filtered on image inputs, so a documentation-only PR skips the eight-minute
 # build.
 # Advisory, not required: a path-filtered workflow's skipped check would stay
@@ -72,6 +82,13 @@ jobs:
           node-version: 24
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          # Pinned so a fixed commit always builds with the same builder; see the
+          # header note.
+          version: v0.35.0
+          # The pin is only worth something if the binary is the released one:
+          # never serve it from the Actions cache (zizmor cache-poisoning).
+          cache-binary: false
 
       - name: build image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -86,6 +103,16 @@ jobs:
 
       - name: verify image (three gates)
         run: bash deploy/verify-image.sh web-lair-app:ci
+
+      # Runtime contract on the PR path: uid, exposed port, entry graph, the
+      # four readiness states and SIGTERM. No `VERIFY_DATABASE_URL` here, so
+      # `ready-200` reports SKIP; the release legs and the merge job run the
+      # same script with a throwaway database. Advisory because this workflow
+      # is path-filtered and not a required check - the release path is where
+      # the contract is a gate.
+      - name: verify contract (advisory)
+        continue-on-error: true
+        run: bash deploy/verify-contract.sh web-lair-app:ci
 
       - name: size gate
         run: bash deploy/image-size-check.sh web-lair-app:ci

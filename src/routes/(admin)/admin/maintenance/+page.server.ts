@@ -8,7 +8,7 @@ import { getOption } from '$lib/server/config/options-registry';
 import { isUuid } from '$lib/utils/uuid';
 import { formatDateTime } from '$lib/utils/i18n';
 import { resolveDataDir } from '$lib/server/jobs/data-dir';
-import { listScripts } from '$lib/server/jobs/job-scripts';
+import { createJobScriptsSource } from '$lib/server/jobs/script-source';
 import {
 	createSchedule,
 	deleteSchedule,
@@ -18,16 +18,16 @@ import {
 } from '$lib/server/jobs/job-schedules';
 import { enqueueJob } from '$lib/server/jobs/queue';
 import { sanitizeErrorText } from '$lib/server/jobs/error-text';
-import { resolveJobDefinition } from '$lib/server/jobs/user-layer';
 import { RUN_STATUSES } from './maintenance-form-utils';
 import type { PageServerLoad, Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
 
 /**
  * /admin/maintenance: the jobs platform surface. Loads the
- * three regions - scripts (registry ∪ user layer), the run ledger, and the
- * job/schedule audit trail - plus the latest jobs.typecheck summary. Actions
- * cover manual runs ("Run now" / "Run type check") and the schedule CRUD; the
+ * three regions - scripts (DB rows ∪ FS fallback ∪ registry, see
+ * `script-source.ts`), the run ledger, and the job/schedule audit trail -
+ * plus the latest jobs.typecheck summary. Actions cover manual runs
+ * ("Run now" / "Run type check") and the schedule CRUD; the
  * editor/fork/revert/save actions live on the [name] route (lazy import).
  */
 
@@ -47,13 +47,15 @@ interface TypecheckSummaryResult {
 export const load: PageServerLoad = async ({ url }) => {
 	await requireAdminRole();
 	const dataDir = resolveDataDir();
+	// One facade per load: listing and resolution read the same source.
+	const scriptSource = createJobScriptsSource({ db, dataDir });
 	const siteTz = await getOption('site.timezone');
 	const jobFilter = (url.searchParams.get('job') ?? '').trim();
 	const statusFilter = (url.searchParams.get('status') ?? '').trim();
 	const statusIsValid = (RUN_STATUSES as readonly string[]).includes(statusFilter);
 
 	const [scripts, schedules, runs, typecheckRows, activityRows] = await Promise.all([
-		listScripts(dataDir),
+		scriptSource.list(),
 		listSchedules(db),
 		db
 			.select({
@@ -150,7 +152,7 @@ export const actions: Actions = {
 		const name = (form.get('name') ?? '').toString().trim();
 		if (!name) return fail(400, { error: m.admin_maintenance_err_missing_name() });
 		const dataDir = resolveDataDir();
-		const definition = await resolveJobDefinition(name, dataDir);
+		const definition = await createJobScriptsSource({ db, dataDir }).resolve(name);
 		if (!definition) return fail(404, { error: m.admin_maintenance_err_unknown({ name: name }) });
 		if (!definition.manual) return fail(400, { error: m.admin_maintenance_manual_blocked() });
 		let queued;

@@ -32,7 +32,7 @@ const BASELINE_PATH = fileURLToPath(new URL('../drizzle/0000_baseline.sql', impo
 const JOURNAL_PATH = fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url));
 const VISUALIZER_PATH = fileURLToPath(new URL('../.drizzle/visualizer.json', import.meta.url));
 
-const EXPECTED = { tables: 53, indexes: 133, checks: 98, fks: 54, uuidv7: 40 };
+const EXPECTED = { tables: 60, indexes: 138, checks: 131, fks: 62, uuidv7: 41 };
 
 const EXPECTED_TABLE_NAMES: string[] = [
 	'account',
@@ -43,6 +43,7 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'ai_agent_proposals',
 	'ai_model_pool',
 	'ai_providers',
+	'ai_provider_secrets',
 	'ai_usage',
 	'categories',
 	'comment_moderation_events',
@@ -53,14 +54,17 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'file_references',
 	'files',
 	'glossary_terms',
+	'home_hero',
 	'invitation',
 	'job_runs',
 	'job_schedules',
+	'job_scripts',
 	'link_prechecks',
 	'links',
 	'member',
 	'moments',
 	'notes',
+	'notification_deliveries',
 	'options',
 	'organization',
 	'pages',
@@ -74,7 +78,9 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'projects',
 	'quotes',
 	'session',
+	'site_identity',
 	'slug_trackers',
+	'storage_secrets',
 	'subscriptions',
 	'summaries',
 	'tags',
@@ -87,197 +93,8 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'user_profiles',
 	'verification',
 	'webhook_deliveries',
-	'webhooks'
-];
-
-// Migration deltas (0001+): the live schema is the baseline plus these. The
-// FILE checks above keep pinning the generated baseline itself; the DB checks
-// below union both sets.
-const MIGRATION_TABLE_NAMES = [
-	'ai_provider_secrets',
 	'webhook_secrets',
-	'home_hero',
-	'site_identity',
-	'storage_secrets',
-	// Approved schema exception: notification outbox, additive only.
-	'notification_deliveries'
-] as const;
-
-const MIGRATION_TABLE_COLUMNS = new Map<string, string[]>([
-	[
-		'ai_provider_secrets',
-		['provider_id', 'ciphertext', 'hint', 'key_version', 'created_at', 'updated_at', 'updated_by']
-	],
-	[
-		'webhook_secrets',
-		[
-			'webhook_id',
-			'ciphertext',
-			'hint',
-			'key_version',
-			'created_at',
-			'updated_at',
-			'previous_ciphertext',
-			'previous_key_version',
-			'previous_expires_at',
-			'updated_by'
-		]
-	],
-	[
-		'home_hero',
-		[
-			'id',
-			'title',
-			'subtitle_prefix',
-			'subtitle_highlight',
-			'description',
-			'welcome',
-			'created_at',
-			'updated_at',
-			'updated_by'
-		]
-	],
-	['site_identity', ['id', 'owner_user_id', 'created_at', 'updated_at', 'updated_by']],
-	[
-		'storage_secrets',
-		[
-			'id',
-			'access_key_ciphertext',
-			'access_key_hint',
-			'access_key_key_version',
-			'secret_ciphertext',
-			'secret_hint',
-			'secret_key_version',
-			'created_at',
-			'updated_at',
-			'updated_by'
-		]
-	],
-	[
-		'notification_deliveries',
-		[
-			'id',
-			'event_type',
-			'event_key',
-			'channel',
-			'status',
-			'attempts',
-			'next_attempt_at',
-			'response_code',
-			'error',
-			'payload',
-			'created_at',
-			'sent_at'
-		]
-	]
-]);
-
-/** Columns appended to a baseline table (A3 unions these into the expected set). */
-const MIGRATION_COLUMN_ADDITIONS = new Map<string, string[]>([
-	['user_profiles', ['header_label']],
-	// Approved schema exception: comments.privacy stores the edge
-	// region next to country_code; nullable and additive.
-	['comments', ['region_code']],
-	['webhook_deliveries', ['attempt_count', 'next_attempt_at']]
-]);
-
-const MIGRATION_INDEXES = new Map<string, string[]>([
-	['ai_provider_secrets', ['ai_provider_secrets_pkey']],
-	['webhook_secrets', ['webhook_secrets_pkey']],
-	['home_hero', ['home_hero_pkey']],
-	['site_identity', ['site_identity_pkey', 'site_identity_owner_user_id_idx']],
-	['webhook_deliveries', ['webhook_deliveries_due_idx']],
-	['storage_secrets', ['storage_secrets_pkey']],
-	[
-		'notification_deliveries',
-		[
-			'notification_deliveries_pkey',
-			'notification_deliveries_event_channel_uniq',
-			'notification_deliveries_due_idx',
-			'notification_deliveries_created_at_idx'
-		]
-	]
-]);
-
-const MIGRATION_CHECKS = new Map<string, string[]>([
-	[
-		'ai_provider_secrets',
-		[
-			'ai_provider_secrets_key_version_check',
-			'ai_provider_secrets_ciphertext_check',
-			'ai_provider_secrets_hint_check'
-		]
-	],
-	[
-		'webhook_secrets',
-		[
-			'webhook_secrets_key_version_check',
-			'webhook_secrets_ciphertext_check',
-			'webhook_secrets_hint_check',
-			'webhook_secrets_previous_pair_check',
-			'webhook_secrets_previous_key_version_check'
-		]
-	],
-	[
-		'home_hero',
-		[
-			'home_hero_singleton_check',
-			'home_hero_title_object_check',
-			'home_hero_subtitle_prefix_object_check',
-			'home_hero_subtitle_highlight_object_check',
-			'home_hero_description_object_check',
-			'home_hero_welcome_object_check'
-		]
-	],
-	['site_identity', ['site_identity_singleton_check']],
-	[
-		'storage_secrets',
-		[
-			'storage_secrets_id_check',
-			'storage_secrets_access_key_version_check',
-			'storage_secrets_secret_key_version_check',
-			'storage_secrets_ciphertext_check',
-			'storage_secrets_hint_check'
-		]
-	],
-	[
-		'notification_deliveries',
-		[
-			'notification_deliveries_channel_check',
-			'notification_deliveries_status_check',
-			'notification_deliveries_attempts_check',
-			'notification_deliveries_event_type_check',
-			'notification_deliveries_event_key_check'
-		]
-	],
-	// Appended column checks override the baseline map for this table, so the
-	// full expected set has to be listed (the baseline status check + the new one).
-	[
-		'webhook_deliveries',
-		['webhook_deliveries_status_check', 'webhook_deliveries_attempt_count_check']
-	],
-	// Appended column checks override the baseline map for this table, so the
-	// full expected set has to be listed (the three baseline checks + the new one).
-	[
-		'user_profiles',
-		[
-			'user_profiles_status_check',
-			'user_profiles_deleted_at_check',
-			'user_profiles_links_is_array_check',
-			'user_profiles_header_label_check'
-		]
-	]
-]);
-
-const MIGRATION_FKS = [
-	'ai_provider_secrets_provider_id_ai_providers_id_fk|ai_provider_secrets|ai_providers|cascade',
-	'ai_provider_secrets_updated_by_user_id_fk|ai_provider_secrets|user|set null',
-	'webhook_secrets_webhook_id_webhooks_id_fk|webhook_secrets|webhooks|cascade',
-	'webhook_secrets_updated_by_user_id_fk|webhook_secrets|user|set null',
-	'home_hero_updated_by_user_id_fk|home_hero|user|set null',
-	'site_identity_owner_user_id_user_id_fk|site_identity|user|restrict',
-	'site_identity_updated_by_user_id_fk|site_identity|user|set null',
-	'storage_secrets_updated_by_user_id_fk|storage_secrets|user|set null'
+	'webhooks'
 ];
 
 /** Nullable audit links: deliberately not indexed (low cardinality). */
@@ -585,7 +402,9 @@ function sameSets(actual: string[], expected: string[], label: string): void {
 const baseline = readFileSync(BASELINE_PATH);
 const sha = createHash('sha256').update(baseline).digest('hex');
 const text = baseline.toString('utf8');
-const journal = JSON.parse(readFileSync(JOURNAL_PATH, 'utf8')) as { entries: { tag: string }[] };
+const journal = JSON.parse(readFileSync(JOURNAL_PATH, 'utf8')) as {
+	entries: { tag: string; when: number }[];
+};
 
 const tableBlocks = [...text.matchAll(/CREATE TABLE "([a-z_]+)" \((.*?)\n\);/gs)];
 const tableColumns = new Map<string, string[]>();
@@ -648,8 +467,8 @@ const inlineUniques = [...text.matchAll(/CONSTRAINT "([a-z_0-9]+)" UNIQUE/g)].ma
 
 async function fileChecks(): Promise<void> {
 	sameSets([...tableColumns.keys()], EXPECTED_TABLE_NAMES, 'table set');
-	// .drizzle/visualizer.json is hand-maintained and has drifted twice (AI-1
-	// batch, 09-28 integration) - pin its id set to the baseline table set.
+	// .drizzle/visualizer.json is hand-maintained and has drifted twice;
+	// pin its id set to the baseline table set.
 	const visualizer = JSON.parse(readFileSync(VISUALIZER_PATH, 'utf8')) as Array<{ id: string }>;
 	sameSets(
 		visualizer.map((entry) => entry.id),
@@ -766,7 +585,7 @@ async function dbChecks(): Promise<void> {
 			await sql`select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`;
 		sameSets(
 			tableRows.map((r) => r.table_name),
-			[...EXPECTED_TABLE_NAMES, ...MIGRATION_TABLE_NAMES],
+			EXPECTED_TABLE_NAMES,
 			'A1 table set'
 		);
 
@@ -784,13 +603,13 @@ async function dbChecks(): Promise<void> {
 		}
 
 		// A3 - column sets for hand-written tables.
-		for (const [table, expected] of new Map([...tableColumns, ...MIGRATION_TABLE_COLUMNS])) {
+		for (const [table, expected] of tableColumns) {
 			if (OFFICIAL_GENERATED_TABLES.has(table)) continue;
 			const rows =
 				await sql`select attname from pg_attribute where attrelid = ${'public.' + table}::regclass and attnum > 0 and not attisdropped order by attnum`;
 			sameSets(
 				rows.map((r) => r.attname),
-				[...expected, ...(MIGRATION_COLUMN_ADDITIONS.get(table) ?? [])],
+				expected,
 				`A3 ${table} columns`
 			);
 		}
@@ -813,13 +632,12 @@ async function dbChecks(): Promise<void> {
 		for (const def of indexDefs) {
 			expectedByTable.set(def.table, [...(expectedByTable.get(def.table) ?? []), def.name]);
 		}
-		for (const table of [...tableColumns.keys(), ...MIGRATION_TABLE_NAMES]) {
+		for (const table of tableColumns.keys()) {
 			const pkIndex = tablePkIndex.get(table);
 			const expected = [
 				...(expectedByTable.get(table) ?? []),
 				...(pkIndex ? [pkIndex] : []),
-				...(tableInlineUniques.get(table) ?? []),
-				...(MIGRATION_INDEXES.get(table) ?? [])
+				...(tableInlineUniques.get(table) ?? [])
 			];
 			const actual = dbIdx.filter((r) => r.tablename === table).map((r) => r.indexname);
 			sameSets(actual, expected, `A4 ${table} indexes`);
@@ -832,7 +650,7 @@ async function dbChecks(): Promise<void> {
 		}
 
 		// A5 - CHECK constraint names per hand table.
-		for (const [table, expected] of new Map([...tableChecks, ...MIGRATION_CHECKS])) {
+		for (const [table, expected] of tableChecks) {
 			if (OFFICIAL_GENERATED_TABLES.has(table)) continue;
 			const rows =
 				await sql`select conname from pg_constraint where conrelid = ${'public.' + table}::regclass and contype = 'c'`;
@@ -860,10 +678,9 @@ async function dbChecks(): Promise<void> {
 					`${r.conname}|${r.child.replace('public.', '').replaceAll('"', '')}|${r.ref.replace('public.', '').replaceAll('"', '')}|${actionMap[r.confdeltype] ?? r.confdeltype}`
 			)
 			.sort();
-		const expectedFkTuples = [
-			...fks.map((f) => `${f.name}|${f.table}|${f.refTable}|${f.onDelete}`),
-			...MIGRATION_FKS
-		].sort();
+		const expectedFkTuples = fks
+			.map((f) => `${f.name}|${f.table}|${f.refTable}|${f.onDelete}`)
+			.sort();
 		sameSets(dbFkTuples, expectedFkTuples, 'A6 foreign keys');
 
 		// A7 - FK leading-index rule (single registered exception: official table).
@@ -879,8 +696,12 @@ async function dbChecks(): Promise<void> {
 		// row per journal entry; the ordered latest row's hash equals the
 		// newest SQL file's sha256; EVERY entry's file hash is present in the
 		// ledger (the per-tag loop keeps the middle stable when appends are
-		// later folded back in); the baseline hash stays pinned as present.
-		const migs = await sql`select hash from drizzle.__drizzle_migrations order by created_at desc`;
+		// later folded back in); the baseline hash stays pinned as present;
+		// the latest row's created_at equals the journal's last `when`
+		// (created_at is what the migrator compares, so a ledger that agrees
+		// on hashes but not on timestamps silently skips or replays).
+		const migs =
+			await sql`select hash, created_at from drizzle.__drizzle_migrations order by created_at desc`;
 		expect(
 			migs.length === journal.entries.length,
 			`A8 drizzle.__drizzle_migrations rows=${migs.length}, journal entries=${journal.entries.length}`
@@ -895,6 +716,14 @@ async function dbChecks(): Promise<void> {
 		expect(
 			migs[0]?.hash === latestSha,
 			`A8 latest migration hash ${migs[0]?.hash} != sha256(${latestTag}.sql) ${latestSha}`
+		);
+		// The migrator decides "already applied" by comparing this timestamp,
+		// so a stamp with the wrong created_at passes the hash checks above and
+		// still skips or replays the baseline. Pin it to the journal.
+		const latestWhen = journal.entries.at(-1)?.when;
+		expect(
+			Number(migs[0]?.created_at) === latestWhen,
+			`A8 latest migration created_at ${migs[0]?.created_at} != journal when ${latestWhen}`
 		);
 		const ledgerHashes = new Set(migs.map((row) => row.hash));
 		for (const entry of journal.entries) {
@@ -1170,7 +999,7 @@ begin
 	insert into subscriptions (email, token_nonce, token_hash, status, verified_at, unsubscribed_at)
 		values ('c1v-3@example.com', repeat('c', 43), repeat('d', 64), 'unsubscribed', now(), now());
 
-	-- F-13 teeth: the nonce is unique (a replayed nonce would let two rows
+	-- The nonce is unique (a replayed nonce would let two rows
 	-- derive the same link) and the shape CHECK rejects a short nonce.
 	begin
 		insert into subscriptions (email, token_nonce, token_hash, status)
@@ -1189,7 +1018,7 @@ begin
 		if c <> 'subscriptions_token_nonce_len_check' then raise exception 'FAIL nonce length: wrong constraint %', c; end if;
 	end;
 
-	-- F-14 tooth: key_version is a positive integer.
+	-- key_version is a positive integer.
 	begin
 		insert into email_suppressions (email_hash, reason, source, key_version) values (repeat('7', 64), 'unsubscribed', 'c1v', 0);
 		raise exception 'FAIL email_suppressions_key_version_check accepted 0';
@@ -1307,7 +1136,7 @@ begin
 		if c <> 'links_url_uniq' then raise exception 'FAIL links url uniq: wrong constraint %', c; end if;
 	end;
 
-	-- link_prechecks (links L4): status/trigger pairing, the single-flight
+	-- link_prechecks: status/trigger pairing, the single-flight
 	-- index, the finished/ok pairing, and the parent cascade are the contract.
 	begin
 		insert into link_prechecks (link_id, trigger, status) values (

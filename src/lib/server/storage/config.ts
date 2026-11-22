@@ -1,5 +1,5 @@
-import type { SigV4Credentials } from './signature';
-import type { StorageProviderConfig } from './provider';
+import type { SigV4Credentials } from './signature.ts';
+import type { StorageProviderConfig } from './provider.ts';
 
 /**
  * S3-dialect connection settings. One shape for both drivers: the
@@ -64,7 +64,7 @@ export function storageConfigFromEnv(source: Record<string, string | undefined>)
 		.filter(([, value]) => !value)
 		.map(([name]) => name);
 	if (missing.length > 0) {
-		throw new Error(`Storage config incomplete (ledger §21): missing ${missing.join(', ')}`);
+		throw new Error(`Storage config incomplete: missing ${missing.join(', ')}`);
 	}
 	return {
 		endpoint: assertStorageEndpoint(rawEndpoint!, 'RUSTFS_ENDPOINT'),

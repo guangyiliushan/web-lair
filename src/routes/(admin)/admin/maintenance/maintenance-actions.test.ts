@@ -66,7 +66,14 @@ vi.mock('$lib/server/authz', () => ({ requireAdminRole: mocks.requireAdminRole }
 vi.mock('$lib/server/audit', () => ({ recordActivity: mocks.recordActivity }));
 vi.mock('$lib/server/config/options-registry', () => ({ getOption: mocks.getOption }));
 vi.mock('$lib/server/jobs/data-dir', () => ({ resolveDataDir: mocks.resolveDataDir }));
-vi.mock('$lib/server/jobs/job-scripts', () => ({ listScripts: mocks.listScripts }));
+vi.mock('$lib/server/jobs/script-source', () => ({
+	// The route reads through the facade; the stub exposes the two reads the
+	// page uses so the action contract can be asserted without a database.
+	createJobScriptsSource: () => ({
+		list: mocks.listScripts,
+		resolve: mocks.resolveJobDefinition
+	})
+}));
 vi.mock('$lib/server/jobs/job-schedules', () => ({
 	createSchedule: mocks.createSchedule,
 	updateSchedule: mocks.updateSchedule,
@@ -76,9 +83,6 @@ vi.mock('$lib/server/jobs/job-schedules', () => ({
 	validateScheduleInput: vi.fn()
 }));
 vi.mock('$lib/server/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock('$lib/server/jobs/user-layer', () => ({
-	resolveJobDefinition: mocks.resolveJobDefinition
-}));
 
 import { actions, load } from './+page.server';
 
@@ -313,7 +317,7 @@ describe('admin maintenance actions', () => {
 		expect(state.auditCalls).toHaveLength(0);
 	});
 
-	it('the guard runs before the request body is parsed (J-3 review B9)', async () => {
+	it('the guard runs before the request body is parsed', async () => {
 		guardMock.mockRejectedValueOnce(new Error('redirect: no session'));
 		const bodyTrap = {
 			request: {
@@ -328,7 +332,7 @@ describe('admin maintenance actions', () => {
 		await expect(fn(bodyTrap as never)).rejects.toThrow('redirect: no session');
 	});
 
-	it('load requires the admin role first (J-3 review I1)', async () => {
+	it('load requires the admin role first', async () => {
 		guardMock.mockRejectedValueOnce(new Error('redirect: no session'));
 		await expect(load({ url: new URL('http://x/admin/maintenance') } as never)).rejects.toThrow(
 			'redirect: no session'

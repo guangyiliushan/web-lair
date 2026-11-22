@@ -2,9 +2,10 @@
  * Jobs SDK type facade - the hand-written, self-contained
  * surface user job scripts see through `#jobs-sdk`.
  *
- * Self-contained on purpose: the generated tsconfig in `$DATA_DIR/jobs`
- * type-checks user scripts against this file alone, without walking the
- * repository dependency graph (which needs SvelteKit aliases such as `$lib`).
+ * Self-contained on purpose: the generated tsconfigs (the `$DATA_DIR/jobs`
+ * scaffold and the jobs.typecheck snapshot) type-check user scripts against
+ * this file alone, without walking the repository dependency graph (which
+ * needs SvelteKit aliases such as `$lib`).
  * A unit test asserts the value-level export names here match the runtime
  * module (`jobs-sdk.ts`) in both directions: every runtime export must be
  * declared, every declaration must exist at runtime.
@@ -131,9 +132,11 @@ export declare const comments: any;
 /** Four-platform projects sync (projects line). */
 export declare function runSync(input: any): Promise<any>;
 
-/** Type-check the user job scripts (jobs.typecheck) - bounded summary. */
+/** Type-check the DB-backed user job scripts (jobs.typecheck) - bounded summary.
+ * `db` reads the current `job_scripts` rows; `scripts` is the explicit form. */
 export declare function runJobsTypecheck(options?: {
-	dataDir?: string;
+	db?: JobDb;
+	scripts?: Array<{ name: string; code: string; contentHash: string }>;
 	maxIssues?: number;
 }): Promise<any>;
 

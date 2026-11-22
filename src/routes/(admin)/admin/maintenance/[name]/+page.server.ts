@@ -3,16 +3,9 @@ import { db } from '$lib/server/db';
 import { requireAdminRole } from '$lib/server/authz';
 import { recordActivity } from '$lib/server/audit';
 import { resolveDataDir } from '$lib/server/jobs/data-dir';
-import {
-	deleteUserJob,
-	getScript,
-	ignoreBuiltinUpdate,
-	revertToBuiltin,
-	saveScript
-} from '$lib/server/jobs/job-scripts';
+import { createJobScriptsSource } from '$lib/server/jobs/script-source';
 import { enqueueJob } from '$lib/server/jobs/queue';
 import { sanitizeErrorText } from '$lib/server/jobs/error-text';
-import { resolveJobDefinition } from '$lib/server/jobs/user-layer';
 import { parseBaseHash, parseCode } from '../maintenance-form-utils';
 import type { PageServerLoad, Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
@@ -21,17 +14,22 @@ import { m } from '$lib/paraglide/messages';
  * /admin/maintenance/[name]: the script editor page -
  * CodeMirror mounts client-side behind a route-level dynamic import, saves
  * ride the optimistic lock (`baseHash` = the hash the editor loaded,
- * `bundle.user?.hash ?? null` - see the saveScript JSDoc), and the fork
+ * `bundle.user?.hash ?? null` - see `JobScriptsSource.save`), and the fork
  * lifecycle (first save forks / restore built-in / ignore update / hard delete) hangs off the
- * same page. The editor NEVER auto-adopts a server value after an action:
- * conflict/reload is an explicit choice ("Load latest from server"), mirroring the
- * drafts 409 precedent.
+ * same page. Every read and write goes through `script-source.ts`, so
+ * `JOBS_SCRIPTS_SOURCE` decides whether this page edits `job_scripts` or the
+ * legacy filesystem layer (which is read-only there). The editor NEVER
+ * auto-adopts a server value after an action: conflict/reload is an explicit
+ * choice ("Load latest from server"), mirroring the drafts 409 precedent.
  */
 
 export const load: PageServerLoad = async ({ params }) => {
 	await requireAdminRole();
 	const name = params.name;
-	const bundle = await getScript(resolveDataDir(), name);
+	const bundle = await createJobScriptsSource({
+		db,
+		dataDir: resolveDataDir()
+	}).get(name);
 	if (!bundle) throw error(404, m.admin_maintenance_err_not_found({ name: name }));
 	const { info, user, builtin } = bundle;
 	return {
@@ -50,14 +48,16 @@ export const actions: Actions = {
 	save: async ({ request, params, locals }) => {
 		await requireAdminRole();
 		const form = await request.formData();
-		const result = await saveScript({
-			dataDir: resolveDataDir(),
+		const result = await createJobScriptsSource({
+			db,
+			dataDir: resolveDataDir()
+		}).save({
 			name: params.name,
 			code: parseCode(form),
 			baseHash: parseBaseHash(form.get('baseHash')),
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
+		if (result.kind === 'read-only') return fail(409, { message: result.message });
 		if (result.kind === 'invalid') return fail(400, { errors: result.errors });
 		if (result.kind === 'conflict') {
 			return fail(409, {
@@ -74,14 +74,14 @@ export const actions: Actions = {
 		await requireAdminRole();
 		const dataDir = resolveDataDir();
 		const form = await request.formData();
-		const result = await saveScript({
-			dataDir,
+		const scriptSource = createJobScriptsSource({ db, dataDir });
+		const result = await scriptSource.save({
 			name: params.name,
 			code: parseCode(form),
 			baseHash: parseBaseHash(form.get('baseHash')),
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
+		if (result.kind === 'read-only') return fail(409, { message: result.message });
 		if (result.kind === 'invalid') return fail(400, { errors: result.errors });
 		if (result.kind === 'conflict') {
 			return fail(409, {
@@ -92,11 +92,12 @@ export const actions: Actions = {
 		}
 		// Re-resolve AFTER the save: a first save of a builtin name just
 		// created the fork, and non-registry names need the user-layer
-		// definition for enqueueJob.
+		// definition for enqueueJob. The facade read the DB again because the
+		// save invalidated its summary snapshot.
 		// The manifest already landed: every failure below carries the fresh
 		// hash so the editor can advance its optimistic-lock token instead of
 		// re-saving against a stale one.
-		const definition = await resolveJobDefinition(params.name, dataDir);
+		const definition = await scriptSource.resolve(params.name);
 		if (!definition) {
 			return fail(404, {
 				message: m.admin_maintenance_err_parse({ name: params.name }),
@@ -129,11 +130,12 @@ export const actions: Actions = {
 
 	revert: async ({ params, locals }) => {
 		await requireAdminRole();
-		const result = await revertToBuiltin({
-			dataDir: resolveDataDir(),
+		const result = await createJobScriptsSource({
+			db,
+			dataDir: resolveDataDir()
+		}).revertToBuiltin({
 			name: params.name,
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
 		if (result.kind === 'not-forked') {
 			return fail(400, { message: m.admin_maintenance_err_not_forked() });
@@ -143,11 +145,12 @@ export const actions: Actions = {
 
 	delete: async ({ params, locals }) => {
 		await requireAdminRole();
-		const result = await deleteUserJob({
-			dataDir: resolveDataDir(),
+		const result = await createJobScriptsSource({
+			db,
+			dataDir: resolveDataDir()
+		}).delete({
 			name: params.name,
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
 		if (result.kind === 'not-user-job') {
 			return fail(400, { message: m.admin_maintenance_err_not_deletable() });
@@ -157,7 +160,10 @@ export const actions: Actions = {
 
 	ignoreUpdate: async ({ params }) => {
 		await requireAdminRole();
-		const result = await ignoreBuiltinUpdate({ dataDir: resolveDataDir(), name: params.name });
+		const result = await createJobScriptsSource({
+			db,
+			dataDir: resolveDataDir()
+		}).dismissBuiltinUpdate({ name: params.name });
 		if (result.kind === 'not-forked')
 			return fail(400, { message: m.admin_maintenance_err_no_copy() });
 		if (result.kind === 'no-update')

@@ -1,4 +1,4 @@
-# Curated prune manifest (P1 / T1.4 fallback, plan §3.5 route 3).
+# Curated prune manifest.
 #
 # Each non-comment line is a glob (relative to /app inside the prod-deps stage).
 # The prune runs AFTER `pnpm install --prod`, inside the image build only; the
@@ -11,7 +11,9 @@
 # runtime. Do not prune a package because nothing *seems* to use it.
 #
 # Why @lix-js: `@inlang/paraglide-js` (dependencies) -> `@inlang/sdk` ->
-# `@lix-js/sdk` -> `@lix-js/sdk-linux-x64` (106 MB compressed, ~360 MB unpacked).
+# `@lix-js/sdk` -> `@lix-js/sdk-linux-{x64,arm64}` (106 MB compressed, ~360 MB
+# unpacked per architecture). The glob below matches the .pnpm directory for
+# every platform, so both release legs prune the same chain.
 # The whole chain is the paraglide *compiler*; at runtime the app only imports
 # the package's `./urlpattern-polyfill` subpath (a one-line re-export of
 # `urlpattern-polyfill`, which stays installed).

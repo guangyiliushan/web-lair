@@ -7,7 +7,8 @@
 // `$env/dynamic/private` and cannot load under plain Node, so this entry
 // builds its own postgres.js client); DATA_DIR optional (jobs data dir,
 // default <repo>/data); JOBS_HEARTBEAT_URL optional (one GET after each tick,
-// Kuma push shape).
+// Kuma push shape); JOBS_SCRIPTS_SOURCE optional (auto|db|fs, default auto -
+// see `src/lib/server/jobs/script-source.ts`).
 // Exit codes: 0 = tick completed (job failures land in `job_runs`); 1 = the
 // tick itself broke (segment errors, database unreachable); 2 = configuration
 // error; 3 = a job timeout aborts the tick — the process exits HARD so the
@@ -19,9 +20,9 @@ import { runDrain, sanitizeErrorText } from '../src/lib/server/jobs/drain.ts';
 import { createNotificationSink } from '../src/lib/server/notifications/outbox.ts';
 import { setNotificationSink } from '../src/lib/server/notifications/notify.ts';
 import { resolveDataDir } from '../src/lib/server/jobs/data-dir.ts';
+import { createJobScriptsSource } from '../src/lib/server/jobs/script-source.ts';
 import { ensureJobsScaffold } from '../src/lib/server/jobs/scaffold.ts';
 import { jobLockKey } from '../src/lib/server/jobs/registry.ts';
-import { createJobLoader, resolveJobDefinition } from '../src/lib/server/jobs/user-layer.ts';
 import type { DrainSummary } from '../src/lib/server/jobs/drain.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -32,8 +33,8 @@ if (!databaseUrl) {
 
 // A webhook POST through an ambient HTTP proxy is a known-misdiagnosis trap:
 // the proxy answers 502/504 for an unreachable receiver, and the delivery
-// segment would record that as a RECEIVER failure (see the jobs-drain
-// runbook §7). We do NOT scrub the environment (an operator may genuinely
+// segment would record that as a RECEIVER failure (see deploy/RUNBOOK.md).
+// We do NOT scrub the environment (an operator may genuinely
 // need an egress proxy) - warn when the proxy trio is ambient without any
 // NO_PROXY coverage.
 if (
@@ -42,7 +43,7 @@ if (
 	!process.env.NO_PROXY
 ) {
 	console.warn(
-		'[drain] NODE_USE_ENV_PROXY + HTTP(S)_PROXY are set without NO_PROXY: webhook deliveries may be routed through the proxy and a proxy 502 would be recorded as a receiver failure (runbook §7).'
+		'[drain] NODE_USE_ENV_PROXY + HTTP(S)_PROXY are set without NO_PROXY: webhook deliveries may be routed through the proxy and a proxy 502 would be recorded as a receiver failure (deploy/RUNBOOK.md).'
 	);
 }
 
@@ -54,6 +55,23 @@ const db = drizzle(client);
 // `notification_deliveries` and the fourth segment below delivers them.
 // Installed once per process (the entry runs one tick and exits).
 setNotificationSink(createNotificationSink(db));
+
+// `JOBS_SCRIPTS_SOURCE` / `JOBS_SCRIPTS_SOURCE_REASON` are configuration: an
+// invalid value exits 2 before a tick runs, exactly like a missing
+// DATABASE_URL, instead of surfacing as a failed drain.
+const dataDir = resolveDataDir();
+const scripts = (() => {
+	try {
+		return createJobScriptsSource({
+			db,
+			dataDir,
+			log: (line) => console.log(line)
+		});
+	} catch (error) {
+		console.error(`[drain] ${sanitizeErrorText(error instanceof Error ? error.message : error)}`);
+		process.exit(2);
+	}
+})();
 
 async function tick(): Promise<DrainSummary> {
 	// Session-level advisory locks must live on ONE connection for the whole
@@ -69,8 +87,8 @@ async function tick(): Promise<DrainSummary> {
 	};
 	// Keep $DATA_DIR/jobs fresh before loading anything from it: the
 	// scaffold is idempotent and self-healing, so a missing or stale data dir
-	// is repaired here instead of failing the tick.
-	const dataDir = resolveDataDir();
+	// is repaired here instead of failing the tick. It still matters in
+	// `auto`/`fs` mode, where an unimported script is read from that layer.
 	try {
 		// Scaffold failures degrade instead of killing the tick: builtin
 		// schedules and webhook deliveries do not need the user layer, and any
@@ -85,8 +103,11 @@ async function tick(): Promise<DrainSummary> {
 		return await runDrain({
 			db,
 			acquireLock,
-			loadJob: createJobLoader({ dataDir }),
-			resolveJob: (name) => resolveJobDefinition(name, dataDir),
+			// Script reads go through one facade: `JOBS_SCRIPTS_SOURCE` decides
+			// DB row -> FS fallback -> shipped builtin, and the facade logs the
+			// `jobs.source=fs reason=fallback` line operators count for the fallback gate.
+			loadJob: (name) => scripts.load(name),
+			resolveJob: (name) => scripts.resolve(name),
 			heartbeatUrl: process.env.JOBS_HEARTBEAT_URL ?? null,
 			log: (line) => console.log(line)
 		});

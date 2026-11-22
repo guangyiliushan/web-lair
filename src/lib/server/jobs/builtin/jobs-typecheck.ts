@@ -1,15 +1,16 @@
 import { runJobsTypecheck, type JobContext } from '#jobs-sdk';
 
 /**
- * jobs.typecheck: type-check the user job scripts with the repository's tsc
- * against the generated tsconfig in `$DATA_DIR/jobs`, and record a bounded
- * diagnostic summary in the run result (the admin surface renders it). The
- * save gate does not type-check; this job is the on-demand verification
+ * jobs.typecheck: type-check the DB-backed user job scripts with the
+ * repository's tsc. `runJobsTypecheck` materializes the `job_scripts` rows it
+ * receives into a throwaway snapshot (facade + tsconfig + one file per row),
+ * runs tsc, deletes the snapshot, and returns a bounded diagnostic summary.
+ * The save gate does not type-check; this job is the on-demand verification
  * path, also usable as a schedule.
  */
 export default {
 	async run(ctx: JobContext): Promise<void> {
-		const summary = await runJobsTypecheck();
+		const summary = await runJobsTypecheck({ db: ctx.db });
 		ctx.summary({
 			ok: summary.ok,
 			files: summary.fileCount,

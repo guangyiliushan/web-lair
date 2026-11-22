@@ -41,11 +41,15 @@ vi.mock('$lib/server/db', () => ({ db: {} }));
 vi.mock('$lib/server/authz', () => ({ requireAdminRole: mocks.requireAdminRole }));
 vi.mock('$lib/server/audit', () => ({ recordActivity: mocks.recordActivity }));
 vi.mock('$lib/server/jobs/data-dir', () => ({ resolveDataDir: mocks.resolveDataDir }));
-vi.mock('$lib/server/jobs/job-scripts', () => ({ saveScript: mocks.saveScript }));
-vi.mock('$lib/server/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock('$lib/server/jobs/user-layer', () => ({
-	resolveJobDefinition: mocks.resolveJobDefinition
+vi.mock('$lib/server/jobs/script-source', () => ({
+	// Create/save path of the facade; resolution is stubbed separately so the
+	// save-and-run ordering (save -> re-resolve -> enqueue) stays observable.
+	createJobScriptsSource: () => ({
+		save: mocks.saveScript,
+		resolve: mocks.resolveJobDefinition
+	})
 }));
+vi.mock('$lib/server/jobs/queue', () => ({ enqueueJob: mocks.enqueueJob }));
 
 import { actions, load } from './+page.server';
 
@@ -125,7 +129,7 @@ describe('admin maintenance new actions', () => {
 		expect(state.enqueueCalls).toHaveLength(0);
 	});
 
-	it('load requires the admin role first (J-3 review I1)', async () => {
+	it('load requires the admin role first', async () => {
 		guardMock.mockRejectedValueOnce(new Error('redirect: no session'));
 		await expect(load({} as never)).rejects.toThrow('redirect: no session');
 	});

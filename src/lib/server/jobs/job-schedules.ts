@@ -6,7 +6,7 @@ import { recordActivity } from '../audit.ts';
 import { isPgAcceptableTimeZone, type PgTimeZoneExecutor } from '../pg-timezone.ts';
 import { isValidIanaTimeZone } from '../../utils/timezone.ts';
 import { assertCronExpr } from './due.ts';
-import { resolveJobDefinition } from './user-layer.ts';
+import { createJobScriptsSource } from './script-source.ts';
 import { m } from '../../paraglide/messages.js';
 
 /**
@@ -20,7 +20,7 @@ import { m } from '../../paraglide/messages.js';
 
 type ScheduleDb = Pick<
 	typeof import('$lib/server/db').db,
-	'select' | 'insert' | 'update' | 'delete' | 'transaction'
+	'select' | 'insert' | 'update' | 'delete' | 'transaction' | 'execute'
 >;
 
 export interface ScheduleListRow {
@@ -113,7 +113,12 @@ export async function createSchedule(input: {
 	actorId: string | null;
 }): Promise<CreateScheduleResult> {
 	const job = input.job.trim();
-	const definition = await resolveJobDefinition(job, input.dataDir);
+	// Resolve through the script-source facade: a schedule may only point at a
+	// name the drain can actually load (DB row, FS fallback, or builtin).
+	const definition = await createJobScriptsSource({
+		db: input.db,
+		dataDir: input.dataDir
+	}).resolve(job);
 	if (!definition)
 		return { kind: 'unknown-job', message: m.admin_maintenance_err_unknown({ name: job }) };
 	// The membership check rides on `execute`, which the ScheduleDb surface

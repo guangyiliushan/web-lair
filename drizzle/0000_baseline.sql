@@ -1,6 +1,7 @@
 CREATE TABLE "user_profiles" (
 	"user_id" text PRIMARY KEY NOT NULL,
 	"display_name" text NOT NULL,
+	"header_label" text,
 	"slug" text NOT NULL,
 	"bio" text,
 	"avatar_url" text,
@@ -15,7 +16,8 @@ CREATE TABLE "user_profiles" (
 	CONSTRAINT "user_profiles_slug_unique" UNIQUE("slug"),
 	CONSTRAINT "user_profiles_status_check" CHECK ("user_profiles"."status" in ('active', 'deleted')),
 	CONSTRAINT "user_profiles_deleted_at_check" CHECK (("user_profiles"."status" = 'deleted') = ("user_profiles"."deleted_at" is not null)),
-	CONSTRAINT "user_profiles_links_is_array_check" CHECK ("user_profiles"."links" is null or jsonb_typeof("user_profiles"."links") = 'array')
+	CONSTRAINT "user_profiles_links_is_array_check" CHECK ("user_profiles"."links" is null or jsonb_typeof("user_profiles"."links") = 'array'),
+	CONSTRAINT "user_profiles_header_label_check" CHECK ("user_profiles"."header_label" is null or (char_length("user_profiles"."header_label") between 1 and 64 and "user_profiles"."header_label" = btrim("user_profiles"."header_label")))
 );
 --> statement-breakpoint
 CREATE TABLE "ai_agent_conversations" (
@@ -82,6 +84,19 @@ CREATE TABLE "ai_providers" (
 	"models" jsonb,
 	"enabled" boolean DEFAULT true NOT NULL,
 	CONSTRAINT "ai_providers_kind_check" CHECK ("ai_providers"."kind" in ('openai-compatible', 'deepl', 'custom'))
+);
+--> statement-breakpoint
+CREATE TABLE "ai_provider_secrets" (
+	"provider_id" uuid PRIMARY KEY NOT NULL,
+	"ciphertext" text NOT NULL,
+	"hint" text NOT NULL,
+	"key_version" integer NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_by" text,
+	CONSTRAINT "ai_provider_secrets_key_version_check" CHECK ("ai_provider_secrets"."key_version" > 0),
+	CONSTRAINT "ai_provider_secrets_ciphertext_check" CHECK (length("ai_provider_secrets"."ciphertext") > 0),
+	CONSTRAINT "ai_provider_secrets_hint_check" CHECK (length("ai_provider_secrets"."hint") > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "ai_usage" (
@@ -191,6 +206,7 @@ CREATE TABLE "comments" (
 	"anchor" jsonb,
 	"is_owner_reply" boolean DEFAULT false NOT NULL,
 	"country_code" text,
+	"region_code" text,
 	CONSTRAINT "comments_ref_exclusive_check" CHECK (num_nonnulls("comments"."post_id", "comments"."note_id", "comments"."page_id") = 1),
 	CONSTRAINT "comments_state_check" CHECK ("comments"."state" in ('pending', 'approved', 'rejected')),
 	CONSTRAINT "comments_deleted_at_check" CHECK (("comments"."is_deleted") = ("comments"."deleted_at" is not null))
@@ -615,6 +631,33 @@ CREATE TABLE "translations" (
 	CONSTRAINT "translations_status_check" CHECK ("translations"."status" in ('draft', 'accepted', 'discarded'))
 );
 --> statement-breakpoint
+CREATE TABLE "home_hero" (
+	"id" integer PRIMARY KEY DEFAULT 1 NOT NULL,
+	"title" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"subtitle_prefix" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"subtitle_highlight" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"description" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"welcome" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_by" text,
+	CONSTRAINT "home_hero_singleton_check" CHECK ("home_hero"."id" = 1),
+	CONSTRAINT "home_hero_title_object_check" CHECK (jsonb_typeof("home_hero"."title") = 'object'),
+	CONSTRAINT "home_hero_subtitle_prefix_object_check" CHECK (jsonb_typeof("home_hero"."subtitle_prefix") = 'object'),
+	CONSTRAINT "home_hero_subtitle_highlight_object_check" CHECK (jsonb_typeof("home_hero"."subtitle_highlight") = 'object'),
+	CONSTRAINT "home_hero_description_object_check" CHECK (jsonb_typeof("home_hero"."description") = 'object'),
+	CONSTRAINT "home_hero_welcome_object_check" CHECK (jsonb_typeof("home_hero"."welcome") = 'object')
+);
+--> statement-breakpoint
+CREATE TABLE "site_identity" (
+	"id" integer PRIMARY KEY DEFAULT 1 NOT NULL,
+	"owner_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_by" text,
+	CONSTRAINT "site_identity_singleton_check" CHECK ("site_identity"."id" = 1)
+);
+--> statement-breakpoint
 CREATE TABLE "activities" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -687,6 +730,44 @@ CREATE TABLE "job_schedules" (
 	"last_due_at" timestamp with time zone
 );
 --> statement-breakpoint
+CREATE TABLE "job_scripts" (
+	"name" text PRIMARY KEY NOT NULL,
+	"code" text NOT NULL,
+	"content_hash" text NOT NULL,
+	"builtin_hash" text,
+	"forked_at" timestamp with time zone,
+	"dismissed_hashes" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"timeout_ms" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "job_scripts_name_check" CHECK ("job_scripts"."name" ~ '^[a-z0-9][a-z0-9.-]*$' and octet_length("job_scripts"."name") <= 64),
+	CONSTRAINT "job_scripts_code_size_check" CHECK (octet_length("job_scripts"."code") <= 262144),
+	CONSTRAINT "job_scripts_content_hash_check" CHECK ("job_scripts"."content_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "job_scripts_builtin_hash_check" CHECK ("job_scripts"."builtin_hash" is null or "job_scripts"."builtin_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "job_scripts_dismissed_shape_check" CHECK (jsonb_typeof("job_scripts"."dismissed_hashes") = 'array'),
+	CONSTRAINT "job_scripts_timeout_check" CHECK ("job_scripts"."timeout_ms" is null or ("job_scripts"."timeout_ms" >= 5000 and "job_scripts"."timeout_ms" <= 3600000))
+);
+--> statement-breakpoint
+CREATE TABLE "notification_deliveries" (
+	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
+	"event_type" text NOT NULL,
+	"event_key" text NOT NULL,
+	"channel" text NOT NULL,
+	"status" text DEFAULT 'queued' NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"response_code" integer,
+	"error" text,
+	"payload" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone,
+	CONSTRAINT "notification_deliveries_channel_check" CHECK ("notification_deliveries"."channel" in ('email', 'bark')),
+	CONSTRAINT "notification_deliveries_status_check" CHECK ("notification_deliveries"."status" in ('queued', 'sent', 'failed')),
+	CONSTRAINT "notification_deliveries_attempts_check" CHECK ("notification_deliveries"."attempts" >= 0),
+	CONSTRAINT "notification_deliveries_event_type_check" CHECK ("notification_deliveries"."event_type" ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
+	CONSTRAINT "notification_deliveries_event_key_check" CHECK (length("notification_deliveries"."event_key") between 1 and 200 and "notification_deliveries"."event_key" !~ '\s')
+);
+--> statement-breakpoint
 CREATE TABLE "slug_trackers" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -695,6 +776,24 @@ CREATE TABLE "slug_trackers" (
 	"lang" text DEFAULT 'en' NOT NULL,
 	"target_id" uuid NOT NULL,
 	CONSTRAINT "slug_trackers_type_check" CHECK ("slug_trackers"."type" in ('post', 'tag', 'note', 'photo'))
+);
+--> statement-breakpoint
+CREATE TABLE "storage_secrets" (
+	"id" text PRIMARY KEY NOT NULL,
+	"access_key_ciphertext" text NOT NULL,
+	"access_key_hint" text NOT NULL,
+	"access_key_key_version" integer NOT NULL,
+	"secret_ciphertext" text NOT NULL,
+	"secret_hint" text NOT NULL,
+	"secret_key_version" integer NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_by" text,
+	CONSTRAINT "storage_secrets_id_check" CHECK ("storage_secrets"."id" = 's3'),
+	CONSTRAINT "storage_secrets_access_key_version_check" CHECK ("storage_secrets"."access_key_key_version" > 0),
+	CONSTRAINT "storage_secrets_secret_key_version_check" CHECK ("storage_secrets"."secret_key_version" > 0),
+	CONSTRAINT "storage_secrets_ciphertext_check" CHECK (length("storage_secrets"."access_key_ciphertext") > 0 and length("storage_secrets"."secret_ciphertext") > 0),
+	CONSTRAINT "storage_secrets_hint_check" CHECK (length("storage_secrets"."access_key_hint") > 0 and length("storage_secrets"."secret_hint") > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "subscriptions" (
@@ -724,10 +823,13 @@ CREATE TABLE "webhook_deliveries" (
 	"event" text NOT NULL,
 	"payload" jsonb,
 	"status" text DEFAULT 'queued' NOT NULL,
+	"attempt_count" integer DEFAULT 0 NOT NULL,
+	"next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"response_code" integer,
 	"error" text,
 	"delivered_at" timestamp with time zone,
-	CONSTRAINT "webhook_deliveries_status_check" CHECK ("webhook_deliveries"."status" in ('queued', 'succeeded', 'failed'))
+	CONSTRAINT "webhook_deliveries_status_check" CHECK ("webhook_deliveries"."status" in ('queued', 'succeeded', 'failed')),
+	CONSTRAINT "webhook_deliveries_attempt_count_check" CHECK ("webhook_deliveries"."attempt_count" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "webhooks" (
@@ -737,9 +839,27 @@ CREATE TABLE "webhooks" (
 	"name" text NOT NULL,
 	"payload_url" text NOT NULL,
 	"events" text[] NOT NULL,
-	"secret" text NOT NULL,
+	"secret" text,
 	"is_enabled" boolean DEFAULT true NOT NULL,
 	CONSTRAINT "webhooks_payload_url_check" CHECK ("webhooks"."payload_url" ~ '^https?://')
+);
+--> statement-breakpoint
+CREATE TABLE "webhook_secrets" (
+	"webhook_id" uuid PRIMARY KEY NOT NULL,
+	"ciphertext" text NOT NULL,
+	"hint" text NOT NULL,
+	"key_version" integer NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"previous_ciphertext" text,
+	"previous_key_version" integer,
+	"previous_expires_at" timestamp with time zone,
+	"updated_by" text,
+	CONSTRAINT "webhook_secrets_key_version_check" CHECK ("webhook_secrets"."key_version" > 0),
+	CONSTRAINT "webhook_secrets_ciphertext_check" CHECK (length("webhook_secrets"."ciphertext") > 0),
+	CONSTRAINT "webhook_secrets_hint_check" CHECK (length("webhook_secrets"."hint") > 0),
+	CONSTRAINT "webhook_secrets_previous_pair_check" CHECK (("webhook_secrets"."previous_ciphertext" is null) = ("webhook_secrets"."previous_expires_at" is null) and ("webhook_secrets"."previous_ciphertext" is null) = ("webhook_secrets"."previous_key_version" is null)),
+	CONSTRAINT "webhook_secrets_previous_key_version_check" CHECK ("webhook_secrets"."previous_key_version" is null or "webhook_secrets"."previous_key_version" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "account" (
@@ -856,6 +976,8 @@ ALTER TABLE "ai_agent_conversations" ADD CONSTRAINT "ai_agent_conversations_user
 ALTER TABLE "ai_agent_messages" ADD CONSTRAINT "ai_agent_messages_conversation_id_ai_agent_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."ai_agent_conversations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_agent_proposals" ADD CONSTRAINT "ai_agent_proposals_conversation_id_ai_agent_conversations_id_fk" FOREIGN KEY ("conversation_id") REFERENCES "public"."ai_agent_conversations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_agent_proposals" ADD CONSTRAINT "ai_agent_proposals_actor_id_user_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_provider_secrets" ADD CONSTRAINT "ai_provider_secrets_provider_id_ai_providers_id_fk" FOREIGN KEY ("provider_id") REFERENCES "public"."ai_providers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "ai_provider_secrets" ADD CONSTRAINT "ai_provider_secrets_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_usage" ADD CONSTRAINT "ai_usage_actor_id_user_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "transcripts" ADD CONSTRAINT "transcripts_actor_id_user_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comment_moderation_events" ADD CONSTRAINT "comment_moderation_events_comment_id_comments_id_fk" FOREIGN KEY ("comment_id") REFERENCES "public"."comments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -894,9 +1016,15 @@ ALTER TABLE "translations" ADD CONSTRAINT "translations_reviewed_by_user_id_fk" 
 ALTER TABLE "translations" ADD CONSTRAINT "translations_requested_by_user_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "translations" ADD CONSTRAINT "translations_target_post_id_posts_id_fk" FOREIGN KEY ("target_post_id") REFERENCES "public"."posts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "translations" ADD CONSTRAINT "translations_target_note_id_notes_id_fk" FOREIGN KEY ("target_note_id") REFERENCES "public"."notes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "home_hero" ADD CONSTRAINT "home_hero_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "site_identity" ADD CONSTRAINT "site_identity_owner_user_id_user_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "site_identity" ADD CONSTRAINT "site_identity_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "activities" ADD CONSTRAINT "activities_actor_id_user_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "file_references" ADD CONSTRAINT "file_references_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "public"."files"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "storage_secrets" ADD CONSTRAINT "storage_secrets_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "webhook_deliveries" ADD CONSTRAINT "webhook_deliveries_webhook_id_webhooks_id_fk" FOREIGN KEY ("webhook_id") REFERENCES "public"."webhooks"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "webhook_secrets" ADD CONSTRAINT "webhook_secrets_webhook_id_webhooks_id_fk" FOREIGN KEY ("webhook_id") REFERENCES "public"."webhooks"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "webhook_secrets" ADD CONSTRAINT "webhook_secrets_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation" ADD CONSTRAINT "invitation_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation" ADD CONSTRAINT "invitation_inviter_id_user_id_fk" FOREIGN KEY ("inviter_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -1009,6 +1137,7 @@ CREATE INDEX "translations_target_post_idx" ON "translations" USING btree ("targ
 CREATE INDEX "translations_target_note_idx" ON "translations" USING btree ("target_note_id") WHERE "translations"."target_note_id" is not null;--> statement-breakpoint
 CREATE INDEX "translations_reviewed_by_idx" ON "translations" USING btree ("reviewed_by") WHERE "translations"."reviewed_by" is not null;--> statement-breakpoint
 CREATE INDEX "translations_requested_by_idx" ON "translations" USING btree ("requested_by") WHERE "translations"."requested_by" is not null;--> statement-breakpoint
+CREATE INDEX "site_identity_owner_user_id_idx" ON "site_identity" USING btree ("owner_user_id");--> statement-breakpoint
 CREATE INDEX "activities_created_at_idx" ON "activities" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "activities_event_created_idx" ON "activities" USING btree ("event","created_at");--> statement-breakpoint
 CREATE INDEX "activities_ref_created_idx" ON "activities" USING btree ("ref_type","ref_id","created_at") WHERE "activities"."ref_id" is not null;--> statement-breakpoint
@@ -1020,6 +1149,9 @@ CREATE INDEX "job_runs_job_started_at_idx" ON "job_runs" USING btree ("job","sta
 CREATE INDEX "job_runs_status_created_at_idx" ON "job_runs" USING btree ("status","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "job_runs_job_queued_uniq" ON "job_runs" USING btree ("job") WHERE "job_runs"."status" = 'queued';--> statement-breakpoint
 CREATE UNIQUE INDEX "job_schedules_job_cron_expr_uniq" ON "job_schedules" USING btree ("job","cron_expr");--> statement-breakpoint
+CREATE UNIQUE INDEX "notification_deliveries_event_channel_uniq" ON "notification_deliveries" USING btree ("event_type","event_key","channel");--> statement-breakpoint
+CREATE INDEX "notification_deliveries_due_idx" ON "notification_deliveries" USING btree ("status","next_attempt_at");--> statement-breakpoint
+CREATE INDEX "notification_deliveries_created_at_idx" ON "notification_deliveries" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "slug_trackers_type_lang_slug_idx" ON "slug_trackers" USING btree ("type","lang","slug");--> statement-breakpoint
 CREATE INDEX "slug_trackers_type_target_idx" ON "slug_trackers" USING btree ("type","target_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "subscriptions_email_uniq" ON "subscriptions" USING btree ("email");--> statement-breakpoint
@@ -1027,6 +1159,7 @@ CREATE UNIQUE INDEX "subscriptions_token_nonce_uniq" ON "subscriptions" USING bt
 CREATE UNIQUE INDEX "subscriptions_token_hash_uniq" ON "subscriptions" USING btree ("token_hash");--> statement-breakpoint
 CREATE INDEX "webhook_deliveries_status_created_at_idx" ON "webhook_deliveries" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "webhook_deliveries_webhook_id_created_at_idx" ON "webhook_deliveries" USING btree ("webhook_id","created_at");--> statement-breakpoint
+CREATE INDEX "webhook_deliveries_due_idx" ON "webhook_deliveries" USING btree ("status","next_attempt_at");--> statement-breakpoint
 CREATE INDEX "account_userId_idx" ON "account" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "invitation_organizationId_idx" ON "invitation" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "invitation_email_idx" ON "invitation" USING btree ("email");--> statement-breakpoint

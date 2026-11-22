@@ -26,8 +26,12 @@ vi.mock('../pg-timezone.ts', () => ({
 	// type-only export; the value stands in for the interface
 	PgTimeZoneExecutor: undefined
 }));
-vi.mock('./user-layer.ts', () => ({
-	resolveJobDefinition: vi.fn(async (name: string) => (name === 'known' ? { name } : null))
+vi.mock('./script-source.ts', () => ({
+	// createSchedule validates the job name through the facade; stub the
+	// resolution so the schedule CRUD contract stays the subject here.
+	createJobScriptsSource: () => ({
+		resolve: vi.fn(async (name: string) => (name === 'known' ? { name } : null))
+	})
 }));
 
 import {
@@ -165,7 +169,7 @@ describe('validateScheduleInput', () => {
 		if (!japan.ok) expect(japan.message).toContain('PostgreSQL');
 	});
 
-	it('rejects empty fields with field-specific messages (J-3 review S10)', async () => {
+	it('rejects empty fields with field-specific messages', async () => {
 		expect(await validateScheduleInput({ cronExpr: '  ', tz: 'Etc/UTC' }, db)).toEqual({
 			ok: false,
 			message: 'cron 表达式不能为空'
@@ -176,7 +180,7 @@ describe('validateScheduleInput', () => {
 		});
 	});
 
-	it('rejects values that pass the 5-field gate but not cron-parser (J-3 review S13)', async () => {
+	it('rejects values that pass the 5-field gate but not cron-parser', async () => {
 		for (const expr of ['61 4 * * *', '0 25 * * *']) {
 			const result = await validateScheduleInput({ cronExpr: expr, tz: 'Etc/UTC' }, db);
 			expect(result.ok).toBe(false);
@@ -210,7 +214,7 @@ describe('createSchedule', () => {
 		});
 	});
 
-	it('reports how many schedules the job already had enabled (F-9)', async () => {
+	it('reports how many schedules the job already had enabled', async () => {
 		// Second cadence is legal; the service only surfaces the count so the
 		// admin flash can warn instead of the run ledger being the first clue.
 		state.selectQueue.push([{ id: 'sched-existing' }, { id: 'sched-existing-2' }]);
@@ -252,7 +256,7 @@ describe('createSchedule', () => {
 		expect(auditRows).toHaveLength(0);
 	});
 
-	it('resolves the job before validating the cron (J-3 review S14)', async () => {
+	it('resolves the job before validating the cron', async () => {
 		const result = await createSchedule({
 			db,
 			dataDir: '/data',
@@ -318,7 +322,7 @@ describe('updateSchedule / toggleSchedule / deleteSchedule', () => {
 		).toEqual({ kind: 'not-found' });
 	});
 
-	it('resets the watermark when only the timezone changes (J-3 review S4)', async () => {
+	it('resets the watermark when only the timezone changes', async () => {
 		state.selectQueue.push([{ job: 'known', cronExpr: '0 4 * * *', tz: 'Etc/UTC' }]);
 		const result = await updateSchedule({
 			db,
@@ -331,7 +335,7 @@ describe('updateSchedule / toggleSchedule / deleteSchedule', () => {
 		expect((state.updateSets[0] as { lastDueAt?: unknown }).lastDueAt).toBeInstanceOf(Date);
 	});
 
-	it('maps a 23505 update to duplicate with no audit row (J-3 review S6)', async () => {
+	it('maps a 23505 update to duplicate with no audit row', async () => {
 		state.selectQueue.push([{ job: 'known', cronExpr: '0 4 * * *', tz: 'Etc/UTC' }]);
 		state.updateError = dupError();
 		const result = await updateSchedule({
@@ -345,7 +349,7 @@ describe('updateSchedule / toggleSchedule / deleteSchedule', () => {
 		expect(auditRows).toHaveLength(0);
 	});
 
-	it('answers not-found when the row vanishes between read and write (J-3 review J3-2)', async () => {
+	it('answers not-found when the row vanishes between read and write', async () => {
 		state.selectQueue.push([{ job: 'known', cronExpr: '0 4 * * *', tz: 'Etc/UTC' }]);
 		state.updateRows = [];
 		expect(
@@ -389,7 +393,7 @@ describe('updateSchedule / toggleSchedule / deleteSchedule', () => {
 		});
 	});
 
-	it('toggle: an explicit target that already holds is an idempotent no-op (J-3 review F2)', async () => {
+	it('toggle: an explicit target that already holds is an idempotent no-op', async () => {
 		state.selectQueue.push([{ job: 'known', isEnabled: true }]);
 		expect(await toggleSchedule({ db, id: 'sched-1', enabled: true, actorId: null })).toEqual({
 			kind: 'toggled',
@@ -400,7 +404,7 @@ describe('updateSchedule / toggleSchedule / deleteSchedule', () => {
 		expect(auditRows).toHaveLength(0);
 	});
 
-	it('toggle: a racing flip answers stale, not a silent overwrite (J-3 review F2)', async () => {
+	it('toggle: a racing flip answers stale, not a silent overwrite', async () => {
 		state.selectQueue.push([{ job: 'known', isEnabled: false }]);
 		state.updateRows = [];
 		state.selectQueue.push([{ id: 'sched-1' }]); // the row still exists

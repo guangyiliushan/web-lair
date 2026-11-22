@@ -1,0 +1,205 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://web-lair.dev/schemas/contract.schema.json",
+	"title": "web-lair install contract",
+	"description": "Structure of deploy/contract.json: the machine-readable promise an installer renders and verifies. Field names are frozen by schemaVersion; adding a field means bumping it.",
+	"type": "object",
+	"required": [
+		"schemaVersion",
+		"contractVersion",
+		"image",
+		"env",
+		"installer",
+		"probes",
+		"signals",
+		"storage",
+		"migrations",
+		"logs",
+		"verify"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"schemaVersion": {
+			"description": "Structure version. Any field added, renamed or removed bumps it.",
+			"type": "integer",
+			"minimum": 1
+		},
+		"contractVersion": {
+			"description": "Semantic promise version: major changes a required field or its meaning, minor adds an optional one, patch only rewords.",
+			"type": "string",
+			"pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+		},
+		"hostRequirements": {
+			"description": "Repository-relative path to the host-side requirements (OS, runtime, cgroup, ports, disk). Deliberately outside this contract.",
+			"type": "string",
+			"pattern": "^[A-Za-z0-9._/-]+$"
+		},
+		"image": {
+			"type": "object",
+			"required": ["repository", "platforms", "user", "port", "digestPinned"],
+			"additionalProperties": false,
+			"properties": {
+				"repository": {
+					"type": "string",
+					"pattern": "^[a-z0-9.-]+\\.[a-z]{2,}/[a-z0-9._/-]+$"
+				},
+				"platforms": {
+					"type": "array",
+					"items": { "enum": ["linux/amd64", "linux/arm64"] },
+					"minItems": 1,
+					"uniqueItems": true
+				},
+				"user": {
+					"description": "Non-root uid:gid the process runs as.",
+					"type": "string",
+					"pattern": "^[0-9]+:[0-9]+$"
+				},
+				"port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+				"digestPinned": { "type": "boolean" }
+			}
+		},
+		"env": {
+			"description": "Every environment variable an installation supplies, split by the layer that owns the value. A name appears once across both arrays.",
+			"type": "object",
+			"required": ["compose", "app"],
+			"additionalProperties": false,
+			"properties": {
+				"compose": {
+					"description": "Consumed by the compose stack, Caddy, the monitoring stack or host tooling.",
+					"type": "array",
+					"items": { "$ref": "#/$defs/envEntry" },
+					"minItems": 1
+				},
+				"app": {
+					"description": "Consumed by the application container at runtime.",
+					"type": "array",
+					"items": { "$ref": "#/$defs/envEntry" },
+					"minItems": 1
+				}
+			}
+		},
+		"installer": {
+			"type": "object",
+			"required": ["registry", "pullCredential", "digestSource"],
+			"additionalProperties": false,
+			"properties": {
+				"registry": { "type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$" },
+				"digestSource": { "enum": ["image-label", "release-asset"] },
+				"pullCredential": {
+					"description": "Registry credential needed because the package is private. Never enters the application container.",
+					"type": "object",
+					"required": ["env", "scope", "sensitive", "lifecycle", "credentialSession"],
+					"additionalProperties": false,
+					"properties": {
+						"env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+						"scope": { "type": "string", "pattern": "^[a-z:]+$" },
+						"sensitive": { "const": true },
+						"lifecycle": { "$ref": "#/$defs/lifecycle" },
+						"credentialSession": { "enum": ["per-command", "persistent"] }
+					}
+				}
+			}
+		},
+		"probes": {
+			"type": "object",
+			"required": ["liveness", "readiness", "readyAuth", "readyNoTokenStatus"],
+			"additionalProperties": false,
+			"properties": {
+				"liveness": { "type": "string", "pattern": "^/" },
+				"readiness": { "type": "string", "pattern": "^/" },
+				"readyAuth": { "enum": ["bearer", "none"] },
+				"readyNoTokenStatus": { "enum": [404, 401] }
+			}
+		},
+		"signals": {
+			"type": "object",
+			"required": ["sigterm", "shutdownTimeoutSeconds"],
+			"additionalProperties": false,
+			"properties": {
+				"sigterm": { "type": "boolean" },
+				"shutdownTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 300 }
+			}
+		},
+		"storage": {
+			"type": "object",
+			"required": ["postgresMin", "s3Style", "s3Ops"],
+			"additionalProperties": false,
+			"properties": {
+				"postgresMin": { "type": "integer", "minimum": 12 },
+				"s3Style": { "enum": ["path", "virtual-host"] },
+				"s3Ops": {
+					"type": "array",
+					"items": { "enum": ["PUT", "GET", "DELETE", "HEAD"] },
+					"minItems": 1,
+					"uniqueItems": true
+				}
+			}
+		},
+		"migrations": {
+			"type": "object",
+			"required": ["entry", "mode"],
+			"additionalProperties": false,
+			"properties": {
+				"entry": { "type": "string", "minLength": 1 },
+				"mode": { "enum": ["single-instance", "multi-instance"] }
+			}
+		},
+		"logs": {
+			"type": "object",
+			"required": ["destination", "requestIdHeader"],
+			"additionalProperties": false,
+			"properties": {
+				"destination": { "enum": ["stdout", "file"] },
+				"requestIdHeader": { "type": "string", "pattern": "^[a-z0-9-]+$" }
+			}
+		},
+		"verify": {
+			"type": "object",
+			"required": ["entry", "schema"],
+			"additionalProperties": false,
+			"properties": {
+				"entry": { "type": "string", "minLength": 1 },
+				"schema": { "type": "string", "pattern": "^[a-z0-9-]+/v[0-9]+$" }
+			}
+		}
+	},
+	"$defs": {
+		"lifecycle": { "enum": ["install", "install+upgrade", "runtime"] },
+		"derivedFrom": {
+			"description": "How the installer computes the value instead of asking for it. `template` is the literal assembly formula; placeholders are other env names.",
+			"type": "object",
+			"required": ["by", "template"],
+			"additionalProperties": false,
+			"properties": {
+				"by": { "type": "string", "minLength": 1 },
+				"template": { "type": "string", "minLength": 1 }
+			}
+		},
+		"envEntry": {
+			"type": "object",
+			"required": ["name", "layer", "required", "sensitive", "lifecycle", "enforcedBy"],
+			"additionalProperties": false,
+			"properties": {
+				"name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+				"layer": { "enum": ["compose", "app"] },
+				"required": {
+					"description": "The installer must produce a non-empty value before the stack starts.",
+					"type": "boolean"
+				},
+				"sensitive": {
+					"description": "Contains a credential or a capability URL: keep it out of logs, receipts and rendered documents.",
+					"type": "boolean"
+				},
+				"lifecycle": { "$ref": "#/$defs/lifecycle" },
+				"enforcedBy": { "enum": ["boot", "feature", "installer", "optional"] },
+				"derivedFrom": { "$ref": "#/$defs/derivedFrom" },
+				"derivedTo": {
+					"type": "array",
+					"items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+					"minItems": 1,
+					"uniqueItems": true
+				}
+			}
+		}
+	}
+}

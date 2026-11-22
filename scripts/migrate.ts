@@ -39,9 +39,11 @@ try {
 			defaultCategory: boolean;
 			translationRuntime: boolean;
 			m4Foundation: boolean;
+			jobScripts: boolean;
 		}[]
 	>`select
 		to_regclass('public.email_suppressions') is not null as suppressions,
+		to_regclass('public.job_scripts') is not null as "jobScripts",
 		exists (
 			select 1 from information_schema.columns
 			where table_schema = 'public' and table_name = 'subscriptions'
@@ -159,6 +161,15 @@ try {
 		);
 		console.error(
 			'[migrate] append 0003 did not land; do not start the app. Re-run migrate and check the SQL.'
+		);
+		process.exitCode = 1;
+	}
+	if (schema?.jobScripts === false) {
+		console.error(
+			'[migrate] this database predates the job-script baseline (missing job_scripts).'
+		);
+		console.error(
+			'[migrate] the baseline was regenerated rather than appended; stamp or rebuild per deploy/RUNBOOK.md before starting the app.'
 		);
 		process.exitCode = 1;
 	}

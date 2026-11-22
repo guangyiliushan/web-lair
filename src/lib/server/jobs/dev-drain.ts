@@ -18,9 +18,9 @@ import { setNotificationSink } from '../notifications/notify.ts';
 import { createIntervalLoop } from './drain-loop.ts';
 import type { IntervalLoop } from './drain-loop.ts';
 import { resolveDataDir } from './data-dir.ts';
+import { createJobScriptsSource } from './script-source.ts';
 import { ensureJobsScaffold } from './scaffold.ts';
 import { jobLockKey } from './registry.ts';
-import { createJobLoader, resolveJobDefinition } from './user-layer.ts';
 
 /**
  * 3s: the translation drawer polls the candidate every 2s, so a click must
@@ -70,9 +70,16 @@ export function startDevDrain(options: {
 			};
 		};
 		try {
-			const loader = createJobLoader({ dataDir });
-			// The scaffold is what makes user jobs loadable; a failure must not
-			// stop builtin schedules or the queue from draining.
+			// One facade per tick: it keeps the loader memo short-lived (an
+			// edit is picked up on the next 3s tick) while still resolving
+			// through `JOBS_SCRIPTS_SOURCE`.
+			const scripts = createJobScriptsSource({
+				db,
+				dataDir,
+				log: (line) => console.log(line)
+			});
+			// The scaffold is what makes FS user jobs loadable; a failure must
+			// not stop builtin schedules or the queue from draining.
 			try {
 				await ensureJobsScaffold(dataDir);
 			} catch (error) {
@@ -83,8 +90,8 @@ export function startDevDrain(options: {
 			const summary = await runDrain({
 				db,
 				acquireLock,
-				loadJob: loader,
-				resolveJob: (name) => resolveJobDefinition(name, dataDir),
+				loadJob: (name) => scripts.load(name),
+				resolveJob: (name) => scripts.resolve(name),
 				// No heartbeat ping in development: JOBS_HEARTBEAT_URL points at the
 				// production uptime probe and a dev machine must not feed it.
 				heartbeatUrl: null,

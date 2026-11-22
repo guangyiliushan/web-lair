@@ -2,7 +2,7 @@
 	# ACME account email (Let's Encrypt expiry notices). Env: ACME_EMAIL.
 	email {$ACME_EMAIL}
 
-	# Origin lockdown (W6.10): when Cloudflare proxies the
+	# Origin lockdown: when Cloudflare proxies the
 	# site, uncomment the CF ranges so the app sees the real client IP
 	# (adapter `ADDRESS_HEADER` stays on X-Forwarded-For: Caddy still emits
 	# exactly one hop). Keep grey-cloud DNS otherwise.
@@ -12,7 +12,7 @@
 	#   104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
 	# client_ip_headers CF-Connecting-IP
 
-	# Slow-body / idle bounds (W6.10). The presence SSE stream sends a
+	# Slow-body / idle bounds. The presence SSE stream sends a
 	# keepalive every 15s, well inside the idle timeout.
 	servers {
 		timeouts {
@@ -27,7 +27,7 @@
 {$DOMAIN} {
 	encode zstd gzip
 
-	# W6.10: hard body ceiling at the edge, matching the app's own
+	# Hard body ceiling at the edge, matching the app's own
 	# BODY_SIZE_LIMIT (26M covers one 25MB upload). Larger bodies never reach
 	# Node, which caps both memory and the cost of a dribble attack.
 	request_body {
@@ -49,7 +49,7 @@
 		-Server
 	}
 
-	# JSON access log for Sentinel (L2 analytics) — ledger §25 / plan §C.3.
+	# JSON access log for Sentinel (analytics).
 	# Confirm/unsubscribe carry a permanent bearer token in the query string;
 	# logging their URIs would hand every log reader control of any subscriber.
 	# `/api/ready` is skipped too: its caller sends a bearer token and the route
@@ -65,12 +65,21 @@
 		output file /var/log/caddy/access.log {
 			roll_size 100mb
 			roll_keep 10
-			# W6.11: short retention is a privacy promise. 720h = 30 days;
+			# Short retention is a privacy promise. 720h = 30 days;
 			# the JSON access log is the only place an IP is ever observed.
 			roll_keep_for 720h
 		}
 		format json
 	}
+
+	# Correlation field for the access log above. `log_append` is a request-time
+	# handler of its own, not a subdirective of `log` (Caddy rejects it there), so
+	# it lives in the site block; directive ordering puts it before the proxy, and
+	# Caddy resolves the placeholder when the entry is written. Same UUID as
+	# `header_up X-Request-Id` below, which is what makes an app-side
+	# `[req] id=` line findable here - and requests the app never logged (a 404 at
+	# the edge, a proxy error) still carry one.
+	log_append request_uuid {http.request.uuid}
 
 	# Readiness is internal (M6 P4): the box calls app:3000 directly with the
 	# READY_TOKEN bearer (production refuses the route without one). The public
@@ -80,13 +89,20 @@
 	respond /api/ready* 404
 
 	# `flush_interval -1` disables response buffering so the presence SSE
-	# stream is not held back by the proxy (plan §B.3).
+	# stream is not held back by the proxy.
 	reverse_proxy app:3000 {
 		flush_interval -1
+
+		# Request correlation: Caddy mints one UUID per request and stamps it on
+		# the upstream request. Unconditional on purpose - the `?` prefix ("set only
+		# if absent") would let a client pick the id and make two requests share one
+		# entry in the logs. The app accepts this value verbatim and echoes it in the
+		# response, so `curl -i` shows the same string the access log recorded.
+		header_up X-Request-Id {http.request.uuid}
 	}
 }
 
-# Cloudflare orange cloud (deferred, deploy note Q6): when enabled, Caddy must
+# Cloudflare orange cloud (deferred): when enabled, Caddy must
 # trust the CF edge or every visitor collapses onto CF's IPs —
 #   trusted_proxies 172.64.0.0/13 104.16.0.0/13 ...   # CF ranges
 #   client_ip_headers CF-Connecting-IP

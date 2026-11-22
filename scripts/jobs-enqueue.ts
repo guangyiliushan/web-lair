@@ -4,8 +4,9 @@
 // immediately; the next drain tick (<= 60s with the platform timer) executes
 // it. This is the operator surface for manual runs until the admin page
 // lands. It records `trigger='cli'` to tell the two apart in the ledger.
-// The name set is registry ∪ user layer, so user job scripts can be
-// queued the same way.
+// The name set is whatever `script-source.ts` resolves - `job_scripts` rows,
+// the logged FS fallback, and the shipped builtins - so a DB-only script is
+// queueable here without also existing as a file in `$DATA_DIR/jobs`.
 //
 //   pnpm ops jobs enqueue <job-name>
 
@@ -14,7 +15,7 @@ import postgres from 'postgres';
 import { resolveDataDir } from '../src/lib/server/jobs/data-dir.ts';
 import { enqueueJob } from '../src/lib/server/jobs/queue.ts';
 import { JOBS } from '../src/lib/server/jobs/registry.ts';
-import { resolveJobDefinition } from '../src/lib/server/jobs/user-layer.ts';
+import { createJobScriptsSource } from '../src/lib/server/jobs/script-source.ts';
 
 const name = process.argv[2];
 if (!name) {
@@ -32,7 +33,7 @@ if (!databaseUrl) {
 const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
 const db = drizzle(client);
 try {
-	const definition = await resolveJobDefinition(name, resolveDataDir());
+	const definition = await createJobScriptsSource({ db, dataDir: resolveDataDir() }).resolve(name);
 	if (!definition) throw new Error(`unknown job "${name}"`);
 	const result = await enqueueJob(db, name, 'cli', definition);
 	console.log(

@@ -11,13 +11,13 @@ import { userProfiles } from '$lib/server/db/account/user-profile.schema';
 import { eq } from 'drizzle-orm';
 import { adminContextFor } from '$lib/server/authz';
 import { ADMIN_BASE_PATH, getAdminConfig, isAdminPath } from '$lib/server/config/admin';
+import { assertBootEnv, warnReadyTokenMissing } from '$lib/server/config/env-contract';
 import { shouldAttemptTailscaleSignIn } from '$lib/server/security/tailscale-auth';
 import { isSignUpRequest } from '$lib/server/auth-gate';
 import { isMailDeliveryAvailableLive } from '$lib/server/mail/transport';
 import { isCsrfForbidden } from '$lib/server/security/csrf';
 import { isSubscriptionToken } from '$lib/server/services/subscription-token';
-import { assertSuppressionKey } from '$lib/server/services/suppressions';
-import { assertSubscriptionTokenSecret } from '$lib/server/services/subscriptions';
+import { createRequestLogHandle } from '$lib/server/observability/request-log';
 
 /**
  * Fail fast on boot when a required key is missing: without one, opt-out hashes
@@ -25,11 +25,20 @@ import { assertSubscriptionTokenSecret } from '$lib/server/services/subscription
  * minted (`SUBSCRIBE_TOKEN_SECRET`). `building` is exempt because SvelteKit may
  * run `init` during prerender; dev boots keyless, but subscribe/confirm/
  * unsubscribe (reads included) fail until both keys are set.
+ *
+ * `warnReadyTokenMissing` runs from the same block but never throws: production
+ * without `READY_TOKEN` already answers 404 on `/api/ready`, so the operator
+ * gets one machine-readable line (`{"evt":"boot","readyTokenMissing":true}`)
+ * instead of a container that will not start.
+ *
+ * The list itself lives in `$lib/server/config/env-contract`, next to the
+ * contract test that keeps it equal to the `enforcedBy: boot` entries installers
+ * are told to provide.
  */
 export const init: ServerInit = () => {
 	if (!dev && !building) {
-		assertSuppressionKey();
-		assertSubscriptionTokenSecret();
+		assertBootEnv();
+		warnReadyTokenMissing();
 	}
 };
 
@@ -167,12 +176,30 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	return svelteKitHandler({ event, resolve, auth, building });
 };
 
-export const handle: Handle = sequence(handleCsrf, handleParaglide, handleBetterAuth);
+/**
+ * Correlation is outermost so it also covers the responses that never reach a
+ * route: the CSRF rejection above, and anything the later hooks short-circuit.
+ * The duration therefore spans locale negotiation and session lookup as well as
+ * rendering, which is the number an operator actually wants when a request is
+ * slow. `/api/health` and `/api/ready` are skipped inside the hook.
+ */
+const handleRequestLog = createRequestLogHandle();
+
+export const handle: Handle = sequence(
+	handleRequestLog,
+	handleCsrf,
+	handleParaglide,
+	handleBetterAuth
+);
 
 /**
  * Kit's default error hook logs the raw error; a `DrizzleQueryError` embeds the
  * SQL and bound parameters, so draft titles and bodies would land in the server
  * log. Log status + route id + PG code only and answer with a generic message.
+ *
+ * The correlation id comes from `locals`, set by the outermost hook: it is the
+ * only way to join this line to the `[req]` line and to the edge's
+ * `request_uuid`, and it is the one field here that survives redaction.
  */
 export const handleError: HandleServerError = ({ error, event, status, message }) => {
 	const code =
@@ -180,6 +207,7 @@ export const handleError: HandleServerError = ({ error, event, status, message }
 		(error as { code?: string } | null)?.code;
 	console.warn(
 		'[error]',
+		`id=${event.locals.requestId ?? '-'}`,
 		status,
 		event.url.pathname,
 		event.route.id ?? '-',

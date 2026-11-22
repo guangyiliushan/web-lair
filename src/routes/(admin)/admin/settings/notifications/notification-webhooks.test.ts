@@ -451,7 +451,7 @@ describe('notification webhooks retry', () => {
 		expect(result).toMatchObject({ retried: true });
 	});
 
-	it('load requires the admin role first (J-3 review I1)', async () => {
+	it('load requires the admin role first', async () => {
 		guardMock.mockRejectedValueOnce(new Error('redirect: no session'));
 		await expect(load({} as never)).rejects.toThrow('redirect: no session');
 	});
@@ -829,7 +829,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(state.updateTables).toHaveLength(0);
 	});
 
-	it('refuses credentialed payload urls (nine-dimension SY-L2-01)', async () => {
+	it('refuses credentialed payload urls', async () => {
 		const { result } = await callAction('create', {
 			...validForm,
 			payloadUrl: 'https://admin:hunter2@hooks.example.com/path'

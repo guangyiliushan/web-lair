@@ -1,465 +1,468 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { and, asc, eq } from 'drizzle-orm';
 import { jobRuns } from '../db/system/job-run.schema.ts';
 import { jobSchedules } from '../db/system/job-schedule.schema.ts';
+import { jobScripts } from '../db/system/job-script.schema.ts';
 import { recordActivity } from '../audit.ts';
-import { jobsDir, repoRoot } from './data-dir.ts';
+import { repoRoot } from './data-dir.ts';
 import { builtinModuleFile, JOBS } from './registry.ts';
 import { checkJobName, runSaveGate } from './save-gate.ts';
-import { ensureJobsScaffold } from './scaffold.ts';
-import {
-	isCanonicalJobName,
-	isNotFoundError,
-	listJobs,
-	readUserJobMeta,
-	resolveJobDefinition,
-	sidecarPath,
-	userJobFileName
-} from './user-layer.ts';
-import type { UserJobMeta } from './user-layer.ts';
+import { jobScriptContentHash } from './script-loader.ts';
+import { isCanonicalJobName } from './user-layer.ts';
 import type { GateError } from './save-gate.ts';
 
 /**
- * User script store: admin-side CRUD around the user layer - read, save (save
- * gate + optimistic-lock conflict + fork sidecar), revert, delete (schedule/
- * queue cleanup), builtin-update dismissal. Writes are atomic (tmp + rename)
- * and every mutation writes its audit row on the same path. Web-side module
- * (not part of the drain chain): takes the web app's db handle as an argument.
+ * DB-backed job script repository: the only writer of
+ * `job_scripts` in the web process. The table is the source of truth; the
+ * loader (`script-loader.ts`) materializes rows, and the import/export CLIs
+ * are the migration seam.
  *
- * All user-file mutations run through one in-process queue (the web process is
- * the only writer of `$DATA_DIR/jobs` files; the drain only refreshes the
- * generated scaffold), so each check-then-act sequence - save's
- * read-gate-write, delete's tx+rm - is atomic per process: the save×save
- * overwrite and save×delete "resurrection" windows close at the root. The
- * optimistic lock remains the cross-request contract.
+ * Storage semantics:
+ * - `name` is the identity (no surrogate id), so every mutation is a
+ *   name-keyed upsert/delete.
+ * - `content_hash` is sha256 of the UTF-8 source via the loader's
+ *   `jobScriptContentHash`, the same function the load-time integrity check
+ *   uses. Saving with `expectedHash` is an optimistic lock: the WHERE clause
+ *   carries the expected hash, so a stale editor gets a conflict instead of
+ *   silently overwriting a newer row.
+ * - `builtin_hash`/`forked_at` exist only on a row created for a builtin
+ *   name: they record the shipped version the fork started from. Later edits
+ *   leave them untouched.
+ * - There is no `updated_by` and no history table: the `activities` ledger is
+ *   the audit truth, and every mutation writes its row in the same
+ *   transaction as the business write.
+ * - The source is sensitive (a SQL-write -> `import()` chain would be RCE).
+ *   This module never logs `code` and never puts it in an activity payload or
+ *   an error message; only names, hashes and byte counts leave this layer.
+ *
+ * The legacy filesystem store now lives in `job-scripts-fs.ts`; it is
+ * re-exported below only for the legacy `scripts/verify-jobs-drain.ts`
+ * harness (it drives the FS delete path directly). The live surface does
+ * not import it any more: every entry point reads and writes through
+ * `script-source.ts`, and the FS layer is a read-only fallback there. Drop
+ * this re-export together with that harness fixture.
  */
 
-type ScriptDb = Pick<typeof import('$lib/server/db').db, 'insert' | 'transaction' | 'execute'>;
+export * from './job-scripts-fs.ts';
 
-export interface ScriptSourceInfo {
-	code: string;
-	hash: string;
-	size: number;
-	modifiedAt: string | null;
+/**
+ * The drizzle surface the repository needs. Hand-written instead of
+ * `Pick<typeof db, …>`: `transaction` carries the schema generic, and the
+ * drain builds its own schema-less client (`PostgresJsDatabase<Record<string,
+ * never>>`) whose signature is invariant against the app's full-schema one.
+ * Every query below names its table explicitly, so neither handle's schema
+ * matters - the same seam `audit.ts` uses. Method syntax keeps the callback
+ * parameter bivariant, and the recursive `transaction` mirrors a transaction
+ * handle (which can nest) so `recordActivity` accepts either.
+ */
+export interface JobScriptDb extends Pick<
+	typeof import('$lib/server/db').db,
+	'select' | 'insert' | 'update' | 'delete' | 'execute'
+> {
+	transaction<T>(callback: (tx: JobScriptDb) => Promise<T>): Promise<T>;
 }
 
-export interface ScriptInfo {
+/** Mirrors `job_scripts_code_size_check` (256 KiB of UTF-8 source). */
+const MAX_SCRIPT_BYTES = 262_144;
+/** Mirrors `job_scripts_timeout_check`. */
+const MIN_TIMEOUT_MS = 5_000;
+const MAX_TIMEOUT_MS = 3_600_000;
+/** `job_scripts_content_hash_check` / `job_scripts_builtin_hash_check`. */
+const HASH_RE = /^[0-9a-f]{64}$/;
+/**
+ * Audit-only event for a dismissed upstream hash. It is deliberately NOT in
+ * the webhook roster (that file is frozen), and the activity is
+ * written with `deliver: false`; a named constant keeps the producer source
+ * scan from misreading it as an unrostered webhook event.
+ */
+const JOB_DISMISS_EVENT = 'job.dismiss';
+
+/** Metadata row (no source); safe to list for every script. */
+export interface JobScriptSummary {
 	name: string;
-	/** Where the code that runs lives (`user` also covers forked builtins). */
-	source: 'builtin' | 'user';
-	forked: boolean;
-	hasBuiltin: boolean;
-	description: string;
-	manual: boolean;
-	scheduleHint: string | null;
-	timeoutMs: number;
-	/**
-	 * Hash of the code that actually runs: the user file when present, else
-	 * the builtin source. NOT the value for `saveScript.baseHash` - the
-	 * optimistic-lock token is the hash of the USER file only
-	 * (`bundle.user?.hash ?? null`, null when no user file exists yet).
-	 */
-	sourceHash: string;
+	contentHash: string;
 	builtinHash: string | null;
-	hasUpdate: boolean;
-	dismissed: boolean;
+	forkedAt: Date | null;
+	dismissedHashes: string[];
+	timeoutMs: number | null;
+	createdAt: Date;
+	updatedAt: Date;
 }
 
-export interface ScriptBundle {
-	info: ScriptInfo;
-	user: ScriptSourceInfo | null;
-	builtin: ScriptSourceInfo | null;
+/** Full row, including the source that actually runs. */
+export interface JobScriptRecord extends JobScriptSummary {
+	code: string;
 }
+
+export interface JobScriptActorOptions {
+	/** `activities.actor_id`; null for system-initiated writes. */
+	actorId?: string | null;
+	/** Free-form audit note; never pass source or secrets. */
+	reason?: string;
+}
+
+export interface SaveJobScriptOptions extends JobScriptActorOptions {
+	/**
+	 * Optimistic-lock token: the `contentHash` the editor loaded. Omitted or
+	 * null means "expect no row" (create); an existing row then conflicts.
+	 * There is deliberately no unconditional-overwrite mode.
+	 */
+	expectedHash?: string | null;
+	/** Per-script timeout override; undefined keeps the current value. */
+	timeoutMs?: number | null;
+}
+
+export type SaveJobScriptResult =
+	| { kind: 'saved'; name: string; hash: string; created: boolean; forked: boolean }
+	| { kind: 'conflict'; currentHash: string | null }
+	| { kind: 'invalid'; errors: GateError[] };
+
+export type RevertJobScriptResult = { kind: 'reverted' } | { kind: 'not-forked' };
+
+export type DeleteJobScriptResult =
+	| { kind: 'deleted'; schedulesRemoved: number; queuedRemoved: number; runningFinalized: number }
+	| { kind: 'not-user-job' };
+
+export type DismissJobScriptHashResult =
+	| { kind: 'dismissed'; dismissed: string[] }
+	| { kind: 'not-found' }
+	| { kind: 'invalid'; message: string };
 
 /**
- * Serialize user-file mutations. `action` runs regardless of the previous
- * operation's outcome; callers receive their own promise.
+ * The repository surface. A store is stateless: it closes over the injected
+ * db handle, so one instance may be reused for a request or a whole process.
  */
-let jobsFsQueue: Promise<unknown> = Promise.resolve();
-function withJobsFsLock<T>(action: () => Promise<T>): Promise<T> {
-	const run = jobsFsQueue.then(action, action);
-	jobsFsQueue = run.then(
-		() => undefined,
-		() => undefined
-	);
-	return run;
+export interface JobScriptsStore {
+	list(): Promise<JobScriptSummary[]>;
+	get(name: string): Promise<JobScriptRecord | null>;
+	save(name: string, code: string, options?: SaveJobScriptOptions): Promise<SaveJobScriptResult>;
+	/** Drop a builtin fork's row so the shipped source runs again. */
+	revertToBuiltin(name: string, options?: JobScriptActorOptions): Promise<RevertJobScriptResult>;
+	/** Hard-delete a user-only script; forked builtins use `revertToBuiltin`. */
+	delete(name: string, options?: JobScriptActorOptions): Promise<DeleteJobScriptResult>;
+	/** Suppress the "upstream builtin changed" prompt for one shipped hash. */
+	dismissHash(
+		name: string,
+		hash: string,
+		options?: JobScriptActorOptions
+	): Promise<DismissJobScriptHashResult>;
 }
 
-function sha256(bytes: Buffer): string {
-	return createHash('sha256').update(bytes).digest('hex');
-}
-
-async function fileInfo(path: string): Promise<ScriptSourceInfo | null> {
-	try {
-		const [bytes, stats] = await Promise.all([readFile(path), stat(path)]);
-		return {
-			code: bytes.toString('utf8'),
-			hash: sha256(bytes),
-			size: stats.size,
-			modifiedAt: stats.mtime.toISOString()
-		};
-	} catch (error) {
-		// Only a genuinely missing file reads as null; a transient read
-		// failure must not masquerade as "absent" - that
-		// turned permission/blip errors into bogus `created:true` saves and
-		// silent fallbacks to builtin code.
-		if (isNotFoundError(error)) return null;
-		throw error;
-	}
-}
-
-/**
- * Absolute path of a builtin's source file, anchored to the REPOSITORY root
- * (discovered via `data-dir.ts`), NOT to `import.meta.url`: inside the
- * production build this module ships as a chunk under `.svelte-kit/output`,
- * where `./builtin/*.ts` does not exist - the editor would show an empty
- * buffer, the fork baseline would record `builtin_hash: undefined`, and the
- * update/revert comparisons would silently degrade (surfaced by the first
- * production-build builtin-editor test).
- */
+/** Absolute path of a builtin's source, anchored to the repository root. */
 function builtinSourcePath(name: string): string {
 	return join(repoRoot, 'src', 'lib', 'server', 'jobs', 'builtin', builtinModuleFile(name));
 }
 
-async function atomicWrite(path: string, content: string): Promise<void> {
-	const tmp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
+/**
+ * Hash of the shipped source a fork starts from. A missing file yields null
+ * rather than failing the save: the row keeps working, and the update prompt
+ * simply has no baseline to compare against. Real IO errors propagate.
+ */
+async function builtinContentHash(name: string): Promise<string | null> {
 	try {
-		await writeFile(tmp, content, 'utf8');
-		await rename(tmp, path);
+		return jobScriptContentHash(await readFile(builtinSourcePath(name), 'utf8'));
 	} catch (error) {
-		await rm(tmp, { force: true }).catch(() => {});
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
 		throw error;
 	}
 }
 
-async function writeSidecar(dir: string, name: string, meta: UserJobMeta): Promise<void> {
-	const path = sidecarPath(dir, name);
-	await mkdir(dirname(path), { recursive: true });
-	await atomicWrite(path, `${JSON.stringify(meta, null, '\t')}\n`);
+function invalid(source: GateError['source'], message: string): SaveJobScriptResult {
+	return { kind: 'invalid', errors: [{ source, line: null, column: null, message }] };
 }
 
-async function buildInfo(dataDir: string, name: string): Promise<ScriptInfo | null> {
-	const hasBuiltin = Object.hasOwn(JOBS, name);
-	const definition = await resolveJobDefinition(name, dataDir);
-	if (!definition) return null;
-	const dir = jobsDir(dataDir);
-	const user = await fileInfo(join(dir, userJobFileName(name)));
-	const builtin = hasBuiltin ? await fileInfo(builtinSourcePath(name)) : null;
-	const sidecar = await readUserJobMeta(dir, name);
-	const forked = user !== null && hasBuiltin;
-	const builtinHash = builtin?.hash ?? null;
-	const dismissed = builtinHash !== null && (sidecar?.dismissed_hashes ?? []).includes(builtinHash);
-	const hasUpdate =
-		forked &&
-		sidecar?.builtin_hash !== undefined &&
-		builtinHash !== null &&
-		sidecar.builtin_hash !== builtinHash &&
-		!dismissed;
+/** `undefined` and `null` both read as "no row yet"; see `expectedHash`. */
+function normalizeExpectedHash(value: string | null | undefined): string | null {
+	return value ?? null;
+}
+
+/**
+ * Build a store over `db`. Every mutation runs in one transaction with its
+ * `activities` row; reads are plain selects.
+ */
+export function createJobScriptsStore(db: JobScriptDb): JobScriptsStore {
+	async function currentHash(
+		tx: Pick<JobScriptDb, 'select'>,
+		name: string
+	): Promise<string | null> {
+		const [row] = await tx
+			.select({ contentHash: jobScripts.contentHash })
+			.from(jobScripts)
+			.where(eq(jobScripts.name, name));
+		return row?.contentHash ?? null;
+	}
+
 	return {
-		name,
-		source: user ? 'user' : 'builtin',
-		forked,
-		hasBuiltin,
-		description: definition.description,
-		manual: definition.manual,
-		scheduleHint: definition.scheduleHint,
-		timeoutMs: definition.timeoutMs,
-		sourceHash: user?.hash ?? builtin?.hash ?? '',
-		builtinHash,
-		hasUpdate,
-		dismissed
-	};
-}
+		async list() {
+			return db
+				.select({
+					name: jobScripts.name,
+					contentHash: jobScripts.contentHash,
+					builtinHash: jobScripts.builtinHash,
+					forkedAt: jobScripts.forkedAt,
+					dismissedHashes: jobScripts.dismissedHashes,
+					timeoutMs: jobScripts.timeoutMs,
+					createdAt: jobScripts.createdAt,
+					updatedAt: jobScripts.updatedAt
+				})
+				.from(jobScripts)
+				.orderBy(asc(jobScripts.name));
+		},
 
-/** Merged script listing (registry ∪ user files) with fork/update state. */
-export async function listScripts(dataDir: string): Promise<ScriptInfo[]> {
-	const names = await listJobs(dataDir);
-	const infos = await Promise.all(names.map((entry) => buildInfo(dataDir, entry.name)));
-	return infos.filter((info): info is ScriptInfo => info !== null);
-}
+		async get(name) {
+			const [row] = await db.select().from(jobScripts).where(eq(jobScripts.name, name)).limit(1);
+			return row ?? null;
+		},
 
-/** One script with both sides' source (editor mount + builtin diff). */
-export async function getScript(dataDir: string, name: string): Promise<ScriptBundle | null> {
-	const info = await buildInfo(dataDir, name);
-	if (!info) return null;
-	const dir = jobsDir(dataDir);
-	const user = await fileInfo(join(dir, userJobFileName(name)));
-	const builtin = info.hasBuiltin ? await fileInfo(builtinSourcePath(name)) : null;
-	return { info, user, builtin };
-}
+		async save(name, code, options = {}) {
+			// Same gate the filesystem save used: name safety, TS/strip/runtime
+			// residue, and the import allowlist. It never executes user code.
+			const nameErrors = checkJobName(name);
+			if (nameErrors.length > 0) return { kind: 'invalid', errors: nameErrors };
 
-export type SaveScriptResult =
-	| { kind: 'saved'; hash: string; created: boolean; forked: boolean }
-	| { kind: 'conflict'; currentHash: string | null }
-	| { kind: 'invalid'; errors: GateError[] };
-
-/**
- * Save a script. `baseHash` is the hash of the exact bytes the editor loaded
- * (null = "new file"); it is checked before and after the gate so a stale
- * editor can never overwrite a newer version silently (the
- * reload/overwrite choice belongs to the UI). Feed it `bundle.user?.hash ??
- * null` from `getScript` - never `info.sourceHash`, which falls back to the
- * builtin hash for an unforked builtin and would turn every first save into
- * a conflict.
- */
-export function saveScript(input: {
-	dataDir: string;
-	name: string;
-	code: string;
-	baseHash: string | null;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<SaveScriptResult> {
-	return withJobsFsLock(() => saveScriptLocked(input));
-}
-
-async function saveScriptLocked(input: {
-	dataDir: string;
-	name: string;
-	code: string;
-	baseHash: string | null;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<SaveScriptResult> {
-	const { dataDir, name, code, baseHash, actorId, db } = input;
-	const nameErrors = checkJobName(name);
-	if (nameErrors.length > 0) return { kind: 'invalid', errors: nameErrors };
-
-	await ensureJobsScaffold(dataDir);
-	const dir = jobsDir(dataDir);
-	const target = join(dir, userJobFileName(name));
-	const before = await fileInfo(target);
-	if ((before?.hash ?? null) !== baseHash)
-		return { kind: 'conflict', currentHash: before?.hash ?? null };
-
-	const report = await runSaveGate({ name, code });
-	if (!report.ok) return { kind: 'invalid', errors: report.errors };
-
-	// Second check after the (slower) gate. The module-level queue already
-	// serializes in-process writers, so this arm only matters for a
-	// hypothetical second writer process; kept as defense-in-depth (review
-	// note: currently no deterministic test input).
-	const after = await fileInfo(target);
-	if ((after?.hash ?? null) !== baseHash)
-		return { kind: 'conflict', currentHash: after?.hash ?? null };
-
-	const hasBuiltin = Object.hasOwn(JOBS, name);
-	const created = before === null;
-	if (created && hasBuiltin) {
-		// First write of a builtin-backed name = the fork: record
-		// the baseline hash upgrade notices compare against. Later writes keep
-		// the existing sidecar untouched.
-		const existing = await readUserJobMeta(dir, name);
-		await writeSidecar(dir, name, {
-			builtin_hash: existing?.builtin_hash ?? (await fileInfo(builtinSourcePath(name)))?.hash,
-			forked_at: existing?.forked_at ?? new Date().toISOString(),
-			dismissed_hashes: existing?.dismissed_hashes ?? []
-		});
-	}
-	await atomicWrite(target, code);
-	const hash = sha256(Buffer.from(code, 'utf8'));
-	await recordActivity(db, {
-		event: created && hasBuiltin ? 'job.fork' : 'job.save',
-		actorId,
-		payload: { name, created, forked: hasBuiltin, size: Buffer.byteLength(code) }
-	});
-	return { kind: 'saved', hash, created, forked: hasBuiltin };
-}
-
-export type RevertScriptResult = { kind: 'reverted' } | { kind: 'not-forked' };
-
-/** Restore a forked builtin: drop the user file + sidecar; schedules stay. */
-export function revertToBuiltin(input: {
-	dataDir: string;
-	name: string;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<RevertScriptResult> {
-	return withJobsFsLock(() => revertToBuiltinLocked(input));
-}
-
-async function revertToBuiltinLocked(input: {
-	dataDir: string;
-	name: string;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<RevertScriptResult> {
-	const { dataDir, name, actorId, db } = input;
-	if (!Object.hasOwn(JOBS, name)) return { kind: 'not-forked' };
-	const dir = jobsDir(dataDir);
-	const target = join(dir, userJobFileName(name));
-	if ((await fileInfo(target)) === null) {
-		// A crashed earlier revert can leave the file gone with its sidecar
-		// orphaned; finish that cleanup so the retry converges instead of
-		// stranding the sidecar forever. Probe by
-		// stat, not by parse: a malformed sidecar is still an orphan that
-		// must be cleaned. Only a genuinely missing sidecar
-		// reads as no-orphan - other stat failures are surfaced in the log
-		// (same policy as `fileInfo`).
-		const sidecar = sidecarPath(dir, name);
-		const orphaned = await stat(sidecar).then(
-			() => true,
-			(error: unknown) => {
-				if (!isNotFoundError(error)) {
-					console.error(`[jobs] revertToBuiltin: sidecar probe failed (${name}): ${String(error)}`);
-				}
-				return false;
-			}
-		);
-		if (!orphaned) return { kind: 'not-forked' };
-		// Audit + `reverted` only when the cleanup actually landed: a
-		// still-failing rm (directory, persistent EPERM) left the
-		// state untouched, so the call did NOT finish the earlier attempt.
-		const cleaned = await rm(sidecar, { force: true }).then(
-			() => true,
-			(error: unknown) => {
-				console.error(
-					`[jobs] revertToBuiltin: orphan sidecar cleanup failed (${name}): ${String(error)}`
+			const bytes = Buffer.byteLength(code, 'utf8');
+			if (bytes > MAX_SCRIPT_BYTES) {
+				return invalid(
+					'size',
+					`job script is ${bytes} bytes; the limit is ${MAX_SCRIPT_BYTES} bytes (256 KiB)`
 				);
-				return false;
 			}
-		);
-		if (!cleaned) return { kind: 'not-forked' };
-		await recordActivity(db, { event: 'job.revert', actorId, payload: { name } });
-		return { kind: 'reverted' };
-	}
-	await rm(target, { force: true });
-	// The sidecar is metadata: an EPERM here must not fail the revert itself -
-	// the next attempt cleans the orphan through the branch above.
-	await rm(sidecarPath(dir, name), { force: true }).catch((error: unknown) => {
-		console.error(`[jobs] revertToBuiltin: sidecar cleanup failed (${name}): ${String(error)}`);
-	});
-	await recordActivity(db, { event: 'job.revert', actorId, payload: { name } });
-	return { kind: 'reverted' };
-}
 
-export type DeleteScriptResult =
-	| { kind: 'deleted'; schedulesRemoved: number; queuedRemoved: number; runningFinalized: number }
-	| { kind: 'not-user-job' };
-
-/**
- * Hard-delete a user-only job: once the file is gone the
- * name stops resolving, so its schedule rows and any queued run are cleaned
- * in one transaction with the audit row; run history stays (jobs.prune owns
- * retention). Forked builtins are refused - that action is `revertToBuiltin`.
- */
-export function deleteUserJob(input: {
-	dataDir: string;
-	name: string;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<DeleteScriptResult> {
-	return withJobsFsLock(() => deleteUserJobLocked(input));
-}
-
-async function deleteUserJobLocked(input: {
-	dataDir: string;
-	name: string;
-	actorId: string | null;
-	db: ScriptDb;
-}): Promise<DeleteScriptResult> {
-	const { dataDir, name, actorId, db } = input;
-	// Canonical-name invariant: a registry name is a
-	// fork (`revertToBuiltin` owns it), and an alias such as `my.job` maps to
-	// `my-job.ts` - deleting through it once removed a DIFFERENT job's file.
-	if (Object.hasOwn(JOBS, name) || !isCanonicalJobName(name)) {
-		return { kind: 'not-user-job' };
-	}
-	const dir = jobsDir(dataDir);
-	const target = join(dir, userJobFileName(name));
-	const sidecar = sidecarPath(dir, name);
-	if ((await fileInfo(target)) === null) {
-		// A crash between the two rm calls of an earlier attempt leaves a
-		// sidecar with no file - clean it so the retry converges instead of
-		// reporting not-user-job forever.
-		await rm(sidecar, { force: true }).catch((error: unknown) => {
-			console.error(
-				`[jobs] deleteUserJob: orphan sidecar cleanup failed (${name}): ${String(error)}`
-			);
-		});
-		return { kind: 'not-user-job' };
-	}
-	// DB side first, files after: with the file removed
-	// first, a failed transaction left a state that could never be retried -
-	// the guard above refuses a missing file and the schedules/queued rows
-	// were stranded. This order converges on retry: an rm failure after a
-	// committed transaction is fixable by running delete again, and the
-	// transaction itself is idempotent (0-row deletes on the second pass).
-	const counts = await db.transaction(async (tx) => {
-		const schedules = await tx
-			.delete(jobSchedules)
-			.where(eq(jobSchedules.job, name))
-			.returning({ id: jobSchedules.id });
-		const queued = await tx
-			.delete(jobRuns)
-			.where(and(eq(jobRuns.job, name), eq(jobRuns.status, 'queued')))
-			.returning({ id: jobRuns.id });
-		// A crashed run of a deleted name can never be reclaimed through the
-		// usual lock path (no definition -> no execution -> no reclaim), so
-		// unfinished rows are finalized here. A LIVE run is
-		// unaffected long-term: it finalizes by id when it ends, overwriting
-		// this marker with its real outcome.
-		const abandoned = await tx
-			.update(jobRuns)
-			.set({ status: 'failed', error: 'unknown job (job deleted)' })
-			.where(and(eq(jobRuns.job, name), eq(jobRuns.status, 'running')))
-			.returning({ id: jobRuns.id });
-		await recordActivity(tx, {
-			event: 'job.delete',
-			actorId,
-			payload: {
-				name,
-				schedules: schedules.length,
-				queued: queued.length,
-				running: abandoned.length
+			const timeout = options.timeoutMs;
+			if (
+				timeout !== undefined &&
+				timeout !== null &&
+				(!Number.isInteger(timeout) || timeout < MIN_TIMEOUT_MS || timeout > MAX_TIMEOUT_MS)
+			) {
+				return invalid(
+					'timeout',
+					`timeout_ms must be an integer between ${MIN_TIMEOUT_MS} and ${MAX_TIMEOUT_MS}`
+				);
 			}
-		});
-		return {
-			kind: 'deleted' as const,
-			schedulesRemoved: schedules.length,
-			queuedRemoved: queued.length,
-			runningFinalized: abandoned.length
-		};
-	});
-	await rm(target, { force: true });
-	// The transaction has committed: a sidecar orphan (Windows EPERM/EBUSY)
-	// must not surface as a failed delete - the next attempt or a revert
-	// cleans it.
-	await rm(sidecar, { force: true }).catch((error: unknown) => {
-		console.error(`[jobs] deleteUserJob: sidecar cleanup failed (${name}): ${String(error)}`);
-	});
-	return counts;
-}
 
-export type IgnoreUpdateResult =
-	{ kind: 'dismissed'; dismissed: string[] } | { kind: 'not-forked' } | { kind: 'no-update' };
+			const gate = await runSaveGate({ name, code });
+			if (!gate.ok) return { kind: 'invalid', errors: gate.errors };
 
-/** "Ignore this version": push the current builtin hash into the sidecar. */
-export function ignoreBuiltinUpdate(input: {
-	dataDir: string;
-	name: string;
-}): Promise<IgnoreUpdateResult> {
-	return withJobsFsLock(() => ignoreBuiltinUpdateLocked(input));
-}
+			const hash = jobScriptContentHash(code);
+			const expected = normalizeExpectedHash(options.expectedHash);
+			const hasBuiltin = Object.hasOwn(JOBS, name);
+			const actorId = options.actorId ?? null;
+			const reason = options.reason;
+			// Read the fork baseline before opening the transaction: file IO has
+			// no business inside a row lock. Only a create can set it.
+			const builtinHash = expected === null && hasBuiltin ? await builtinContentHash(name) : null;
+			const now = new Date();
 
-async function ignoreBuiltinUpdateLocked(input: {
-	dataDir: string;
-	name: string;
-}): Promise<IgnoreUpdateResult> {
-	const { dataDir, name } = input;
-	if (!Object.hasOwn(JOBS, name)) return { kind: 'not-forked' };
-	const dir = jobsDir(dataDir);
-	if ((await fileInfo(join(dir, userJobFileName(name)))) === null) return { kind: 'not-forked' };
-	const builtin = await fileInfo(builtinSourcePath(name));
-	if (builtin === null) return { kind: 'not-forked' };
-	const meta = (await readUserJobMeta(dir, name)) ?? {};
-	if (meta.builtin_hash === undefined || meta.builtin_hash === builtin.hash) {
-		return { kind: 'no-update' };
-	}
-	const dismissed = new Set(meta.dismissed_hashes ?? []);
-	dismissed.add(builtin.hash);
-	await writeSidecar(dir, name, { ...meta, dismissed_hashes: [...dismissed] });
-	return { kind: 'dismissed', dismissed: [...dismissed] };
+			return db.transaction(async (tx) => {
+				if (expected === null) {
+					// `expectedHash` absent means "create". DO NOTHING (not an
+					// upsert) keeps a concurrent creator's row intact and turns
+					// the loser into a conflict below.
+					const [inserted] = await tx
+						.insert(jobScripts)
+						.values({
+							name,
+							code,
+							contentHash: hash,
+							builtinHash,
+							forkedAt: hasBuiltin ? now : null,
+							timeoutMs: options.timeoutMs ?? null
+						})
+						.onConflictDoNothing({ target: jobScripts.name })
+						.returning({ name: jobScripts.name });
+					if (!inserted) {
+						return { kind: 'conflict' as const, currentHash: await currentHash(tx, name) };
+					}
+					await recordActivity(tx, {
+						event: hasBuiltin ? 'job.fork' : 'job.save',
+						actorId,
+						payload: {
+							name,
+							created: true,
+							forked: hasBuiltin,
+							hash,
+							size: bytes,
+							...(builtinHash === null ? {} : { builtin_hash: builtinHash }),
+							...(reason === undefined ? {} : { reason })
+						}
+					});
+					return { kind: 'saved' as const, name, hash, created: true, forked: hasBuiltin };
+				}
+
+				// Update path: the expected hash is part of the WHERE clause, so
+				// PostgreSQL decides the race atomically. A second writer blocks
+				// on the row lock, re-evaluates after the winner commits, matches
+				// zero rows and returns a conflict.
+				const patch: {
+					code: string;
+					contentHash: string;
+					updatedAt: Date;
+					timeoutMs?: number | null;
+				} = { code, contentHash: hash, updatedAt: now };
+				if (options.timeoutMs !== undefined) patch.timeoutMs = options.timeoutMs;
+				const [updated] = await tx
+					.update(jobScripts)
+					.set(patch)
+					.where(and(eq(jobScripts.name, name), eq(jobScripts.contentHash, expected)))
+					.returning({ name: jobScripts.name });
+				if (!updated) {
+					return { kind: 'conflict' as const, currentHash: await currentHash(tx, name) };
+				}
+				await recordActivity(tx, {
+					event: 'job.save',
+					actorId,
+					payload: {
+						name,
+						created: false,
+						forked: hasBuiltin,
+						old_hash: expected,
+						new_hash: hash,
+						size: bytes,
+						...(reason === undefined ? {} : { reason })
+					}
+				});
+				return { kind: 'saved' as const, name, hash, created: false, forked: hasBuiltin };
+			});
+		},
+
+		async revertToBuiltin(name, options = {}) {
+			// Only a registry name can be a fork. `isCanonicalJobName` would also
+			// accept user-only names; those are deletes, not reverts.
+			if (!Object.hasOwn(JOBS, name)) return { kind: 'not-forked' };
+			const actorId = options.actorId ?? null;
+			const reason = options.reason;
+
+			return db.transaction(async (tx) => {
+				// FOR UPDATE serializes revert against a concurrent save/delete
+				// of the same row, so the audit payload describes exactly the
+				// row this transaction removed.
+				const [row] = await tx
+					.select({
+						contentHash: jobScripts.contentHash,
+						builtinHash: jobScripts.builtinHash
+					})
+					.from(jobScripts)
+					.where(eq(jobScripts.name, name))
+					.for('update');
+				if (!row) return { kind: 'not-forked' as const };
+				await tx.delete(jobScripts).where(eq(jobScripts.name, name));
+				await recordActivity(tx, {
+					event: 'job.revert',
+					actorId,
+					payload: {
+						name,
+						old_hash: row.contentHash,
+						...(row.builtinHash === null ? {} : { builtin_hash: row.builtinHash }),
+						...(reason === undefined ? {} : { reason })
+					}
+				});
+				return { kind: 'reverted' as const };
+			});
+		},
+
+		async delete(name, options = {}) {
+			// A registry name is a fork (`revertToBuiltin` owns it); a
+			// non-canonical alias such as `my.job` is never a separate row.
+			if (Object.hasOwn(JOBS, name) || !isCanonicalJobName(name)) {
+				return { kind: 'not-user-job' as const };
+			}
+			const actorId = options.actorId ?? null;
+			const reason = options.reason;
+
+			return db.transaction(async (tx) => {
+				const [row] = await tx
+					.select({ contentHash: jobScripts.contentHash })
+					.from(jobScripts)
+					.where(eq(jobScripts.name, name))
+					.for('update');
+				if (!row) return { kind: 'not-user-job' as const };
+
+				// Same lifecycle cleanup as the filesystem delete: schedules and a
+				// queued run become unreachable once the name stops resolving,
+				// and an unfinished run can never reclaim its lock, so it is
+				// finalized here (a live run overwrites the marker by id later).
+				const schedules = await tx
+					.delete(jobSchedules)
+					.where(eq(jobSchedules.job, name))
+					.returning({ id: jobSchedules.id });
+				const queued = await tx
+					.delete(jobRuns)
+					.where(and(eq(jobRuns.job, name), eq(jobRuns.status, 'queued')))
+					.returning({ id: jobRuns.id });
+				const running = await tx
+					.update(jobRuns)
+					.set({ status: 'failed', error: 'unknown job (job deleted)' })
+					.where(and(eq(jobRuns.job, name), eq(jobRuns.status, 'running')))
+					.returning({ id: jobRuns.id });
+				await tx.delete(jobScripts).where(eq(jobScripts.name, name));
+				await recordActivity(tx, {
+					event: 'job.delete',
+					actorId,
+					payload: {
+						name,
+						old_hash: row.contentHash,
+						schedules: schedules.length,
+						queued: queued.length,
+						running: running.length,
+						...(reason === undefined ? {} : { reason })
+					}
+				});
+				return {
+					kind: 'deleted' as const,
+					schedulesRemoved: schedules.length,
+					queuedRemoved: queued.length,
+					runningFinalized: running.length
+				};
+			});
+		},
+
+		async dismissHash(name, hash, options = {}) {
+			if (!HASH_RE.test(hash)) {
+				return {
+					kind: 'invalid' as const,
+					message: 'dismissed hash must be 64 lowercase hex characters'
+				};
+			}
+			const actorId = options.actorId ?? null;
+			const reason = options.reason;
+
+			return db.transaction(async (tx) => {
+				// FOR UPDATE makes the read-modify-write on the JSONB array safe
+				// against a concurrent dismissal of the same script.
+				const [row] = await tx
+					.select({ dismissedHashes: jobScripts.dismissedHashes })
+					.from(jobScripts)
+					.where(eq(jobScripts.name, name))
+					.for('update');
+				if (!row) return { kind: 'not-found' as const };
+				const previous = row.dismissedHashes ?? [];
+				if (previous.includes(hash)) {
+					// Idempotent: already reviewed, no write and no duplicate
+					// audit row.
+					return { kind: 'dismissed' as const, dismissed: previous };
+				}
+				const dismissed = [...previous, hash];
+				await tx
+					.update(jobScripts)
+					.set({ dismissedHashes: dismissed, updatedAt: new Date() })
+					.where(eq(jobScripts.name, name));
+				await recordActivity(tx, {
+					event: JOB_DISMISS_EVENT,
+					actorId,
+					// Not a webhook event (the roster is frozen), so the audit row
+					// stays local instead of fanning out an unknown type.
+					deliver: false,
+					payload: {
+						name,
+						hash,
+						previous,
+						dismissed,
+						...(reason === undefined ? {} : { reason })
+					}
+				});
+				return { kind: 'dismissed' as const, dismissed };
+			});
+		}
+	};
 }

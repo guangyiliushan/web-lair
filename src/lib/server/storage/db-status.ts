@@ -90,7 +90,7 @@ export interface DatabaseStatusOptions {
 	url: string | null | undefined;
 	readLedger: () => Promise<MigrationLedgerRow>;
 	/** Journal entries (callers pass `readJournal()` or a test fixture). */
-	journal: { entries: { when: number }[] } | null;
+	journal: { entries: { tag?: string; when: number }[] } | null;
 }
 
 /**
@@ -152,9 +152,11 @@ export async function readDatabaseStatus(
  */
 export function readJournal(
 	path = `${process.cwd()}/drizzle/meta/_journal.json`
-): { entries: { when: number }[] } | null {
+): { entries: { tag?: string; when: number }[] } | null {
 	try {
-		const parsed = JSON.parse(readFileSync(path, 'utf8')) as { entries?: { when: number }[] };
+		const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
+			entries?: { tag?: string; when: number }[];
+		};
 		return Array.isArray(parsed.entries) ? { entries: parsed.entries } : null;
 	} catch {
 		return null;

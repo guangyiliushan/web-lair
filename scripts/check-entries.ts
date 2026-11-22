@@ -276,7 +276,7 @@ function scanFile(file: string): void {
 	}
 	if (rel === 'deploy/RUNBOOK.md') {
 		// `node jobs/drain.ts` is deliberately allowed: it mirrors the systemd
-		// ExecStart line, which stays on the direct path by decision D11.
+		// ExecStart line, which stays on the direct path.
 		for (const m of text.matchAll(/\bnode\s+(?:\.\/)?scripts\/[\w./-]+\.ts/g)) {
 			v(
 				`${rel}:${lineOf(text, m.index ?? 0)}`,

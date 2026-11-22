@@ -3,74 +3,73 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Migration teeth: the retry columns must exist with the exact defaults
- * the drain relies on, and existing delivery rows must be backfilled to
- * `created_at` (not left at the migration-time `now()`, which would delay a
- * backlog by the age of the row).
+ * Migration teeth: the retry columns must exist with the exact defaults the
+ * drain relies on.
+ *
+ * The single-baseline rebuild folded every historic migration (including the
+ * one that added these columns) now lives in `0000_baseline.sql`, so the
+ * invariants are asserted against the folded DDL and the single journal entry
+ * rather than a per-migration file. A fresh database never contains legacy
+ * delivery rows, so the old backfill statement has no counterpart here.
  */
-const MIGRATION = readFileSync(
-	fileURLToPath(new URL('../../../../../drizzle/0006_webhook_delivery_retry.sql', import.meta.url)),
+const BASELINE = readFileSync(
+	fileURLToPath(new URL('../../../../../drizzle/0000_baseline.sql', import.meta.url)),
 	'utf8'
 );
 const JOURNAL = readFileSync(
 	fileURLToPath(new URL('../../../../../drizzle/meta/_journal.json', import.meta.url)),
 	'utf8'
 );
+const TABLE_START = BASELINE.indexOf('CREATE TABLE "webhook_deliveries"');
+const TABLE_BLOCK = BASELINE.slice(
+	TABLE_START,
+	BASELINE.indexOf('--> statement-breakpoint', TABLE_START)
+);
 
-describe('webhook delivery retry migration (W9.4/W9.5)', () => {
-	it('adds attempt_count as a non-null defaulted column', () => {
-		expect(MIGRATION).toMatch(/ADD COLUMN "attempt_count" integer DEFAULT 0 NOT NULL/);
+describe('webhook delivery retry schema (baseline)', () => {
+	it('defines attempt_count as a non-null defaulted column', () => {
+		expect(TABLE_BLOCK).toContain('"attempt_count" integer DEFAULT 0 NOT NULL');
 	});
 
-	it('adds next_attempt_at with a now() default', () => {
-		expect(MIGRATION).toMatch(
-			/ADD COLUMN "next_attempt_at" timestamp with time zone DEFAULT now\(\) NOT NULL/
+	it('defines next_attempt_at with a now() default', () => {
+		expect(TABLE_BLOCK).toContain(
+			'"next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL'
 		);
 	});
 
-	it('backfills legacy deliveries from created_at', () => {
-		expect(MIGRATION).toMatch(/UPDATE "webhook_deliveries" SET "next_attempt_at" = "created_at"/);
-	});
-
 	it('keeps the non-negative attempt invariant', () => {
-		expect(MIGRATION).toContain('"webhook_deliveries_attempt_count_check"');
-		expect(MIGRATION).toContain('"attempt_count" >= 0');
+		expect(TABLE_BLOCK).toContain('"webhook_deliveries_attempt_count_check"');
+		expect(TABLE_BLOCK).toContain('"attempt_count" >= 0');
 	});
 
 	it('indexes the due query (status, next_attempt_at)', () => {
-		expect(MIGRATION).toMatch(
+		expect(BASELINE).toMatch(
 			/CREATE INDEX "webhook_deliveries_due_idx".*\("status","next_attempt_at"\)/
 		);
 	});
 
-	it('is registered as 0006 chained to the W6 0005 snapshot', () => {
+	it('is registered as the single baseline entry with a root snapshot', () => {
 		const entries = JSON.parse(JOURNAL).entries as Array<{ idx: number; tag: string }>;
-		expect(entries.find((item) => item.tag === '0005_comments_region_code')).toBeDefined();
-		const entry = entries.find((item) => item.tag === '0006_webhook_delivery_retry');
-		expect(entry).toBeDefined();
-		// Drizzle diffs against the highest SNAPSHOT, not the journal: the 0005
-		// snapshot is the base (integration order), so 0006 chains to it.
-		const snapshotPath = fileURLToPath(
-			new URL('../../../../../drizzle/meta/0006_snapshot.json', import.meta.url)
-		);
-		const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8')) as {
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ idx: 0, tag: '0000_baseline' });
+
+		const snapshot = JSON.parse(
+			readFileSync(
+				fileURLToPath(new URL('../../../../../drizzle/meta/0000_snapshot.json', import.meta.url)),
+				'utf8'
+			)
+		) as {
 			prevId: string;
 			tables: Record<
 				string,
 				{ columns: Record<string, unknown>; indexes: Record<string, unknown> }
 			>;
 		};
-		const prev = JSON.parse(
-			readFileSync(
-				fileURLToPath(new URL('../../../../../drizzle/meta/0005_snapshot.json', import.meta.url)),
-				'utf8'
-			)
-		) as { id: string };
-		expect(snapshot.prevId).toBe(prev.id);
-		// The merged snapshot keeps the comments column and adds the retry
-		// columns/index/check.
-		const comments = snapshot.tables['public.comments'];
-		expect(comments.columns).toHaveProperty('region_code');
+		expect(snapshot.prevId).toBe('00000000-0000-0000-0000-000000000000');
+
+		// The fold must not have dropped earlier work: the comments column from
+		// the comments migration and the retry columns both survive in the baseline.
+		expect(snapshot.tables['public.comments'].columns).toHaveProperty('region_code');
 		const delivery = snapshot.tables['public.webhook_deliveries'];
 		expect(delivery.columns).toHaveProperty('attempt_count');
 		expect(delivery.columns).toHaveProperty('next_attempt_at');

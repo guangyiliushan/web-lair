@@ -20,13 +20,11 @@
 
 ## 0. Host prerequisites
 
-| Item                                                                                | Check                                                                                 |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Docker Engine + compose plugin                                                      | `docker version && docker compose version`                                            |
-| Tailscale up (SSH / Kuma 3001 / Gatus 8080 via SSH tunnel; Gatus is loopback-bound) | `tailscale status`                                                                    |
-| Time sync (TLS, TOTP, DB timestamps)                                                | `timedatectl` → `System clock synchronized: yes`                                      |
-| Only 80/443 public                                                                  | `ss -lntp \| grep -E ':(80\|443)\b'`; everything else bound to `127.0.0.1` or tailnet |
-| Deploy user uid/gid 1000 (matches the image `node` user)                            | `id -u`                                                                               |
+The machine requirements — OS, runtime, cgroup, uid/gid, ports, DNS and TLS,
+time, disk — are enumerated with their checks in `deploy/host-requirements.md`;
+this runbook assumes all of them. The one that bites most often is the deploy
+user: uid/gid must be 1000 to match the image `node` user, otherwise the
+bind-mounted `${DATA_DIR}` is not writable by the app.
 
 ## 1. First deploy
 
@@ -378,9 +376,11 @@ Requirements/notes:
   a legacy CJK tag name aborts the data restore _after_ the schema drop (CHECKs
   are not disabled by `session_replication_role = replica`). Rename/drop those
   rows in the source dump first, or the restore will fail with `23514`.
-- Verify output must show **49 tables / 119 indexes / 93 checks / 47 FKs**. If
-  anything fails after the drop, **do not re-run §2.1**; restore the full
-  `pre-e2-<stamp>.dump` per §3 and ask for review.
+- Verify output must match the baseline generation the image carries — M7.5
+  images print **60 tables / 138 indexes / 131 checks / 62 FKs / 41 uuidv7**
+  (§2.3); older images print their own generation. If anything fails after the
+  drop, **do not re-run §2.1**; restore the full `pre-e2-<stamp>.dump` per §3
+  and ask for review.
 
 ### 2.2 Provenance baseline rebuild (one-off, 2026-10-20)
 
@@ -408,12 +408,58 @@ psql ... -v ON_ERROR_STOP=1 -c "
     where slug='real-data-ui' and writing_origin is distinct from 'mostly_ai';"
 
 # 3. The post-provenance gate.
-node bin/lair db verify-baseline   # 49 / 119 / 93 / 47
+node bin/lair db verify-baseline   # the image's generation (§2.3: 60 / 138 / 131 / 62 / 41)
 ```
 
 A pre-provenance full dump is a **different generation**: §3 detects it by the
 absence of `posts.writing_origin` and skips `verify-baseline`; restore it with
 the image tag that matches that dump.
+
+### 2.3 M7.5 single-baseline rebuild (one-off, 2026-11-21)
+
+M7.5 regenerated `drizzle/0000_baseline.sql` from the live schema, folding every
+migration through `0009` (the `job_scripts` table included) into one file: 60
+tables, sha256
+`f240bab8c71d627f48f5ce2d20ee57f99ab516d426eaf3ab2ecdb36b63031dea`. The journal
+keeps a single entry (`0000_baseline`) with a **new** `when` (`1795190891655`),
+and the `0000`–`0008` files are gone from `drizzle/`. The pre-regen tree — whose
+journal has **ten** entries (`0000`–`0009`) and still ships
+`0009_job_scripts.sql` — stays in git at the `pre-baseline-regen` tag
+(`a95bd462`, the last commit before the regeneration). The tag deliberately
+does **not** point at `8cb780fe`: that commit predates `0009`, so its
+nine-entry journal cannot be paired with the ten-row pre-stamp ledger (the gate
+goes red on A1 because that baseline has no `job_scripts`).
+
+Existing databases are upgraded by **stamping** the new ledger row (A′), not by
+replaying the baseline. An unstamped pre-M7.5 database usually fails `migrate`
+on the first `CREATE TABLE` (relation already exists), and that is expected: do
+not drop the schema by hand and do not retry. It is not a reliable signal,
+though. The migrator compares only the newest ledger row's `created_at` with
+the journal `when`, so a database whose `0009` landed after the regeneration
+skips the baseline silently with a correct schema. `db verify-baseline` is the
+discriminator (§4.7 maps each shape to its restore path).
+
+```bash
+# A stamped database: migrate does nothing, the gate passes.
+deploy/compose-prod.sh run --rm app node bin/lair db migrate-prod   # no-op
+deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
+# → 60 tables / 138 indexes / 131 checks / 62 FKs / 41 uuidv7
+```
+
+- Stamp = one row in `drizzle.__drizzle_migrations` carrying the baseline sha256
+  and the journal `when`. Back up the old rows first; the rebuild's local
+  backups are `notes/backups/m75-ledger-before-*.txt`. The copy drill
+  (`m75_copy`) and the live stamp both ended with `migrate` a no-op and this
+  gate green.
+- The baseline is frozen once stamped: editing the SQL without bumping the
+  journal `when` is silently skipped by the migrator (it compares timestamps
+  only).
+- A box whose ledger shape is unknown: rebuild with the §2.1/§2.2 sequence (full
+  dump → empty `public`/`drizzle` → `migrate-prod` → data-only restore →
+  verify). Never hand-apply the baseline over a live schema.
+- `scripts/migrate.ts` keeps its historical preflights (pre-E2, pre-provenance,
+  …). Decision (B-05): no cleanup in P0 — they still name the rebuild procedure
+  for old boxes; revisit at the P1 exit together with 0009b.
 
 ## 3. Rollback
 
@@ -428,7 +474,9 @@ forbidden (§4). Treat a dump and the image generation that wrote it as a pair:
 a post-E2 dump is schema-compatible with the old image (the new table and
 columns are additive), but the old code neither writes `email_suppressions`
 nor `consent_version`, so running it over E2 data silently violates the E2
-invariants. Do not mix generations.
+invariants. Do not mix generations. Since M7.5 the pairing is three-way: the
+dump also carries `drizzle.__drizzle_migrations` rows, and a dump from another
+generation can be schema-identical yet unstampable (§4.7).
 
 ```bash
 set -euo pipefail
@@ -1017,6 +1065,95 @@ source/key version from the page, `/i` status for one live and one deleted key,
 and how long the drill took (RTO) — the page's read-only Database block shows
 the mode, masked host and applied-migration count after the restore.
 
+### 4.7 Restoring across the M7.5 baseline split
+
+A dump is not only row data. `deploy/backup/backup.sh` runs `pg_dump -Fc`
+against the whole database, so every `pg.dump` carries the `public` schema
+**and** the migration ledger `drizzle.__drizzle_migrations`. The dump comes
+from Backrest's snapshot-start hook, in the same run that snapshots
+`$DATA_DIR`, so one snapshot is one consistent tuple. What the dump cannot
+carry is the image generation that wrote it, and since M7.5 (§2.3) the ledger
+no longer matches images built before the regeneration. A restore is therefore
+a triple — dump, ledger rows, image generation — and all three must agree.
+
+Classify the restored shape with the gate, before `up` and before `migrate`:
+
+```bash
+deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
+# green                       → M7.5 shape: start the M7 image
+# A8 red, job_scripts present → 0009-era, not stamped: stamp per §2.3, then
+#                               migrate (no-op) and re-run this gate
+# job_scripts missing         → pre-0009: rebuild per the §2.3 bullet
+```
+
+A8 is what makes this reliable: it requires one ledger row per journal entry
+and the baseline hash in the ledger, so it rejects both pre-M7.5 shapes.
+`migrate` alone does not, because it compares only the newest ledger row's
+`created_at` with the journal `when`; "migrate did not complain" proves nothing
+here. On the stamp itself, back up the old rows first (the §2.3 procedure).
+
+Undoing the stamp — putting a stamped box back on the 0009-era ledger so a
+pre-M7.5 image can run on it — is the mirror image, and it is drill-verified
+(B-08; the receipt is in the release coordination notes, not in this repo):
+
+1. back up the current rows (`id`, `hash`, `created_at`, ordered by `id`); the
+   M7.5 rebuild kept its pre-stamp rows in
+   `notes/backups/m75-ledger-before-*.txt`;
+2. restore those ten rows (`0000`–`0009`) into `drizzle.__drizzle_migrations`;
+3. check out the matching drizzle tree —
+   `git worktree add ../pre-regen pre-baseline-regen` — and run **that**
+   generation's `node bin/lair db verify-baseline`; green means the ten-row
+   ledger and the ten-entry journal agree;
+4. only then start the pre-M7.5 image that matches the dump.
+
+Neither half works on its own: a stamped ledger against the tag's tree fails A8
+(ten rows, one journal entry), and `8cb780fe` against the ten-row ledger fails
+A1 (that baseline predates `job_scripts`). Dump, ledger rows and image
+generation still have to be one generation (§3).
+
+Forbidden combinations, none of them "just for a few minutes":
+
+- **Stamping a schema that is not the baseline.** The stamp rewrites the
+  ledger only. Stamp a pre-0009 dump and `job_scripts` stays missing while the
+  frozen baseline claims it: the table-set check refuses the box, and
+  `migrate` will never create the table because the ledger says it already
+  ran.
+- **Rebuilding a pre-0009 dump and starting the app without the backfill.**
+  The rebuild creates an empty `job_scripts` (it is in the baseline) and the
+  old dump has no rows for it, while `$DATA_DIR/jobs` still holds every
+  script. The image reads a script from the DB only when a row for it exists
+  and falls back to the file otherwise (`reason=fallback`), but every save
+  writes the DB, so the two copies diverge from the first edit and 0009b
+  later deletes the files. Backfill before `up`:
+
+  ```bash
+  deploy/compose-prod.sh run --rm app node bin/lair jobs import-scripts --apply
+  ```
+
+  Dry-run first (no `--apply`): a name whose file and row hash differ is a
+  conflict and aborts the whole import instead of guessing.
+
+- **An M7.5 dump on a pre-M7.5 image.** The image's journal is older than the
+  ledger, so `migrate` no-ops and the app runs without touching
+  `job_scripts`: edits land in `$DATA_DIR` only, the rows stay stale, and the
+  next M7 start reads the stale rows. Nothing errors.
+- **A dump restored over live schemas.** `pg_restore` fails on existing
+  objects; `--clean` leaves the tables the old dump does not contain. §3 drops
+  `public` and `drizzle` first for this reason.
+- **A dump paired with a different `$DATA_DIR`.** Mixing a hand-picked dump
+  with yesterday's data tree gives scripts and rows from different moments.
+  After a restore, dry-run the exporter against the live tree; it compares
+  each row's `content_hash` with the file and writes nothing:
+
+  ```bash
+  deploy/compose-prod.sh run --rm app sh -c \
+    'node bin/lair jobs export-scripts --out "$DATA_DIR/jobs"'
+  ```
+
+`deploy/restore-drill.sh` (§4.5) proves the dump's data, not its generation:
+row counts and FK orphaning can pass on a dump that will fail A8. Keep the
+gate output with the drill receipt.
+
 ## 5. Monitoring
 
 | What                                       | Where                                                                                                                                                                                                                                        |
@@ -1279,6 +1416,83 @@ database write failure answers `503 + Retry-After` — both are retryable, becau
 a silent `200` would let the receiver drop a valid opt-out. The ordinary form
 endpoints must keep rejecting Origin-less POSTs with `403` — see
 `src/lib/server/security/csrf.ts`.
+
+### 6.2 Stop-write window drill (`job_scripts`, M7 J-08)
+
+`0009b` makes `job_scripts` the only script source, so the cutover needs a
+short **stop-write window**: stop the drain, migrate, export the table to the
+filesystem layout as the rollback artifact, import it back, verify. Rehearse on
+a copy — never on the database the app is serving.
+
+**Expected**: no run is claimed while the window is open (the drain is the only
+claimant and schedules live in the DB), the migration is idempotent, and every
+row's `content_hash` survives export -> wipe -> import byte for byte. A second
+import reports `0 insert, 0 replace, N unchanged`.
+
+```bash
+# 0. stop writes (systemd box). The timer is the only claimant.
+sudo systemctl stop web-lair-drain.timer
+systemctl list-timers --all | grep web-lair-drain   # must print nothing
+pgrep -af 'jobs/drain.ts'                          # must print nothing
+
+# 1. copy the live database (read-only on the source)
+deploy/compose-prod.sh exec db psql -U "$POSTGRES_USER" -d postgres \
+  -c 'drop database if exists m7_drill with (force)' -c 'create database m7_drill'
+deploy/compose-prod.sh exec db bash -c \
+  'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" | pg_restore -U "$POSTGRES_USER" -d m7_drill'
+
+# 2. point the ops CLI at the copy and walk the window
+export DATABASE_URL="postgres://...@db:5432/m7_drill"
+node bin/lair db migrate-prod
+OUT=/srv/web-lair/drills/job-scripts-$(date +%F)
+node bin/lair jobs export-scripts --out "$OUT" --apply
+psql "$DATABASE_URL" -c 'delete from job_scripts'            # the cutover moment
+node bin/lair jobs import-scripts --dir "$OUT" --apply
+psql "$DATABASE_URL" -c 'select name, content_hash from job_scripts order by name'
+node bin/lair jobs import-scripts --dir "$OUT" --apply       # must be a no-op
+```
+
+`bin/lair` prints its `target:` banner from `.env`, not from a `DATABASE_URL`
+override, so during a drill that banner can name the live database while the
+command runs against the copy. Trust the `psql` counts (step 1 vs step 2), not
+the banner; the drill script prints the child's resolution
+(`child resolves: localhost:5432/m7_drill`) before migrating.
+
+Measured 2026-11-22 on the local Windows host (`local` -> `m7_drill`, 60
+tables, two seeded fixture rows — `local` ships `job_scripts` empty, so the
+drill seeds two scripts or the round trip would "pass" on zero rows). Script:
+`notes/coordination/m7/scripts/j08-stop-write-drill.sh`; log:
+`notes/coordination/m7/logs/j08-drill.log`.
+
+| Step                | Command                                        | Expected                                         | Measured   |
+| ------------------- | ---------------------------------------------- | ------------------------------------------------ | ---------- |
+| 0 stop drain        | no drain process alive (no systemd on Windows) | 0 processes, warning is the only thing stopping  | 0.95 s     |
+| 1 copy              | `pg_dump -Fc local \| pg_restore -d m7_drill`  | 60 tables, `job_scripts` row count preserved     | 2.31 s     |
+| 2 migrate           | `node bin/lair db migrate-prod`                | `[migrate] migrations applied`, ledger intact    | 1.70 s     |
+| 3 seed (drill only) | `jobs import-scripts --dir <fixtures> --apply` | 2 inserts                                        | 1.04 s     |
+| 4 export            | `jobs export-scripts --out <dir> --apply`      | every row verified, file sha256 = `content_hash` | 0.55 s     |
+| 5 wipe              | `delete from job_scripts`                      | 0 rows (the cutover moment)                      | 0.81 s     |
+| 6 import            | `jobs import-scripts --dir <dir> --apply`      | rows re-inserted                                 | 0.79 s     |
+| 7 verify            | hash diff + second import                      | identical hashes; `0 insert, 0 replace`          | 0.82 s     |
+| **total**           |                                                |                                                  | **9.79 s** |
+
+A second run of the same script measured **10.39 s** end to end (copy 2.64 s,
+migrate 1.77 s); per-step numbers drift by a few tenths of a second on this
+host, which is why the window is budgeted as "seconds", not as the table.
+
+On the production box the window is dominated by the dump/restore and by the
+row count of `job_scripts` (each row is read, hashed and re-written twice); the
+local copy above is the floor, not a promise. A 10 s window is enough for a
+handful of scripts — do not extrapolate it to a table of thousands.
+
+**Drill finding (fixed in this lane)**: the importer pre-serialized
+`dismissed_hashes` with `JSON.stringify`, and postgres.js serializes a jsonb
+parameter itself — the first insert of any row failed
+`job_scripts_dismissed_shape_check`. `jobs import-scripts` therefore could not
+write a single row on an older build; the fix is in `scripts/jobs-import-scripts.ts`
+with a parameter-encoding regression test in
+`src/lib/server/jobs-scripts-transfer.test.ts`. An operator running this drill
+before that build must not treat a failed import as "0 rows, nothing to do".
 
 ## 7. Troubleshooting
 

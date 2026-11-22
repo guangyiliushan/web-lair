@@ -3,10 +3,9 @@ import { db } from '$lib/server/db';
 import { requireAdminRole } from '$lib/server/authz';
 import { recordActivity } from '$lib/server/audit';
 import { resolveDataDir } from '$lib/server/jobs/data-dir';
-import { saveScript } from '$lib/server/jobs/job-scripts';
+import { createJobScriptsSource } from '$lib/server/jobs/script-source';
 import { enqueueJob } from '$lib/server/jobs/queue';
 import { sanitizeErrorText } from '$lib/server/jobs/error-text';
-import { resolveJobDefinition } from '$lib/server/jobs/user-layer';
 import { parseBaseHash, parseCode } from '../maintenance-form-utils';
 import type { PageServerLoad, Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
@@ -50,14 +49,16 @@ export const actions: Actions = {
 		const name = (form.get('name') ?? '').toString().trim();
 		if (!name)
 			return fail(400, { errors: requiredNameError(m.admin_maintenance_err_missing_name()) });
-		const result = await saveScript({
-			dataDir: resolveDataDir(),
+		const result = await createJobScriptsSource({
+			db,
+			dataDir: resolveDataDir()
+		}).save({
 			name,
 			code: parseCode(form),
 			baseHash: parseBaseHash(form.get('baseHash')),
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
+		if (result.kind === 'read-only') return fail(409, { message: result.message });
 		if (result.kind === 'invalid') return fail(400, { errors: result.errors });
 		if (result.kind === 'conflict') {
 			return fail(409, {
@@ -76,14 +77,14 @@ export const actions: Actions = {
 		const name = (form.get('name') ?? '').toString().trim();
 		if (!name)
 			return fail(400, { errors: requiredNameError(m.admin_maintenance_err_missing_name()) });
-		const result = await saveScript({
-			dataDir,
+		const scriptSource = createJobScriptsSource({ db, dataDir });
+		const result = await scriptSource.save({
 			name,
 			code: parseCode(form),
 			baseHash: parseBaseHash(form.get('baseHash')),
-			actorId: locals.user?.id ?? null,
-			db
+			actorId: locals.user?.id ?? null
 		});
+		if (result.kind === 'read-only') return fail(409, { message: result.message });
 		if (result.kind === 'invalid') return fail(400, { errors: result.errors });
 		if (result.kind === 'conflict') {
 			return fail(409, {
@@ -94,7 +95,7 @@ export const actions: Actions = {
 		}
 		// The save already landed: failures carry the fresh hash so the
 		// editor can advance its optimistic-lock token.
-		const definition = await resolveJobDefinition(name, dataDir);
+		const definition = await scriptSource.resolve(name);
 		if (!definition) {
 			return fail(404, {
 				message: m.admin_maintenance_err_parse({ name: name }),

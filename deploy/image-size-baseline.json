@@ -1,8 +1,17 @@
 {
 	"recorded_at": "2026-11-15",
+	"recorded_on": "Docker Desktop 29.6.2 on the local dev machine (not a release runner)",
 	"image": "web-lair-app (Dockerfile runtime stage; pnpm 12.16.1; curated prune)",
 	"metric": "docker image inspect --format '{{.Size}}'",
 	"bytes": 251306841,
+	"bytes_amd64": 251306841,
+	"bytes_arm64": 251306841,
+	"arch_pending": ["amd64", "arm64"],
+	"pending_since": {
+		"amd64": "2026-11-15",
+		"arm64": "2026-11-15"
+	},
+	"pending_max_age_days": 30,
 	"regression_ratio": 0.1,
 	"app_tree": {
 		"metric": "du -sb /app inside the running image",
@@ -14,17 +23,17 @@
 	"history": [
 		{
 			"at": "2026-11-15",
-			"label": "pre-P1 baseline (pnpm 11.6.0, no prune)",
+			"label": "pre-prune baseline (pnpm 11.6.0, no prune)",
 			"image_bytes": 386797253,
 			"app_tree_bytes": 1134850720,
 			"node_modules_bytes": 1065776221
 		},
 		{
 			"at": "2026-11-15",
-			"label": "P1: pnpm pinned to 12.16.1 + paraglide compiler chain pruned",
+			"label": "pnpm pinned to 12.16.1 + paraglide compiler chain pruned",
 			"image_bytes": 251306841,
 			"app_tree_bytes": 640445942
 		}
 	],
-	"calibration": "`.Size` is the compressed image size Docker reports for pulls; `docker images` on this Docker Desktop prints a much larger number for the same image (node:24-bookworm-slim: 81 MB via inspect vs 333 MB via `docker images`), so never compare the two. `app_tree` is a different metric (uncompressed tree inside the container) and is ~2.5x larger - documentation only. Update `bytes` deliberately in the PR that changes the image; the workflow fails at baseline x (1 + regression_ratio)."
+	"calibration": "`.Size` is the compressed image size Docker reports for pulls; `docker images` on this Docker Desktop prints a much larger number for the same image (node:24-bookworm-slim: 81 MB via inspect vs 333 MB via `docker images`), so never compare the two. `app_tree` is a different metric (uncompressed tree inside the container) and is ~2.5x larger - documentation only. Update `bytes` deliberately in the PR that changes the image; the PR-time workflow fails at `bytes` x (1 + regression_ratio). Per-architecture keys `bytes_amd64` / `bytes_arm64` are what `image-size-check.sh --arch` reads. Both are Docker Desktop readings from the same local amd64 image: no release runner (ubuntu-24.04, Docker 28 + classic image store) has measured this image yet, so both arches are listed in `arch_pending` with `pending_since` 2026-11-15. `deploy/image-size-check.sh --mode pr` (the `image.yml` gate) ignores `arch_pending` and always enforces `bytes` x (1 + regression_ratio). `--mode release` (the `release-image.yml` gate) enforces `bytes_<arch>`; an arch in `arch_pending` is a first-measurement exemption only - the run must write its reading to `--write-measurement` (uploaded as the `size-<arch>` artifact) and passes with `PASS (measured)`, and the exemption fails once it is older than `pending_max_age_days` (30). That makes an unclaimed placeholder a red release, never a permanent report-only gate. The first release run on each architecture replaces that number with the runner reading, and the same PR drops the arch from `arch_pending` and `pending_since`; until then the PR-time `bytes` gate remains the enforced one."
 }

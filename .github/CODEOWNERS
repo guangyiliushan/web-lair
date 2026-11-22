@@ -1,0 +1,43 @@
+# Contract freeze.
+#
+# These files are the install contract: the JSON and its schema, the generated
+# document, the host-side obligations, the inventory the sensitivity flags are
+# checked against, the runtime verifier that checks a built image against the
+# same fields (`image.user`, `image.port`, `probes.readiness`,
+# `migrations.entry`), the Gatus fragments that interpolate a credential or a
+# probe target, the boot gate, and the operator-facing example. A change here
+# needs the contract owner's review; the consistency tests in
+# `src/lib/server/contract` are the executable half of that review.
+#
+# Deliberately no catch-all `*` rule. Owning every file would turn one reviewer
+# into a bottleneck, and with "require review from Code Owners" enabled it would
+# deadlock every pull request. The fragments are
+# listed one by one for the same reason; `governance.test.ts` reads the
+# directory and fails when a new fragment is added without a line here.
+
+/deploy/contract.json                       @guangyiliushan
+/deploy/contract.schema.json                @guangyiliushan
+/deploy/contract.md                         @guangyiliushan
+/deploy/host-requirements.md                @guangyiliushan
+/deploy/secret-inventory.json               @guangyiliushan
+/deploy/verify-contract.sh                  @guangyiliushan
+/deploy/monitoring/fragments/app-ready.yaml @guangyiliushan
+/deploy/monitoring/fragments/domain.yaml    @guangyiliushan
+/deploy/monitoring/fragments/drain.yaml     @guangyiliushan
+/src/lib/server/config/env-contract.ts      @guangyiliushan
+/.env.example                               @guangyiliushan
+
+# Image size freeze.
+#
+# `deploy/image-size-baseline.json` is the number the PR-time gate enforces
+# (`deploy/image-size-check.sh` in `image.yml`) and the reference both release
+# legs measure against, so a change here moves the size budget for every future
+# PR. Review it like code: the `bytes` edit belongs in the same PR as the change
+# that moved the image, and `arch_pending` may only shrink (the freeze list is
+# asserted in `src/lib/server/deploy/image-size-baseline.test.ts`).
+#
+# Deliberately no catch-all `*` rule: owning every file would put one reviewer
+# on every PR and, with "require review from Code Owners" enabled, deadlock
+# changes that never touch the size budget.
+
+/deploy/image-size-baseline.json @guangyiliushan

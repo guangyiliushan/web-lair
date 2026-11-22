@@ -28,7 +28,8 @@ import type { ESLint } from 'eslint';
  */
 
 export interface GateError {
-	source: 'name' | 'typescript' | 'strip' | 'runtime' | 'eslint';
+	/** `size`/`timeout` come from the DB-backed store's CHECK mirrors. */
+	source: 'name' | 'typescript' | 'strip' | 'runtime' | 'eslint' | 'size' | 'timeout';
 	/** 1-based; null when the checker cannot attribute a position. */
 	line: number | null;
 	column: number | null;

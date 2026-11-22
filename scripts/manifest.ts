@@ -52,6 +52,8 @@ export const GROUPS: { id: string; title: string }[] = [
 	{ id: 'storage', title: '对象存储：provider 迁移与冒烟' },
 	{ id: 'secrets', title: '密钥：告警与轮换校验' },
 	{ id: 'maps', title: '地图：PMTiles 发布' },
+	{ id: 'contract', title: '契约：生成与校验' },
+	{ id: 'install', title: '安装：自检与交付验证' },
 	{ id: 'dev', title: '开发辅助：质量门、演示数据、e2e 夹具' }
 ];
 
@@ -318,6 +320,26 @@ export const ENTRIES: Entry[] = [
 	},
 	{
 		group: 'jobs',
+		name: 'import-scripts',
+		file: 'scripts/jobs-import-scripts.ts',
+		runtime: 'node',
+		env: 'required',
+		summary: '把 $DATA_DIR/jobs 的脚本导入 job_scripts（默认 dry-run；--force 覆盖哈希冲突）',
+		mutates: true,
+		dryRun: true
+	},
+	{
+		group: 'jobs',
+		name: 'export-scripts',
+		file: 'scripts/jobs-export-scripts.ts',
+		runtime: 'node',
+		env: 'required',
+		summary: '把 job_scripts 导出为 $DATA_DIR/jobs 布局（--out，默认 dry-run；--force 覆盖文件）',
+		mutates: true,
+		dryRun: true
+	},
+	{
+		group: 'jobs',
 		name: 'verify',
 		file: 'scripts/verify-jobs-drain.ts',
 		runtime: 'tsx',
@@ -424,6 +446,28 @@ export const ENTRIES: Entry[] = [
 		env: 'required',
 		summary: '把本地 PMTiles 发布到 maps/ 前缀（大小写敏感）',
 		mutates: true
+	},
+
+	// --- contract -----------------------------------------------------------
+	{
+		group: 'contract',
+		name: 'docs',
+		file: 'scripts/contract-docs.ts',
+		runtime: 'node',
+		env: 'none',
+		summary: '生成契约文档；--check 校验是否落后于 contract.json',
+		mutates: false
+	},
+
+	// --- install ------------------------------------------------------------
+	{
+		group: 'install',
+		name: 'verify',
+		file: 'scripts/verify-install.ts',
+		runtime: 'node',
+		env: 'optional',
+		summary: '安装自检：10 项检查，输出 install-verify/v1（--json）',
+		mutates: false
 	},
 
 	// --- dev ----------------------------------------------------------------

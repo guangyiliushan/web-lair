@@ -17,6 +17,9 @@ import type { JobRunFn, LoadedJob } from './types.ts';
 
 /** Manual-run default timeout for user-only jobs (bounds tick stalls). */
 export const DEFAULT_USER_JOB_TIMEOUT_MS = 300_000;
+/** Description shown for a user-only job (no registry entry to describe it). */
+export const USER_JOB_DESCRIPTION = 'User job (no built-in baseline in the repository registry).';
+
 /** Sidecar `timeout_ms` bounds (out-of-range values are ignored). */
 export const USER_JOB_TIMEOUT_MIN_MS = 5_000;
 export const USER_JOB_TIMEOUT_MAX_MS = 3_600_000;
@@ -190,7 +193,7 @@ export async function resolveJobDefinition(
 	if (!(await userJobFileExists(dataDir, name))) return null;
 	return {
 		name,
-		description: 'User job (no built-in baseline in the repository registry).',
+		description: USER_JOB_DESCRIPTION,
 		manual: true,
 		scheduleHint: null,
 		timeoutMs: meta?.timeout_ms ?? DEFAULT_USER_JOB_TIMEOUT_MS

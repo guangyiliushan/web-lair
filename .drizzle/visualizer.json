@@ -49,6 +49,13 @@
 		}
 	},
 	{
+		"id": "ai_provider_secrets",
+		"position": {
+			"x": 2400,
+			"y": 18930
+		}
+	},
+	{
 		"id": "ai_providers",
 		"position": {
 			"x": 50,
@@ -126,6 +133,13 @@
 		}
 	},
 	{
+		"id": "home_hero",
+		"position": {
+			"x": 2400,
+			"y": 19150
+		}
+	},
+	{
 		"id": "invitation",
 		"position": {
 			"x": 2400,
@@ -144,6 +158,13 @@
 		"position": {
 			"x": 2400,
 			"y": 9010
+		}
+	},
+	{
+		"id": "job_scripts",
+		"position": {
+			"x": 2400,
+			"y": 19370
 		}
 	},
 	{
@@ -179,6 +200,13 @@
 		"position": {
 			"x": 490,
 			"y": 4900
+		}
+	},
+	{
+		"id": "notification_deliveries",
+		"position": {
+			"x": 2400,
+			"y": 19590
 		}
 	},
 	{
@@ -273,10 +301,24 @@
 		}
 	},
 	{
+		"id": "site_identity",
+		"position": {
+			"x": 2400,
+			"y": 19810
+		}
+	},
+	{
 		"id": "slug_trackers",
 		"position": {
 			"x": 50,
 			"y": 14440
+		}
+	},
+	{
+		"id": "storage_secrets",
+		"position": {
+			"x": 2400,
+			"y": 20030
 		}
 	},
 	{
@@ -361,6 +403,13 @@
 		"position": {
 			"x": 2400,
 			"y": 9570
+		}
+	},
+	{
+		"id": "webhook_secrets",
+		"position": {
+			"x": 2400,
+			"y": 20250
 		}
 	},
 	{

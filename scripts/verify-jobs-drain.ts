@@ -25,6 +25,7 @@ import postgres, { type ReservedSql } from 'postgres';
 import { activities } from '../src/lib/server/db/system/activity.schema';
 import { recordActivity } from '../src/lib/server/audit';
 import { jobRuns } from '../src/lib/server/db/system/job-run.schema';
+import { jobScripts } from '../src/lib/server/db/system/job-script.schema';
 import { jobSchedules } from '../src/lib/server/db/system/job-schedule.schema';
 import { webhookDeliveries } from '../src/lib/server/db/system/webhook-delivery.schema';
 import { notificationDeliveries } from '../src/lib/server/db/system/notification-delivery.schema';
@@ -1351,14 +1352,12 @@ async function writeUserJob(dataDir: string, file: string, content: string): Pro
 }
 
 async function t6SdkDualResolution(): Promise<void> {
-	section('T6: #jobs-sdk resolves under plain Node AND tsc (temp DATA_DIR)');
+	section('T6: #jobs-sdk resolves under plain Node AND tsc (DB row)');
 	const dataDir = join(fixtureDataDir, 't6');
 	await ensureJobsScaffold(dataDir);
-	await writeUserJob(
-		dataDir,
-		'probe-sdk.ts',
-		"import { getDb, sql, type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext) { return [typeof getDb, typeof sql, typeof ctx.job] as const; } };\n"
-	);
+	const probeCode =
+		"import { getDb, sql, type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext) { return [typeof getDb, typeof sql, typeof ctx.job] as const; } };\n";
+	await writeUserJob(dataDir, 'probe-sdk.ts', probeCode);
 
 	const nodeProbe = await runNodeScript(`
 		const { pathToFileURL } = await import('node:url');
@@ -1372,12 +1371,29 @@ async function t6SdkDualResolution(): Promise<void> {
 		nodeProbe.stderr.slice(0, 300)
 	);
 
-	const typecheck = await runJobsTypecheck({ dataDir });
-	check(
-		'T6 tsc: the generated tsconfig resolves the facade with zero diagnostics',
-		typecheck.ok && typecheck.fileCount === 1,
-		JSON.stringify(typecheck.issues.slice(0, 3)) + (typecheck.runnerError ?? '')
-	);
+	// `job_scripts` is the typecheck source of truth, so the probe
+	// has to be a ROW: `runJobsTypecheck({ dataDir })` no longer type-checks
+	// `$DATA_DIR/jobs`. Insert exactly one row through the harness's own
+	// handle - the scratch database starts empty and no earlier section writes
+	// `job_scripts` - type-check it, then delete it in `finally` so no later
+	// section can see fixture rows. With one row in the table, `fileCount`
+	// also proves the snapshot held exactly the row set that was read.
+	const probeName = 'probe-sdk';
+	await db.insert(jobScripts).values({
+		name: probeName,
+		code: probeCode,
+		contentHash: sha256Of(Buffer.from(probeCode, 'utf8'))
+	});
+	try {
+		const typecheck = await runJobsTypecheck({ db, dataDir });
+		check(
+			'T6 tsc: the generated tsconfig resolves the facade with zero diagnostics',
+			typecheck.ok && typecheck.fileCount === 1,
+			JSON.stringify(typecheck.issues.slice(0, 3)) + (typecheck.runnerError ?? '')
+		);
+	} finally {
+		await db.delete(jobScripts).where(eq(jobScripts.name, probeName));
+	}
 }
 
 async function t7SaveGateNegatives(): Promise<void> {
@@ -1513,7 +1529,7 @@ export default {
 }
 
 async function t12MidTickConfigChange(): Promise<void> {
-	section('T12: admin edit mid-tick -> the CAS loses on the config snapshot (J-3 review F1)');
+	section('T12: admin edit mid-tick -> the CAS loses on the config snapshot');
 	await resetLedger();
 	const dataDir = join(fixtureDataDir, 't12');
 	await ensureJobsScaffold(dataDir);
@@ -1581,7 +1597,7 @@ export default {
 }
 
 async function t12bToggleCasRealDb(): Promise<void> {
-	section('T12b: toggle CAS loses a racing flip on a real database (J-3 review M13)');
+	section('T12b: toggle CAS loses a racing flip on a real database');
 	await resetLedger();
 	const id = await createSchedule('jobs.prune', '* * * * *', new Date());
 	await db.update(jobSchedules).set({ isEnabled: false }).where(eq(jobSchedules.id, id));
@@ -1709,7 +1725,7 @@ async function t11DeleteLifecycle(): Promise<void> {
 }
 
 async function scaffoldFailureDegrades(): Promise<void> {
-	section('scaffold failure: the tick survives and builtin work still runs (J-2 review F5)');
+	section('scaffold failure: the tick survives and builtin work still runs');
 	await resetLedger();
 	// DATA_DIR points at a FILE, so `mkdir` inside ensureJobsScaffold fails.
 	const blocked = join(fixtureDataDir, 'blocked-scaffold');
@@ -1733,7 +1749,7 @@ async function scaffoldFailureDegrades(): Promise<void> {
 // Notification outbox (unique key, storm window, mock Bark, terminal)
 
 async function notificationOutcomes(): Promise<void> {
-	section('notifications (M6 P5): unique key, storm window, mock Bark, terminal failure');
+	section('notifications: unique key, storm window, mock Bark, terminal failure');
 	const barkEnv = {
 		BARK_SERVER_URL: httpBase,
 		BARK_DEVICE_KEY: 'fixture-device-key',
@@ -1937,7 +1953,7 @@ async function notificationOutcomes(): Promise<void> {
 	check('a failed notification does not change the exit contract', mailDrain.code === 0);
 
 	// 5) Retry schedule to terminal: a closed port is retryable, each tick
-	// advances attempts; the plan is 1m/5m/15m and the FOURTH failure is
+	// advances attempts; the schedule is 1m/5m/15m and the FOURTH failure is
 	// terminal (one send + three retries).
 	const retryKey = `comment:${randomUUID()}`;
 	const closedPort = await reserveDefinitelyClosedPort();
@@ -2135,7 +2151,7 @@ async function main(): Promise<void> {
 }
 
 /**
- * S1 producer (SY batch): the audit path enqueues one `queued` delivery per
+ * Producer: the audit path enqueues one `queued` delivery per
  * subscribed endpoint - a single insert-select statement, payload in the
  * Standard Webhooks recommended shape. Runs against the throwaway database.
  */
@@ -2292,7 +2308,7 @@ async function s1ProducerOutbox(): Promise<void> {
 }
 
 /**
- * S3 pipeline (SY batch): the full arc - recordActivity -> a `queued` row ->
+ * Pipeline: the full arc - recordActivity -> a `queued` row ->
  * ONE drain tick -> signed POST -> terminal row. Also pins the 410 loop back
  * to the event source, and the manual-retry contract (copy the failed row as
  * a new queued row; <=1 tick pickup; v1 keeps the original and issues a NEW

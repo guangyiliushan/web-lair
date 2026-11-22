@@ -1,22 +1,27 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ensureJobsScaffold } from './scaffold';
+import type { JobScriptRow } from './script-loader';
 import { parseTscDiagnostics, runJobsTypecheck } from './typecheck';
+import type { JobsQueryable } from './types';
 
 let tempDirs: string[] = [];
 
-async function tempDataDir(): Promise<string> {
+async function tempRoot(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), 'wl-jobs-typecheck-'));
 	tempDirs.push(dir);
 	return dir;
 }
 
-async function jobFile(dataDir: string, file: string, content: string): Promise<void> {
-	const path = join(dataDir, 'jobs', file);
-	await mkdir(dirname(path), { recursive: true });
-	await writeFile(path, content, 'utf8');
+function scriptRow(name: string, code: string): JobScriptRow {
+	return {
+		name,
+		code,
+		contentHash: createHash('sha256').update(code, 'utf8').digest('hex')
+	};
 }
 
 afterEach(async () => {
@@ -50,75 +55,161 @@ describe('parseTscDiagnostics', () => {
 });
 
 describe('runJobsTypecheck', () => {
-	it('is a no-op pass with no user scripts', async () => {
-		const dataDir = await tempDataDir();
-		const summary = await runJobsTypecheck({ dataDir });
-		expect(summary).toMatchObject({ ok: true, fileCount: 0, errorCount: 0, issues: [] });
+	it('requires a row source instead of silently passing', async () => {
+		await expect(runJobsTypecheck()).rejects.toThrow(/requires script rows/);
 	});
 
-	it('passes a well-typed script that imports the SDK facade', async () => {
-		const dataDir = await tempDataDir();
-		await ensureJobsScaffold(dataDir);
-		await jobFile(
-			dataDir,
-			'good.ts',
-			"import { type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext): void { ctx.logger.info('ok'); } };\n"
-		);
-		const summary = await runJobsTypecheck({ dataDir });
-		expect(summary).toMatchObject({ ok: true, fileCount: 1, errorCount: 0 });
-		if (!summary.ok) console.log('typecheck issues:', JSON.stringify(summary.issues));
-	}, 60_000);
+	it('passes with no rows without creating a snapshot', async () => {
+		const root = await tempRoot();
+		const summary = await runJobsTypecheck({ scripts: [], snapshotRoot: root });
+		expect(summary).toMatchObject({
+			ok: true,
+			fileCount: 0,
+			errorCount: 0,
+			issues: [],
+			timedOut: false,
+			runnerError: null
+		});
+		expect(await readdir(root)).toEqual([]);
+	});
 
-	it('reports type errors with positions', async () => {
-		const dataDir = await tempDataDir();
-		await ensureJobsScaffold(dataDir);
-		await jobFile(
-			dataDir,
-			'bad.ts',
-			"const x: number = 'nope';\nexport default { run() { return x; } };\n"
-		);
-		const summary = await runJobsTypecheck({ dataDir });
+	it('materializes every row into a throwaway snapshot and locates errors in the user scripts', async () => {
+		const root = await tempRoot();
+		const rows = [
+			// Valid: compiles against the SDK facade.
+			scriptRow(
+				'good-task',
+				"import { type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext): void { ctx.logger.info('ok'); } };\n"
+			),
+			// Ordinary type error in the user script.
+			scriptRow(
+				'bad-types',
+				"const count: number = 'nope';\nexport default { run(): number { return count; } };\n"
+			),
+			// Import that the SDK facade does not export: the diagnostic must
+			// land on this file, not in the SDK sources.
+			scriptRow(
+				'bad-sdk',
+				"import { notAnSdkExport } from '#jobs-sdk';\nexport default { run() { return notAnSdkExport; } };\n"
+			)
+		];
+
+		let snapshotDir: string | null = null;
+		const summary = await runJobsTypecheck({
+			scripts: rows,
+			snapshotRoot: root,
+			onSnapshot: async (dir) => {
+				snapshotDir = dir;
+				// Materialized under the caller's root, with the full layout:
+				// loader scaffold + tsconfig + one module per row.
+				expect(dir.startsWith(root)).toBe(true);
+				expect((await readdir(dir)).sort()).toEqual([
+					'_sdk.d.ts',
+					'_sdk.runtime.ts',
+					'bad-sdk.ts',
+					'bad-types.ts',
+					'good-task.ts',
+					'package.json',
+					'tsconfig.json'
+				]);
+				const config = JSON.parse(await readFile(join(dir, 'tsconfig.json'), 'utf8'));
+				expect(config.include).toEqual(['./**/*.ts']);
+				// The runtime re-export is what would drag the repo graph in.
+				expect(config.exclude).toContain('_sdk.runtime.ts');
+			}
+		});
+
 		expect(summary.ok).toBe(false);
-		expect(summary.errorCount).toBeGreaterThanOrEqual(1);
-		const issue = summary.issues.find((entry) => entry.message.includes('TS2322'));
-		expect(issue?.file).toBe('bad.ts');
-		expect(issue?.line).toBe(1);
-	}, 60_000);
+		expect(summary.fileCount).toBe(3);
+		expect(summary.timedOut).toBe(false);
+		expect(summary.runnerError).toBeNull();
+		expect(summary.errorCount).toBeGreaterThanOrEqual(2);
+
+		const typeIssue = summary.issues.find((issue) => issue.file === 'bad-types.ts');
+		expect(typeIssue).toBeDefined();
+		expect(typeIssue?.line).toBe(1);
+		expect(typeIssue?.message).toContain('TS2322');
+
+		const sdkIssue = summary.issues.find((issue) => issue.file === 'bad-sdk.ts');
+		expect(sdkIssue).toBeDefined();
+		expect(sdkIssue?.line).toBe(1);
+		expect(sdkIssue?.message).toContain('TS2305');
+		expect(sdkIssue?.message).toContain('notAnSdkExport');
+
+		// Every diagnostic belongs to a user script; the facade (and the
+		// repository graph behind the runtime re-export) never enters the
+		// program, so no issue path can point at SDK sources.
+		expect(summary.issues.map((issue) => issue.file).sort()).toEqual([
+			'bad-sdk.ts',
+			'bad-types.ts'
+		]);
+		for (const issue of summary.issues) {
+			expect(issue.file).not.toMatch(/_sdk|jobs-sdk|src[\\/]lib/);
+		}
+
+		// The snapshot is gone once the run returns: no user source copy
+		// survives in the temp tree.
+		expect(snapshotDir).not.toBeNull();
+		expect(existsSync(snapshotDir ?? '')).toBe(false);
+		expect(await readdir(root)).toEqual([]);
+	}, 120_000);
+
+	it('reports a corrupt row as a runner error and leaves no snapshot', async () => {
+		const root = await tempRoot();
+		const corrupt: JobScriptRow = {
+			name: 'corrupt-task',
+			code: 'export default { run() {} };\n',
+			contentHash: '0'.repeat(64)
+		};
+
+		const summary = await runJobsTypecheck({ scripts: [corrupt], snapshotRoot: root });
+
+		expect(summary.ok).toBe(false);
+		expect(summary.fileCount).toBe(1);
+		expect(summary.errorCount).toBe(0);
+		expect(summary.issues).toEqual([]);
+		expect(summary.runnerError).toMatch(/integrity check/);
+		expect(await readdir(root)).toEqual([]);
+	});
 });
 
-describe('jobs.typecheck builtin wrapper (J-2 review: run-package coverage)', () => {
-	it('maps the service summary into the job result', async () => {
-		const dataDir = await tempDataDir();
-		await jobFile(
-			dataDir,
-			'good.ts',
-			"import { type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext): void { ctx.logger.info('ok'); } };\n"
-		);
-		const previous = process.env.DATA_DIR;
-		process.env.DATA_DIR = dataDir;
-		try {
-			const builtin = (await import('./builtin/jobs-typecheck')).default;
-			const summaries: Record<string, unknown>[] = [];
-			await builtin.run({
-				job: 'jobs.typecheck',
-				trigger: 'cli',
-				db: {} as never,
-				logger: { info: () => {}, warn: () => {}, error: () => {} },
-				summary: (data: Record<string, unknown>) =>
-					Object.assign(summaries[0] ?? (summaries[0] = {}), data)
-			} as never);
-			// One good file: `files` and `errors` must map distinctly: the
-			// all-zero fixture alone would let a files<->errors swap pass.
-			expect(summaries[0]).toMatchObject({
-				ok: true,
-				files: 1,
-				errors: 0,
-				timedOut: false,
-				runnerError: null
-			});
-		} finally {
-			if (previous === undefined) delete process.env.DATA_DIR;
-			else process.env.DATA_DIR = previous;
-		}
-	}, 60_000);
+describe('jobs.typecheck builtin wrapper (run-package coverage)', () => {
+	it('reads job_scripts through ctx.db and maps the summary into the job result', async () => {
+		const rows = [
+			scriptRow(
+				'good-task',
+				"import { type JobContext } from '#jobs-sdk';\nexport default { run(ctx: JobContext): void { ctx.logger.info('ok'); } };\n"
+			)
+		];
+		let selects = 0;
+		const db = {
+			select: () => {
+				selects += 1;
+				return { from: async () => rows };
+			}
+		} as unknown as JobsQueryable;
+
+		const builtin = (await import('./builtin/jobs-typecheck')).default;
+		const summaries: Record<string, unknown>[] = [];
+		await builtin.run({
+			job: 'jobs.typecheck',
+			trigger: 'cli',
+			db,
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			summary: (data: Record<string, unknown>) =>
+				Object.assign(summaries[0] ?? (summaries[0] = {}), data)
+		} as never);
+
+		// One good file: `files` and `errors` must map distinctly; the
+		// all-zero fixture alone would let a files<->errors swap pass.
+		expect(selects).toBe(1);
+		expect(summaries[0]).toMatchObject({
+			ok: true,
+			files: 1,
+			errors: 0,
+			issues: [],
+			timedOut: false,
+			runnerError: null
+		});
+	}, 120_000);
 });

@@ -58,7 +58,7 @@ describe('jobNameForUserFile', () => {
 		expect(jobNameForUserFile('../evil.ts')).toBeNull();
 	});
 
-	it('reserves new.ts so the /new route name never resolves as a job (J-3 review J3-1)', () => {
+	it('reserves new.ts so the /new route name never resolves as a job', () => {
 		// The write path rejects the name at the gate; this pins the READ
 		// path - a hand-placed new.ts must stay invisible to list/resolve/
 		// delete/drain.
@@ -242,8 +242,8 @@ describe('review fix batch: boundaries and load consistency', () => {
 	}, 20_000);
 });
 
-describe('review round 2: canonical names and IO error classes', () => {
-	it('refuses alias names at the resolver and the loader (D2)', async () => {
+describe('canonical names and IO error classes', () => {
+	it('refuses alias names at the resolver and the loader', async () => {
 		const dataDir = await tempDataDir();
 		await jobFile(dataDir, 'my-task.ts', 'export default { run() {} };\n');
 		await jobFile(dataDir, 'system-resources.ts', 'export default { run() {} };\n');
