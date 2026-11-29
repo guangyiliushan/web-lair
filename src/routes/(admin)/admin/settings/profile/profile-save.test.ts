@@ -41,6 +41,24 @@ vi.mock('$lib/server/config/options-registry', () => ({
 	getOption: vi.fn(async () => 'en'),
 	OPTION_LANGS: ['en', 'zh-cn', 'ja']
 }));
+// `load` reads the signed-in user's writer language with one `user` query.
+// The suite has no database, so answer exactly that chain with a fixed row.
+vi.mock('$lib/server/db', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/server/db')>();
+	interface Chain {
+		from: () => Chain;
+		where: () => Chain;
+		limit: () => Chain;
+		then: (resolve: (rows: { defaultLang: string }[]) => void) => void;
+	}
+	const chain: Chain = {
+		from: () => chain,
+		where: () => chain,
+		limit: () => chain,
+		then: (resolve) => resolve([{ defaultLang: 'zh-cn' }])
+	};
+	return { ...actual, db: { select: () => chain } };
+});
 vi.mock('$lib/server/services/owner-profile', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/server/services/owner-profile')>();
 	return {

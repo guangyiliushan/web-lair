@@ -43,7 +43,7 @@
 				<input
 					class="h-9 rounded-md border border-input bg-background px-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					bind:value={meta}
-					placeholder={`{title="核心逻辑" collapsed=3}`}
+					placeholder={`{title="Core logic" collapsed=3}`}
 				/>
 			</label>
 			<label class="grid gap-1 text-sm">

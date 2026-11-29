@@ -55,12 +55,6 @@ jobs:
     steps:
       - uses: $/.github/actions/setup
 
-      # Build-independent gate: manifest, files, deploy hooks, docs and
-      # package.json agree, and every runtime entry's import closure is
-      # node-pure (the runtime image has no tsx).
-      - name: entry contract
-        run: node scripts/check-entries.ts
-
       # `check` and `lint` never read the deploy shell scripts; a syntax error
       # would first surface in production. Both pathspecs are needed because
       # `deploy/**/*.sh` does not match the top-level files.
@@ -102,6 +96,14 @@ jobs:
       # later gate reads this one artifact.
       - name: build
         run: pnpm build
+
+      # Manifest, files, deploy hooks, docs and package.json agree, and every
+      # runtime entry's import closure is node-pure (the runtime image has no
+      # tsx). Must follow `build`: the closure walk reaches the generated
+      # Paraglide catalog through `options-registry`, so on a clean checkout a
+      # pre-build run reports that import unresolved.
+      - name: entry contract
+        run: node scripts/check-entries.ts
 
       - name: check
         run: pnpm check

@@ -72,13 +72,12 @@ jobs:
       - name: migrate scratch database
         run: pnpm db:migrate
 
-      # In dependency order (posts.category_id is NOT NULL): categories, the
-      # organization with its owner membership, default pages, job schedules.
+      # In dependency order (posts.category_id is NOT NULL): categories, default
+      # pages, job schedules. The organization follows the owner seed below.
       # The specs bootstrap their own accounts on top of this.
       - name: site bootstrap
         run: |
           pnpm ops site ensure-categories
-          pnpm ops site ensure-org
           pnpm ops site ensure-pages
           pnpm ops site ensure-schedules
 
@@ -104,6 +103,11 @@ jobs:
         env:
           OWNER_EMAIL: ci-owner@example.com
           OWNER_PASSWORD: ci-e2e-owner-pass
+
+      # Needs an owner row, and only seed-owner creates one (through the live
+      # API), so this cannot run in the pre-build bootstrap above.
+      - name: site organization
+        run: pnpm ops site ensure-org
 
       - name: overlay fixture bytes (rustfs)
         run: pnpm ops dev e2e-fixtures
