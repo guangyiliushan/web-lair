@@ -5,7 +5,9 @@ import { jobsDir, repoRoot, resolveDataDir } from './data-dir';
 
 describe('resolveDataDir', () => {
 	it('uses an absolute DATA_DIR as-is', () => {
-		expect(resolveDataDir({ DATA_DIR: 'D:/wl-data' })).toBe('D:/wl-data');
+		// A drive letter is only absolute on Windows; build one for this platform.
+		const absolute = join(repoRoot, 'wl-data');
+		expect(resolveDataDir({ DATA_DIR: absolute })).toBe(absolute);
 	});
 
 	it('resolves a relative DATA_DIR against cwd', () => {

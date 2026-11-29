@@ -36,6 +36,11 @@ env:
   # `vite build` evaluates auth.ts while prerendering and better-auth refuses
   # an empty secret. Not a credential; it signs only the CI scratch sessions.
   BETTER_AUTH_SECRET: build-time-placeholder-secret-000000
+  # The preview server refuses to boot without both keys (env-contract.ts);
+  # each value is base64 of 32 ASCII bytes, the validator's exact shape. CI-only
+  # placeholders: the scratch database is thrown away with the run.
+  SUPPRESSION_HMAC_KEY: Y2ktZTJlLXN1cHByZXNzaW9uLWhtYWMta2V5LTAwMDE=
+  SUBSCRIBE_TOKEN_SECRET: Y2ktZTJlLXN1YnNjcmliZS10b2tlbi1zZWNyZXQtMDE=
   RUSTFS_ENDPOINT: http://127.0.0.1:9000
   RUSTFS_ACCESS_KEY: ci-e2e-access
   RUSTFS_SECRET_KEY: ci-e2e-secret
