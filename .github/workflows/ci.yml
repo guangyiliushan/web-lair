@@ -188,6 +188,24 @@ jobs:
       # failed `build` (which skips the gates behind it) is reported too.
       - name: gate
         if: always()
+        # Outcomes arrive through `env` rather than inline `${{ }}` in the
+        # script: they are runner-generated enums, but zizmor cannot know that
+        # and flags every inline expansion in a run block.
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          DEPLOY_SCRIPTS: ${{ steps.deploy_scripts.outcome }}
+          GATUS: ${{ steps.gatus.outcome }}
+          ENV_EXAMPLE: ${{ steps.env_example.outcome }}
+          DB_BASELINE: ${{ steps.db_baseline.outcome }}
+          ENTRY_CONTRACT: ${{ steps.entry_contract.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          I18N: ${{ steps.i18n.outcome }}
+          UNIT_SERVER: ${{ steps.unit_server.outcome }}
+          BROWSER: ${{ steps.browser.outcome }}
+          UNIT_CLIENT: ${{ steps.unit_client.outcome }}
+          UNIT_JOBS: ${{ steps.unit_jobs.outcome }}
+          SCRIPTS: ${{ steps.scripts.outcome }}
         run: |
           set -u
           failed=0
@@ -202,18 +220,18 @@ jobs:
             printf '%s %s%s\n' "$mark" "$1" "$note"
             printf '| %s %s | %s |\n' "$mark" "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
           }
-          report 'build' "${{ steps.build.outcome }}"
-          report 'deploy scripts (syntax)' "${{ steps.deploy_scripts.outcome }}"
-          report 'gatus config' "${{ steps.gatus.outcome }}"
-          report '.env.example' "${{ steps.env_example.outcome }}"
-          report 'db baseline' "${{ steps.db_baseline.outcome }}"
-          report 'entry contract' "${{ steps.entry_contract.outcome }}"
-          report 'check' "${{ steps.check.outcome }}"
-          report 'lint' "${{ steps.lint.outcome }}"
-          report 'i18n catalog' "${{ steps.i18n.outcome }}"
-          report 'unit (server)' "${{ steps.unit_server.outcome }}"
-          report 'browser (chromium)' "${{ steps.browser.outcome }}"
-          report 'unit (client)' "${{ steps.unit_client.outcome }}"
-          report 'unit (jobs, isolated)' "${{ steps.unit_jobs.outcome }}"
-          report 'scripts' "${{ steps.scripts.outcome }}"
+          report 'build' "$BUILD"
+          report 'deploy scripts (syntax)' "$DEPLOY_SCRIPTS"
+          report 'gatus config' "$GATUS"
+          report '.env.example' "$ENV_EXAMPLE"
+          report 'db baseline' "$DB_BASELINE"
+          report 'entry contract' "$ENTRY_CONTRACT"
+          report 'check' "$CHECK"
+          report 'lint' "$LINT"
+          report 'i18n catalog' "$I18N"
+          report 'unit (server)' "$UNIT_SERVER"
+          report 'browser (chromium)' "$BROWSER"
+          report 'unit (client)' "$UNIT_CLIENT"
+          report 'unit (jobs, isolated)' "$UNIT_JOBS"
+          report 'scripts' "$SCRIPTS"
           exit "$failed"
