@@ -21,9 +21,12 @@ describe('math and footnote editing (batch B)', () => {
 			.poll(() => document.querySelectorAll('.rich-editor-math .katex').length, { timeout: 15_000 })
 			.toBeGreaterThan(0);
 
-		const inner = document.querySelector('.rich-editor-math-inner') as HTMLElement;
-		expect(inner).toBeTruthy();
-		await userEvent.click(inner);
+		// The edit handler sits on the host chip (inline-math-node.ts), so click
+		// that: on a headless runner the inner span's centre can land on the
+		// host's padding, which Playwright reports as an intercepted click.
+		const chip = document.querySelector('.rich-editor-math') as HTMLElement;
+		expect(chip).toBeTruthy();
+		await userEvent.click(chip);
 
 		// the dialog shows the current LaTeX source
 		const latexBox = document.querySelector('#math-latex') as HTMLTextAreaElement;

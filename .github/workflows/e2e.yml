@@ -36,11 +36,6 @@ env:
   # `vite build` evaluates auth.ts while prerendering and better-auth refuses
   # an empty secret. Not a credential; it signs only the CI scratch sessions.
   BETTER_AUTH_SECRET: build-time-placeholder-secret-000000
-  # The preview server refuses to boot without both keys (env-contract.ts);
-  # each value is base64 of 32 ASCII bytes, the validator's exact shape. CI-only
-  # placeholders: the scratch database is thrown away with the run.
-  SUPPRESSION_HMAC_KEY: Y2ktZTJlLXN1cHByZXNzaW9uLWhtYWMta2V5LTAwMDE=
-  SUBSCRIBE_TOKEN_SECRET: Y2ktZTJlLXN1YnNjcmliZS10b2tlbi1zZWNyZXQtMDE=
   RUSTFS_ENDPOINT: http://127.0.0.1:9000
   RUSTFS_ACCESS_KEY: ci-e2e-access
   RUSTFS_SECRET_KEY: ci-e2e-secret
@@ -98,6 +93,12 @@ jobs:
       - name: build + preview
         run: |
           pnpm build
+          # reuseExistingServer makes Playwright skip webServer.env for this
+          # hand-started preview, so export the same test keys the specs hash
+          # with (PREVIEW_ENV is the single source; see e2e/test-keys.ts).
+          node --input-type=module -e "import('./e2e/test-keys.ts').then(m => { for (const [k, v] of Object.entries(m.PREVIEW_ENV)) console.log(k + '=' + JSON.stringify(v)) })" \
+            > "$RUNNER_TEMP/preview.env"
+          set -a; . "$RUNNER_TEMP/preview.env"; set +a
           pnpm preview > "$RUNNER_TEMP/preview.log" 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://localhost:4173/ >/dev/null && exit 0
