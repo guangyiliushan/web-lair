@@ -54,10 +54,10 @@ jobs:
           base="https://github.com/rhysd/actionlint/releases/download/v1.7.12"
           tmp="$RUNNER_TEMP/actionlint"
           mkdir -p "$tmp"
-          curl -fsSL -o "$tmp/actionlint.tar.gz" "$base/actionlint_1.7.12_linux_amd64.tar.gz"
+          curl -fsSL -o "$tmp/actionlint_1.7.12_linux_amd64.tar.gz" "$base/actionlint_1.7.12_linux_amd64.tar.gz"
           curl -fsSL -o "$tmp/checksums.txt" "$base/actionlint_1.7.12_checksums.txt"
           grep ' actionlint_1.7.12_linux_amd64.tar.gz$' "$tmp/checksums.txt" | (cd "$tmp" && sha256sum -c -)
-          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          tar -xzf "$tmp/actionlint_1.7.12_linux_amd64.tar.gz" -C "$tmp" actionlint
           "$tmp/actionlint" -color
       # zizmor audits the workflows and the composite action for unsafe
       # permissions, credential leaks and unpinned references.
