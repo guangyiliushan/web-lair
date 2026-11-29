@@ -7,7 +7,7 @@ import { TEST_SECRETS_KEY } from './test-keys';
 /**
  * Shared acceptance-test plumbing (comment P3a review follow-up): the docker
  * psql shim, the Valkey helpers and the rate-gated auth API post were copied
- * between e2e/comment-p3a.e2e.ts and e2e/admin-2fa.e2e.ts - and had already
+ * between e2e/comment-thread.e2e.ts and e2e/admin-2fa.e2e.ts - and had already
  * drifted (the comment version grew a 429 retry the 2FA version lacked). One
  * home for both specs so they cannot drift again.
  */

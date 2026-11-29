@@ -122,7 +122,7 @@ describe('extractOpenGraph', () => {
 	});
 });
 
-describe('import-url hardening (review 2026-10-08)', () => {
+describe('import-url hardening', () => {
 	function chunkedResponse(chunks: Uint8Array[]): Response {
 		const stream = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -322,7 +322,7 @@ describe('import-url hardening (review 2026-10-08)', () => {
 	});
 });
 
-describe('extractOpenGraph depth hardening (nine-dimension round)', () => {
+describe('extractOpenGraph depth hardening', () => {
 	it('extracts OG from deeply nested markup without a stack overflow', () => {
 		// 6k deep: the recursive visit blew up at ~5k (audit probe); parse
 		// cost stays ~0.2s so the case holds up under full-suite load.

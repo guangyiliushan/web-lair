@@ -46,7 +46,7 @@ describe('webhookHeaders', () => {
 		);
 	});
 
-	it('carries the current and previous signatures during a rotation (W2.6)', () => {
+	it('carries the current and previous signatures during a rotation', () => {
 		const headers = webhookHeaders('whsec_bmV3', 'delivery-2', 1700000000, '{"x":1}', [
 			'whsec_b2xk'
 		]);

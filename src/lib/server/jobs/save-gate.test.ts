@@ -123,7 +123,7 @@ describe('runSaveGate', { timeout: 60_000 }, () => {
 	});
 });
 
-describe('canonical name mapping (J-2 review F1)', { timeout: 60_000 }, () => {
+describe('canonical name mapping', { timeout: 60_000 }, () => {
 	it('rejects names that would live under a different identity', () => {
 		expect(checkJobName('my.job')).not.toEqual([]);
 		expect(checkJobName('jobs-prune')).not.toEqual([]);
@@ -146,7 +146,7 @@ describe('canonical name mapping (J-2 review F1)', { timeout: 60_000 }, () => {
 	});
 });
 
-describe('dynamic imports and CJS residue (J-2 review F3/F6)', { timeout: 60_000 }, () => {
+describe('dynamic imports and CJS residue', { timeout: 60_000 }, () => {
 	it('rejects dynamic imports outside the allowlist, with a position', async () => {
 		const report = await runSaveGate({
 			name: 'dyn-bad',
@@ -190,7 +190,7 @@ describe('dynamic imports and CJS residue (J-2 review F3/F6)', { timeout: 60_000
 		expect(report.errors.filter((error) => error.source === 'runtime')).toEqual([]);
 	});
 
-	it('rejects substring lookalikes of the SDK specifier (review round 2, D3)', async () => {
+	it('rejects substring lookalikes of the SDK specifier', async () => {
 		const report = await runSaveGate({
 			name: 'evil-substr',
 			code: "import z from 'evil#jobs-sdk';\nimport y from '#jobs-sdk/x';\nexport default { run() {} };\n"
@@ -199,7 +199,7 @@ describe('dynamic imports and CJS residue (J-2 review F3/F6)', { timeout: 60_000
 		expect(lint.map((error) => error.line)).toEqual([1, 2]);
 	});
 
-	it('flags exactly the CJS residue sites, not names or type positions (review round 2, D4)', async () => {
+	it('flags exactly the CJS residue sites, not names or type positions', async () => {
 		const clean = await runSaveGate({
 			name: 'residue-names',
 			code: [

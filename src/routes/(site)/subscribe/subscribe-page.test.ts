@@ -173,7 +173,7 @@ describe('subscribe action', () => {
 		expect(discardMock).not.toHaveBeenCalled();
 	});
 
-	it('mails the stable opt-out token when the service issues one (F-05)', async () => {
+	it('mails the stable opt-out token when the service issues one', async () => {
 		requestSubscriptionMock.mockResolvedValueOnce({
 			kind: 'pending',
 			token: 'tok_confirm',

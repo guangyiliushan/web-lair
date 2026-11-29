@@ -281,7 +281,7 @@ describe('visibleCommentCondition', () => {
 });
 
 describe('assembleThreads', () => {
-	it('renders a country only when the site and the commenter both opted in (W6.2)', () => {
+	it('renders a country only when the site and the commenter both opted in', () => {
 		const root = row({ id: 'r1', countryCode: 'US', meta: { showCountry: true } });
 		const reply = row({
 			id: 'p1',
@@ -433,14 +433,14 @@ describe('assembleThreads', () => {
 });
 
 describe('loadThreads', () => {
-	it('pins the spec literals (grill Q6 / spec §1)', () => {
+	it('pins the spec literals (spec §1)', () => {
 		expect(THREAD_ROOT_LIMIT).toBe(200);
 		expect(THREAD_REPLY_LIMIT).toBe(500);
 		expect(COMMENT_MAX_LENGTH).toBe(2000);
 		expect(COMMENT_RATE_LIMIT).toEqual({ limit: 2, windowSeconds: 60 });
 	});
 
-	it('reads roots then replies, with the grill caps plus the probe row', async () => {
+	it('reads roots then replies, with the caps plus the probe row', async () => {
 		state.selectQueue = [
 			[row({ id: 'r1' })],
 			[row({ id: 'p1', parentCommentId: 'r1', rootCommentId: 'r1' })]
@@ -495,7 +495,7 @@ describe('loadThreads', () => {
 		expect(render(repliesWhere).sql).toContain('"comments"."is_deleted" = ');
 	});
 
-	it('filters page roots and replies to the current language plus NULL (W5)', async () => {
+	it('filters page roots and replies to the current language plus NULL', async () => {
 		state.selectQueue = [
 			[row({ id: 'r1', lang: 'ja' })],
 			[row({ id: 'p1', parentCommentId: 'r1', rootCommentId: 'r1', lang: 'ja' })]
@@ -516,7 +516,7 @@ describe('loadThreads', () => {
 		expect(render(state.wheres[0]?.[0]).sql).not.toContain('"comments"."lang"');
 	});
 
-	it('forwards the page language into anchor resolution (W5 wiring)', async () => {
+	it('forwards the page language into anchor resolution', async () => {
 		const blocks = collectAnchorBlocks({
 			type: 'root',
 			children: [
@@ -575,7 +575,7 @@ describe('submitComment', () => {
 		expect(state.inserts).toHaveLength(0);
 	});
 
-	it('rejects every new comment when the site-wide switch is off (W6.1)', async () => {
+	it('rejects every new comment when the site-wide switch is off', async () => {
 		optionState.commentsEnabled = false;
 		const result = await submitComment(input());
 		expect(result).toEqual({ kind: 'disabled' });
@@ -585,7 +585,7 @@ describe('submitComment', () => {
 		expect(getOptionMock).toHaveBeenCalledWith('comments.enabled');
 	});
 
-	it('fails CLOSED when the per-IP limiter store is down (W6.10)', async () => {
+	it('fails CLOSED when the per-IP limiter store is down', async () => {
 		const cache = fakeStore(async () => {
 			throw new Error('valkey down');
 		});
@@ -593,7 +593,7 @@ describe('submitComment', () => {
 		expect(state.inserts).toHaveLength(0);
 	});
 
-	it('throttles an address over its own budget (W6.10)', async () => {
+	it('throttles an address over its own budget', async () => {
 		const keys: string[] = [];
 		const cache = fakeStore(async (key) => {
 			keys.push(key);
@@ -705,7 +705,7 @@ describe('submitComment', () => {
 		expect(values.meta).toBeNull();
 	});
 
-	it('enqueues one comment.pending event inside the comment transaction (M6 P5)', async () => {
+	it('enqueues one comment.pending event inside the comment transaction', async () => {
 		state.selectQueue = [[{ id: TARGET, allowComment: true }]];
 		state.insertResults = [[{ id: 'new-pending', state: 'pending' }]];
 		await submitComment(input());
@@ -742,7 +742,7 @@ describe('submitComment', () => {
 		expect(result).toEqual({ kind: 'created', id: 'new-kept', state: 'pending' });
 	});
 
-	it('stores country/region only with privacy + collectCountry on (W6.2)', async () => {
+	it('stores country/region only with privacy + collectCountry on', async () => {
 		optionState.privacy = {
 			enabled: true,
 			collectCountry: true,
@@ -780,7 +780,7 @@ describe('submitComment', () => {
 		expect(values.meta).toBeNull();
 	});
 
-	it('blocks a request address matching a configured CIDR (W6.2)', async () => {
+	it('blocks a request address matching a configured CIDR', async () => {
 		optionState.privacy = {
 			enabled: true,
 			collectCountry: false,
@@ -1028,7 +1028,7 @@ describe('submitComment', () => {
 	});
 });
 
-describe('submitComment note targets (N1)', () => {
+describe('submitComment note targets', () => {
 	function noteInput(overrides: Record<string, unknown> = {}) {
 		return {
 			targetType: 'note' as const,
@@ -1126,7 +1126,7 @@ describe('submitComment note targets (N1)', () => {
 	});
 });
 
-describe('submitComment page targets (P4 mount)', () => {
+describe('submitComment page targets (mount)', () => {
 	function pageInput(overrides: Record<string, unknown> = {}) {
 		return {
 			targetType: 'page' as const,
@@ -1572,7 +1572,7 @@ describe('deleteComment', () => {
 		expect(state.updates[0].values).not.toHaveProperty('state');
 	});
 
-	it('withdraws the pending-review alert once the comment is retracted (M6-07)', async () => {
+	it('withdraws the pending-review alert once the comment is retracted', async () => {
 		state.updateResults = [[{ id: ROW_ID }]];
 		await deleteComment({ commentId: ROW_ID, user: { id: VIEWER, emailVerified: true }, now: NOW });
 		expect(withdrawMock).toHaveBeenCalledWith(expect.anything(), ROW_ID);

@@ -50,7 +50,7 @@ describe('sdkRuntimeSpecifier', () => {
 		}
 	);
 
-	it('escapes the re-export specifier so quoted paths stay parseable (review D5)', () => {
+	it('escapes the re-export specifier so quoted paths stay parseable', () => {
 		const target = "D:/my 'repo/src/lib/server/jobs/jobs-sdk.ts";
 		const spec = sdkRuntimeSpecifier('D:/wl-data/jobs', target);
 		expect(spec.startsWith('file:///')).toBe(true);

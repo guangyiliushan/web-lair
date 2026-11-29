@@ -19,7 +19,7 @@ import { expectNoCriticalAxe } from './support';
 
 test.use(zhCnLocale);
 
-test.describe('micro C2 routes', () => {
+test.describe('routes', () => {
 	test('renamed and new content routes answer 200 under the locale prefix', async ({ page }) => {
 		for (const path of ['/zh-cn/quotes', '/zh-cn/thoughts', '/zh-cn/moments']) {
 			const response = await page.goto(path);
@@ -42,7 +42,7 @@ test.describe('micro C2 routes', () => {
 	});
 });
 
-test.describe('micro C2 navigation', () => {
+test.describe('navigation', () => {
 	test('top nav links 微记 to the localized moments route', async ({ page }) => {
 		await page.goto('/');
 		const nav = page.getByRole('navigation', { name: 'Main navigation' });

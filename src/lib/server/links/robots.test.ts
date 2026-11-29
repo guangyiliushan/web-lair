@@ -178,7 +178,7 @@ describe('robots oracle (§4.7)', () => {
 	});
 });
 
-describe('robots hardening + Google precedence (review batch 2026-10-06)', () => {
+describe('robots hardening + Google precedence', () => {
 	it('Google ties: /page vs /*.ph on /page.php5 -> allow; /*.htm (longer) wins on /page.htm', () => {
 		expect(
 			evaluateRobots(

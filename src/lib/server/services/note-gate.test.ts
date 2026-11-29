@@ -175,7 +175,7 @@ describe('note-gate configuration', () => {
 		expect(await noteGateTtlSeconds()).toBe(30 * 86400);
 	});
 
-	it('follows a changed TTL instead of pinning the default (W6.6)', async () => {
+	it('follows a changed TTL instead of pinning the default', async () => {
 		gateState.ttlDays = 7;
 		try {
 			expect(await noteGateTtlSeconds()).toBe(7 * 86400);
@@ -193,7 +193,7 @@ describe('note-gate configuration', () => {
 	});
 });
 
-describe('note-gate auth secret selection (W2.11 / T4-B)', () => {
+describe('note-gate auth secret selection', () => {
 	const getEnv = (values: Record<string, string>) => (name: string) => values[name];
 
 	it('falls back to BETTER_AUTH_SECRET when no keyring is set', () => {

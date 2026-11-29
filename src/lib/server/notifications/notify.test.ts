@@ -10,7 +10,7 @@ const event = {
 	body: 'disk /data at 91%. Mount: /data.'
 };
 
-describe('notify() seam (M6 P4)', () => {
+describe('notify() seam', () => {
 	it('logs through the default sink and reports no delivery', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		await expect(notify(event)).resolves.toBe('skipped');

@@ -13,7 +13,7 @@ import { approveQueueRow, bootstrapReader, psql, valkeyDel } from './support';
  * Serial chain against the production preview and the live database;
  * fixtures are namespaced `e2e-p4` and removed in teardown. Reader writes
  * share the 60s<=2 comment window, which the chain clears between steps (the
- * window itself is comment-p3a's case) so it cannot eat itself.
+ * window itself is the thread spec's case) so it cannot eat itself.
  */
 const CATEGORY = '00000000-0000-7000-8000-0000000000f1';
 const POST = '00000000-0000-7000-8000-0000000000f2';

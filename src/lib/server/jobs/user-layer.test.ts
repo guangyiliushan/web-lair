@@ -95,7 +95,7 @@ describe('resolveJobDefinition', () => {
 		expect(await resolveJobDefinition('ghost.job', dataDir)).toBeNull();
 	});
 
-	it('gives user-only jobs the R1-2 defaults', async () => {
+	it('gives user-only jobs the defaults', async () => {
 		const dataDir = await tempDataDir();
 		await jobFile(dataDir, 'my-task.ts', 'export default { run() {} };\n');
 		const definition = await resolveJobDefinition('my-task', dataDir);
@@ -203,7 +203,7 @@ describe('createJobLoader (plain Node child)', () => {
 	}, 20_000);
 });
 
-describe('review fix batch: boundaries and load consistency', () => {
+describe('boundaries and load consistency', () => {
 	it('pins the timeout_ms boundaries inclusively at both ends', async () => {
 		const dataDir = await tempDataDir();
 		await jobFile(dataDir, 'my-task.ts', 'export default { run() {} };\n');

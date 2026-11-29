@@ -101,7 +101,7 @@ test('Site identity/favicon save and read back; owner controls render', async ({
 	).toHaveCount(0);
 });
 
-test('Search indexing is read-only, real routes only (W10.2)', async ({ page, request }) => {
+test('Search indexing is read-only, real routes only', async ({ page, request }) => {
 	const response = await page.goto('/admin/settings/site');
 	expect(response?.status()).toBe(200);
 

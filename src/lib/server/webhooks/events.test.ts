@@ -42,7 +42,7 @@ describe('WEBHOOK_EVENT_ROSTER', () => {
 		}
 	});
 
-	it('producer call sites stay inside the roster (source scan, review round-1)', async () => {
+	it('producer call sites stay inside the roster (source scan)', async () => {
 		// The literal-string emitters under these roots must all be roster
 		// members; a new producer event that forgets the roster turns red.
 		// (Single- and double-quoted literals; widened quotes.

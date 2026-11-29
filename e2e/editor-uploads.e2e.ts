@@ -278,7 +278,7 @@ test('uploads through the assets tab: @full level, dims in the markdown, anonymo
 	await anon.close();
 });
 
-test('pastes three files at once: three uploads, three insertions (Q10)', async ({ page }) => {
+test('pastes three files at once: three uploads, three insertions', async ({ page }) => {
 	await openEditor(page);
 	const editor = page.getByRole('textbox', { name: '输入正文...' });
 	await editor.click();
@@ -338,7 +338,7 @@ test('drops a file through the same pipeline', async ({ page }) => {
 	expect(draftPayload()).toContain('![e2e-drop-one]');
 });
 
-test('searches the assets source, shows the miss copy, and non-admins stay out (Q12)', async ({
+test('searches the assets source, shows the miss copy, and non-admins stay out', async ({
 	page,
 	browser
 }) => {

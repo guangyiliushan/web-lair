@@ -8,7 +8,7 @@ import {
 	planWebhookRetry
 } from './retry';
 
-describe('webhook response classification (W9.4)', () => {
+describe('webhook response classification', () => {
 	it('2xx succeeds', () => {
 		expect(classifyWebhookResponse(200)).toBe('success');
 		expect(classifyWebhookResponse(204)).toBe('success');
@@ -39,7 +39,7 @@ describe('webhook response classification (W9.4)', () => {
 	});
 });
 
-describe('webhook backoff (W9.4)', () => {
+describe('webhook backoff', () => {
 	const noJitter = () => 0.5;
 
 	it('doubles from the one-minute base', () => {

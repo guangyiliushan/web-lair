@@ -65,7 +65,7 @@ describe('parseProjectsCliArgs', () => {
 		if (!result.ok) expect(result.error).toContain('expects a value');
 	});
 
-	it('never swallows a following flag as a value (review 2026-10-08)', () => {
+	it('never swallows a following flag as a value', () => {
 		const result = parseProjectsCliArgs(['--account', '--dry-run']);
 		expect(result.ok).toBe(false);
 		if (!result.ok) expect(result.error).toContain('expects a value');

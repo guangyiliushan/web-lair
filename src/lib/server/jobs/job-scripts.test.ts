@@ -225,7 +225,7 @@ describe('saveScript', { timeout: 30_000 }, () => {
 		}
 	});
 
-	it('rejects alias names that would shadow a builtin module file (review F1)', async () => {
+	it('rejects alias names that would shadow a builtin module file', async () => {
 		const dataDir = await tempDataDir();
 		const { db } = makeDb();
 		const result = await saveScript({
@@ -279,7 +279,7 @@ describe('saveScript', { timeout: 30_000 }, () => {
 		expect(await readFile(join(dataDir, 'jobs', 'my-task.ts'), 'utf8')).toBe(updated);
 	});
 
-	it('serializes concurrent saves: exactly one wins, the other conflicts (review R01)', async () => {
+	it('serializes concurrent saves: exactly one wins, the other conflicts', async () => {
 		const dataDir = await tempDataDir();
 		// Pre-create the scaffold so a mutant fingerprint cannot land on the
 		// scaffold's pid-named tmp rename before the save race.
@@ -427,7 +427,7 @@ describe('revertToBuiltin', () => {
 		});
 	});
 
-	it('finishes a crashed revert when only the sidecar survives (review F-1)', async () => {
+	it('finishes a crashed revert when only the sidecar survives', async () => {
 		const dataDir = await tempDataDir();
 		const { db, auditRows } = makeDb();
 		await jobFile(
@@ -442,7 +442,7 @@ describe('revertToBuiltin', () => {
 		expect(auditRows[0]).toMatchObject({ event: 'job.revert' });
 	});
 
-	it('cleans a malformed orphan sidecar on retry (round 3, P3-7)', async () => {
+	it('cleans a malformed orphan sidecar on retry', async () => {
 		const dataDir = await tempDataDir();
 		const { db } = makeDb();
 		await jobFile(dataDir, '.meta/system-resources.json', 'not json');
@@ -454,7 +454,7 @@ describe('revertToBuiltin', () => {
 		expect(await exists(join(dataDir, 'jobs', '.meta', 'system-resources.json'))).toBe(false);
 	});
 
-	it('keeps the guard branch a no-op when the orphan sidecar cannot be removed (round 4)', async () => {
+	it('keeps the guard branch a no-op when the orphan sidecar cannot be removed', async () => {
 		const dataDir = await tempDataDir();
 		const { db, auditRows } = makeDb();
 		// No user file (the crashed-revert shape) and the sidecar path is a
@@ -469,7 +469,7 @@ describe('revertToBuiltin', () => {
 		expect(auditRows).toEqual([]);
 	});
 
-	it('tolerates a sidecar rm failure on the revert path (round 3, M10b)', async () => {
+	it('tolerates a sidecar rm failure on the revert path', async () => {
 		const dataDir = await tempDataDir();
 		const { db, auditRows } = makeDb();
 		await jobFile(dataDir, 'system-resources.ts', VALID_CODE);
@@ -515,7 +515,7 @@ describe('deleteUserJob', () => {
 		expect(outerTxCalls).toHaveBeenCalled(); // the business tx itself
 	});
 
-	it('keeps the file until the transaction commits: a failed tx is retryable (review R06)', async () => {
+	it('keeps the file until the transaction commits: a failed tx is retryable', async () => {
 		const dataDir = await tempDataDir();
 		await jobFile(dataDir, 'my-task.ts', VALID_CODE);
 		const failing = makeDb({ transactionThrows: true });
@@ -545,7 +545,7 @@ describe('deleteUserJob', () => {
 		expect(await exists(join(dataDir, 'jobs', 'system-resources.ts'))).toBe(true);
 	});
 
-	it('refuses aliases so no other job or fork file can be hit (review round 2, D1)', async () => {
+	it('refuses aliases so no other job or fork file can be hit', async () => {
 		const dataDir = await tempDataDir();
 		const { db } = makeDb();
 		await jobFile(dataDir, 'my-task.ts', VALID_CODE);
@@ -560,7 +560,7 @@ describe('deleteUserJob', () => {
 		expect(await exists(join(dataDir, 'jobs', 'jobs-prune.ts'))).toBe(true);
 	});
 
-	it('removes the sidecar with the file and converges from an orphan sidecar (D7/DB-01)', async () => {
+	it('removes the sidecar with the file and converges from an orphan sidecar', async () => {
 		const dataDir = await tempDataDir();
 		const { db, auditRows } = makeDb({ scheduleRows: [{ id: 's1' }] });
 		await jobFile(dataDir, 'my-task.ts', VALID_CODE);
@@ -579,7 +579,7 @@ describe('deleteUserJob', () => {
 		expect(auditRows).toHaveLength(1); // the ghost cleanup writes no audit row
 	});
 
-	it('stays not-user-job when the orphan sidecar cannot be removed (round 4)', async () => {
+	it('stays not-user-job when the orphan sidecar cannot be removed', async () => {
 		const dataDir = await tempDataDir();
 		const { db, auditRows } = makeDb();
 		// No file + directory-shaped sidecar: the guard's rm fails, the call
@@ -591,7 +591,7 @@ describe('deleteUserJob', () => {
 		expect(auditRows).toEqual([]);
 	});
 
-	it('tolerates a sidecar rm failure after the commit (round 3, M10)', async () => {
+	it('tolerates a sidecar rm failure after the commit', async () => {
 		const dataDir = await tempDataDir();
 		const { db } = makeDb();
 		await jobFile(dataDir, 'my-task.ts', VALID_CODE);

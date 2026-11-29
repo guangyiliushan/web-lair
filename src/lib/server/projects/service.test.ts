@@ -87,7 +87,7 @@ describe('projects service invariants', () => {
 	});
 });
 
-describe('projects service URL ownership (nine-dimension round)', () => {
+describe('projects service URL ownership', () => {
 	it('omits projectUrl for four-platform rows (sync owns the column)', async () => {
 		dbMock.state.setValues.length = 0;
 		dbMock.state.updateReturn = [{ id: 'row-1' }];

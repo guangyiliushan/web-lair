@@ -280,7 +280,7 @@ describe('readTrafficSnapshot', () => {
 	});
 });
 
-describe('PV semantics (T6.4)', () => {
+describe('PV semantics', () => {
 	it.each([
 		['/', true],
 		['/posts/hello', true],

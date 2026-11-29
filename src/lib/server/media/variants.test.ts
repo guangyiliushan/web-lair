@@ -18,7 +18,7 @@ async function solid(width: number, height: number): Promise<Buffer> {
 }
 
 describe('processImage (ledger §21 pipeline)', { timeout: 30_000 }, () => {
-	it('keeps aspect ratios and never enlarges (T8: landscape / portrait / square / panorama)', async () => {
+	it('keeps aspect ratios and never enlarges (landscape / portrait / square / panorama)', async () => {
 		const cases: Array<{ w: number; h: number }> = [
 			{ w: 800, h: 600 },
 			{ w: 600, h: 800 },
@@ -101,7 +101,7 @@ describe('processImage (ledger §21 pipeline)', { timeout: 30_000 }, () => {
 		}
 	});
 
-	it('decodes HEIC through the WASM path (T7) and yields the full chain', async () => {
+	it('decodes HEIC through the WASM path and yields the full chain', async () => {
 		const heic = await readFile(HEIC_FIXTURE);
 		expect(isHeic(heic)).toBe(true);
 		expect(isHeic(await solid(4, 4))).toBe(false);
@@ -119,7 +119,7 @@ describe('processImage (ledger §21 pipeline)', { timeout: 30_000 }, () => {
 		expect(out.palette.dominant).toHaveLength(3);
 	});
 
-	it('rejects HEIC decodes above the 100MP budget (round-1 guard, round-3 teeth)', async () => {
+	it('rejects HEIC decodes above the 100MP budget', async () => {
 		vi.mocked(isHeic).mockReturnValueOnce(true);
 		vi.mocked(decodeHeic).mockResolvedValueOnce({
 			width: 12_000,

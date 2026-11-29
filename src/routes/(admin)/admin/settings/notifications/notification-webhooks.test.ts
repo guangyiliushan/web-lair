@@ -484,7 +484,7 @@ describe('notification webhooks retry', () => {
 	});
 });
 
-describe('notification webhook endpoint CRUD (SY S2)', () => {
+describe('notification webhook endpoint CRUD', () => {
 	const validForm = {
 		name: 'ops',
 		payloadUrl: 'https://example.com/hook',
@@ -577,7 +577,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(state.insertValues).toHaveLength(0);
 	});
 
-	it('create soft-rejects a duplicate name (case-insensitive, G3)', async () => {
+	it('create soft-rejects a duplicate name (case-insensitive)', async () => {
 		state.selectQueue.push([{ id: 'existing' }]);
 		const { result } = await callAction('create', validForm);
 		expect(result).toMatchObject({ status: 400, data: { op: 'create' } });
@@ -651,7 +651,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect((state.insertValues[0] as { events: string[] }).events).toEqual(['job.run']);
 	});
 
-	it('create refuses an empty event selection (nine-dimension DB-01: silent black hole)', async () => {
+	it('create refuses an empty event selection (silent black hole)', async () => {
 		const { result } = await callAction('create', { ...validForm, events: [] });
 		expect(result).toMatchObject({ status: 400, data: { op: 'create' } });
 		expect(state.insertValues).toHaveLength(0);
@@ -707,7 +707,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(updatePayload).toMatchObject({ webhookId: WEBHOOK_ID, host: 'example.com' });
 	});
 
-	it('update stores the normalized href like create (round-2 SYT-4)', async () => {
+	it('update stores the normalized href like create', async () => {
 		state.selectQueue.push([]);
 		await callAction('update', {
 			...validForm,
@@ -838,7 +838,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect(state.insertValues).toHaveLength(0);
 	});
 
-	it('accepts exactly-at-the-boundary name and url (nine-dimension SYF-1)', async () => {
+	it('accepts exactly-at-the-boundary name and url', async () => {
 		state.insertRows = [{ id: WEBHOOK_ID }];
 		const longUrl = 'https://example.com/' + 'a'.repeat(2048 - 'https://example.com/'.length);
 		expect(longUrl).toHaveLength(2048);
@@ -852,7 +852,7 @@ describe('notification webhook endpoint CRUD (SY S2)', () => {
 		expect((state.insertValues[0] as { payloadUrl: string }).payloadUrl).toBe(longUrl);
 	});
 
-	it('maps a 23514 CHECK violation to a 400 instead of an unhandled 500 (round-2 N1)', async () => {
+	it('maps a 23514 CHECK violation to a 400 instead of an unhandled 500', async () => {
 		state.insertError = Object.assign(new Error('check violation'), { code: '23514' });
 		const created = await callAction('create', validForm);
 		expect(created.result).toMatchObject({ status: 400, data: { op: 'create' } });

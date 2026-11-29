@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readMigrationFolders } from '$lib/server/db/migration-folders';
 import { normalizeSchema, scanAuthTableMutations, schemaDrift } from './auth-schema-guard.ts';
 
-describe('auth schema migration scan (H1)', () => {
+describe('auth schema migration scan', () => {
 	it('rejects ALTER/DROP/index statements that target a generated table', () => {
 		expect(scanAuthTableMutations('alter table "user" add column x text;')).toHaveLength(1);
 		expect(scanAuthTableMutations('ALTER TABLE session DROP COLUMN token;')).toHaveLength(1);
@@ -48,7 +48,7 @@ describe('auth schema migration scan (H1)', () => {
 	});
 });
 
-describe('schema drift (H1)', () => {
+describe('schema drift', () => {
 	it('ignores line endings and trailing whitespace', () => {
 		expect(schemaDrift('a\r\nb  \r\n', 'a\nb\n')).toBeNull();
 		expect(normalizeSchema('a\r\nb  \r\n')).toBe('a\nb\n');

@@ -400,7 +400,7 @@ test('creating an md page end-to-end: dual locale, save, publish, render', async
 	).toBeVisible();
 });
 
-test('a never-published placeholder reopens in the draft editor (B1)', async ({ page }) => {
+test('a never-published placeholder reopens in the draft editor', async ({ page }) => {
 	await page.goto('/admin/pages');
 	await expect(async () => {
 		await page.getByRole('button', { name: '新建' }).click();
@@ -474,17 +474,17 @@ test('a malformed id answers 404 instead of crashing', async ({ page }) => {
 	await expect(page.getByText('页面不存在')).toBeVisible();
 });
 
-test('T11 · an unknown slug answers 404', async ({ page }) => {
+test('an unknown slug answers 404', async ({ page }) => {
 	const response = await page.goto('/zh-cn/e2e-admin-no-such-page');
 	expect(response?.status()).toBe(404);
 });
 
-test('T11 · an external entry 404s at its own slug (menu link only)', async ({ page }) => {
+test('an external entry 404s at its own slug (menu link only)', async ({ page }) => {
 	const response = await page.goto('/zh-cn/e2e-admin-link');
 	expect(response?.status()).toBe(404);
 });
 
-test('T11 · a page row colliding with a code route never shadows it', async ({ page }) => {
+test('a page row colliding with a code route never shadows it', async ({ page }) => {
 	// The row is injected through raw SQL on purpose: the reserved list keeps
 	// `photos` out of reach for every editor path, and the read-side order
 	// (file routes above the dynamic [slug]) is exactly what this pins.

@@ -13,7 +13,7 @@ import { psql } from './support';
  * pinned-card, excerpt teeth), the missing-language 404 hint (visible
  * languages only), scheduled-in-future invisibility, a content-page language
  * switch with exactly one document navigation, and the canonical chrome
- * links; the SPA canonicalisation path lives in post-p3b-pages. Fixtures are
+ * links; the SPA canonicalisation path lives in the taxonomy spec. Fixtures are
  * `e2e-p3a%` slugs on the shared dev database, cleaned in beforeAll/afterAll.
  */
 
@@ -91,7 +91,7 @@ async function openSwitcher(page: Page, label: string) {
 	}).toPass({ timeout: 20000 });
 }
 
-test.describe('P3-a routing nails', () => {
+test.describe('routing nails', () => {
 	test('the homepage serves 200 (cookie-driven, exempt)', async ({ page }) => {
 		const response = await page.goto('/');
 		expect(response?.status()).toBe(200);
@@ -310,7 +310,7 @@ test.describe('P3-a routing nails', () => {
 	});
 });
 
-test.describe('P3-a read side', () => {
+test.describe('read side', () => {
 	test('the list shows visible posts of the locale only, with pinned card', async ({ page }) => {
 		const response = await page.goto('/en/posts');
 		expect(response?.status()).toBe(200);
@@ -403,7 +403,7 @@ test.describe('P3-a read side', () => {
 		// The chrome links were unified through siteHref: the header link now
 		// carries the locale, so clicking it is a plain SPA navigation. The
 		// remaining canonicalisation trigger (relative links inside article
-		// markdown) is covered by the post-p3b-pages spec.
+		// markdown) is covered by the taxonomy spec.
 		await page.goto(`/en/posts/${SLUG_MAIN}`);
 		// Hydration probe (a fixed sleep raced hydration under
 		// load): the language switcher only opens once handlers are live, so a

@@ -93,7 +93,7 @@ describe('extractPhotoMetadata', () => {
 });
 
 describe('toJsonSafe — PostgreSQL jsonb boundaries', () => {
-	it('strips NUL (U+0000): jsonb cannot carry it (T13 live import)', () => {
+	it('strips NUL (U+0000): jsonb cannot carry it (live import)', () => {
 		expect(toJsonSafe({ copyright: '\u0000', mixed: 'a\u0000b' })).toEqual({
 			copyright: '',
 			mixed: 'ab'

@@ -632,7 +632,7 @@ describe('deleteFile', () => {
 		);
 	});
 
-	it('locks the registry row (FOR UPDATE) before re-checking, then deletes objects first (T15 race fix)', async () => {
+	it('locks the registry row (FOR UPDATE) before re-checking, then deletes objects first (race fix)', async () => {
 		dbMock.select.mockReturnValueOnce(selectChain([{ id: 'file-1', objectKey: BASE_KEY }]));
 		dbMock.$count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
 		dbMock.delete.mockReturnValueOnce(deleteChain());
@@ -897,7 +897,7 @@ describe('purgeMedia', () => {
 		expect(dbMock.delete).not.toHaveBeenCalled();
 	});
 
-	it('sees a mention carried only by a page-draft payload (T13)', async () => {
+	it('sees a mention carried only by a page-draft payload', async () => {
 		const sha = 'b'.repeat(64);
 		const mentionedKey = `ab/${sha}.png`;
 		dbMock.select.mockReturnValueOnce(selectChain([{ ...stalePending, objectKey: mentionedKey }]));
@@ -940,7 +940,7 @@ describe('isRegisteredKey', () => {
 	});
 });
 
-describe('round-2 anti-regression: fail-closed guards, purge reasons, dedupe fallthrough', () => {
+describe('anti-regression: fail-closed guards, purge reasons, dedupe fallthrough', () => {
 	const stalePending = {
 		id: 'a',
 		objectKey: 'aa/a.jpg',
@@ -1187,7 +1187,7 @@ describe('round-2 anti-regression: fail-closed guards, purge reasons, dedupe fal
 	});
 });
 
-describe('deletion contract (W7.4/W7.5)', () => {
+describe('deletion contract', () => {
 	it('refuses a purge while the maintenance window is open (copying or copied)', async () => {
 		for (const state of ['copying', 'copied']) {
 			getOptionMock.mockImplementation(async (key: string) => {

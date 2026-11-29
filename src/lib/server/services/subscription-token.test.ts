@@ -14,7 +14,7 @@ import {
  */
 const SECRET = Buffer.alloc(32, 0x11);
 
-describe('print-subscribe-token parity (F-13)', () => {
+describe('print-subscribe-token parity', () => {
 	it('derives exactly what the service derives', () => {
 		for (const nonce of ['a'.repeat(43), newSubscriptionNonce(), 'Z'.repeat(43)]) {
 			expect(deriveTokenFromNonce(nonce, SECRET)).toBe(deriveSubscriptionToken(nonce, SECRET));

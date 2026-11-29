@@ -261,7 +261,7 @@ describe('bitbucket adapter', () => {
 	});
 });
 
-describe('adapter hardening (review 2026-10-08)', () => {
+describe('adapter hardening', () => {
 	it('flags truncated lists at the page cap and stops at 10 pages', async () => {
 		let pages = 0;
 		const fetchJson: FetchJson = async () => {

@@ -345,7 +345,7 @@ describe('saveDraftWork', () => {
 		expect((syncMock.mock.calls[0] as unknown[])[0]).toBe(state.txExecutors);
 	});
 
-	it('syncs the reference diff when the first draft attaches to a published post (Q15)', async () => {
+	it('syncs the reference diff when the first draft attaches to a published post', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [[], [{ id: 'post-1', version: 5 }]];
 		state.insertResults = [[{ id: 'draft-1', version: 1, updatedAt: new Date() }]];
@@ -543,7 +543,7 @@ describe('saveDraftWork', () => {
 		expect(syncMock).not.toHaveBeenCalled();
 	});
 
-	it('syncs the draft-identity references inside the save transaction (Q6/Q15)', async () => {
+	it('syncs the draft-identity references inside the save transaction', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [[{ ...BASE_DRAFT }]];
 		state.updateResults = [[{ id: 'draft-1', version: 4, updatedAt: new Date() }]];
@@ -719,7 +719,7 @@ describe('publishDraft', () => {
 		});
 	});
 
-	it('writes the published body reference set in the publish transaction (Q15)', async () => {
+	it('writes the published body reference set in the publish transaction', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		const draft = { ...BASE_DRAFT, slug: 'new-slug', baseVersion: 2 };
 		state.selectQueue = [
@@ -857,7 +857,7 @@ describe('discardDraft', () => {
 		expect((syncMock.mock.calls[0] as unknown[])[0]).toBe(state.txExecutors);
 	});
 
-	it('reverts the reference set to the published body on discard (Q15)', async () => {
+	it('reverts the reference set to the published body on discard', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [
 			[{ ...BASE_DRAFT }],

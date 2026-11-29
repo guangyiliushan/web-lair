@@ -172,7 +172,7 @@ describe('deriveAcceptedHosts / publicOrigin (§4.5, §2.6)', () => {
 	});
 });
 
-describe('transitions pinned by review (2026-10-06)', () => {
+describe('transitions pinned', () => {
 	it('outdated keeps lost_since through a re-fail (no overwrite)', () => {
 		const lostSince = new Date('2026-09-01T00:00:00Z');
 		const plan = deriveRowUpdate(
@@ -244,7 +244,7 @@ describe('publicOrigin (§2.6)', () => {
 	});
 });
 
-describe('SQL teeth + lock identity (review batch 2026-10-06)', () => {
+describe('SQL teeth + lock identity', () => {
 	it('LINK_LOCK_KEY is derived from the registry namespace (single source)', () => {
 		expect(LINK_LOCK_KEY).toBe(jobLockKey('links.check'));
 		expect(LINK_LOCK_KEY).toBe('web_lair.job.links.check');
@@ -331,7 +331,7 @@ const okFetch = () => async (url: URL | string) => {
 
 const okResolve = async () => [{ address: '93.184.216.34', family: 4 }];
 
-describe('runLinkCheck (stubbed db, review batch 2026-10-06)', () => {
+describe('runLinkCheck (stubbed db)', () => {
 	it('dry-run checks everything but never writes', async () => {
 		const rows = [
 			row({ id: 'a', host: 'a.example', url: 'https://a.example/', backlinkUrl: null }),
@@ -606,7 +606,7 @@ describe('runLinkCheck (stubbed db, review batch 2026-10-06)', () => {
 		expect(logger.info).not.toHaveBeenCalledWith('[links] no due sites');
 	});
 
-	it('a full batch that cannot start never spins (budget regression, review round 4)', async () => {
+	it('a full batch that cannot start never spins (budget regression)', async () => {
 		const rows = [
 			row({ id: 'a', host: 'a.example', url: 'https://a.example/', backlinkUrl: null }),
 			row({ id: 'b', host: 'b.example', url: 'https://b.example/', backlinkUrl: null })

@@ -162,7 +162,7 @@ describe('presence service (site / content / day / peak)', () => {
 		});
 	});
 
-	it('collapses a moving token to its newest bucket (M7)', async () => {
+	it('collapses a moving token to its newest bucket', async () => {
 		let now = T0;
 		const store = new MemoryCacheStore({ clock: () => now });
 		const deps = { store, now: () => now, timezone: 'UTC' };

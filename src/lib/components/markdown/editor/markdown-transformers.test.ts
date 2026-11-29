@@ -109,7 +109,7 @@ function treeTypes(markdown: string): string[] {
 	return types;
 }
 
-describe('spoiler node roundtrip (batch A)', () => {
+describe('spoiler node roundtrip (A)', () => {
 	it('converts ||x|| into a spoiler node and roundtrips exactly', () => {
 		expect(treeTypes('||x||')).toContain('spoiler');
 		expect(roundtrip('||x||')).toBe('||x||');
@@ -139,13 +139,13 @@ describe('spoiler node roundtrip (batch A)', () => {
 		expect(roundtrip('`||x||`')).toBe('`||x||`');
 	});
 
-	it('escapes literal format characters and keeps the escape stable (review F3)', () => {
+	it('escapes literal format characters and keeps the escape stable', () => {
 		expect(roundtrip('||a*b*c||')).toBe('||a\\*b\\*c||');
 		// second pass: the escape is undone on import and re-applied on export
 		expect(roundtrip('||a\\*b\\*c||')).toBe('||a\\*b\\*c||');
 	});
 
-	it('serializes a formatted spoiler with core-canonical syntax (review F3)', () => {
+	it('serializes a formatted spoiler with core-canonical syntax', () => {
 		// core order: bold outside strikethrough (MarkdownTransformers 0.46)
 		const editor: LexicalEditor = createEditor({
 			namespace: 'markdown-transformers-test',
@@ -171,7 +171,7 @@ describe('spoiler node roundtrip (batch A)', () => {
 	});
 });
 
-describe('toggleSpoiler piece selection (batch A review F1)', () => {
+describe('toggleSpoiler piece selection (A)', () => {
 	async function toggle(md: string, from: number, to: number): Promise<string> {
 		const editor: LexicalEditor = createEditor({
 			namespace: 'markdown-transformers-test',
@@ -215,7 +215,7 @@ describe('toggleSpoiler piece selection (batch A review F1)', () => {
 	});
 });
 
-describe('mention node roundtrip (batch A)', () => {
+describe('mention node roundtrip (A)', () => {
 	it('converts @gh:user and roundtrips exactly', () => {
 		expect(treeTypes('@gh:some_one')).toContain('mention');
 		expect(roundtrip('@gh:some_one')).toBe('@gh:some_one');
@@ -266,7 +266,7 @@ describe('mention node roundtrip (batch A)', () => {
 		expect(roundtrip('`@gh:x`')).toBe('`@gh:x`');
 	});
 
-	it('never converts an escaped mention (review F4)', () => {
+	it('never converts an escaped mention', () => {
 		expect(treeTypes('\\@gh:user')).not.toContain('mention');
 	});
 });
@@ -392,7 +392,7 @@ describe('phase 1-6 新增能力 roundtrip', () => {
 		expect(out).toContain('a\\|b');
 	});
 
-	it('keeps retired alignment directive content editable without raw fences (batch 4b)', () => {
+	it('keeps retired alignment directive content editable without raw fences (4b)', () => {
 		const out = roundtrip(':::center\n居中的内容\n:::');
 		expect(out).not.toContain(':::center');
 		expect(out).toContain('居中的内容');
@@ -494,7 +494,7 @@ describe('mark transformer (==x== <-> highlight)', () => {
 	});
 });
 
-describe('math and footnote nodes (batch B)', () => {
+describe('math and footnote nodes (B)', () => {
 	it('converts $x$ into an inline math node and roundtrips', () => {
 		expect(treeTypes('$x$')).toContain('inline-math');
 		expect(roundtrip('$x$')).toBe('$x$');
@@ -563,7 +563,7 @@ describe('math and footnote nodes (batch B)', () => {
 	});
 });
 
-describe('live-form trigger regexes (batch B)', () => {
+describe('live-form trigger regexes (B)', () => {
 	it('pins math live forms and their guards', () => {
 		expect(mathInlineTransformer.regExp?.test('$x$')).toBe(true);
 		expect(mathInlineTransformer.regExp?.test('价格 $5 元')).toBe(false);
@@ -578,7 +578,7 @@ describe('live-form trigger regexes (batch B)', () => {
 	});
 });
 
-describe('embed cards and mermaid in the editor (batch C)', () => {
+describe('embed cards and mermaid in the editor (C)', () => {
 	it('converts a provider URL image into an embed card node', () => {
 		const md = '![example-org/example-repo](https://github.com/example-org/example-repo)';
 		expect(treeTypes(md)).toContain('embed');
@@ -619,7 +619,7 @@ describe('embed cards and mermaid in the editor (batch C)', () => {
 	});
 });
 
-describe('containers in the editor (batch D)', () => {
+describe('containers in the editor (D)', () => {
 	it('converts a details directive into a details node and roundtrips', () => {
 		const md = [':::details{summary="更多信息"}', '详情内容', ':::'].join(String.fromCharCode(10));
 		expect(treeTypes(md)).toContain('details');
@@ -655,32 +655,32 @@ describe('containers in the editor (batch D)', () => {
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('does not invent an open flag from a quoted value (batch D fix)', () => {
+	it('does not invent an open flag from a quoted value (D fix)', () => {
 		const md = [':::details{summary="See open door"}', '内容', ':::'].join(String.fromCharCode(10));
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('treats any open form as open and keeps the source bytes (batch D fix)', () => {
+	it('treats any open form as open and keeps the source bytes (D fix)', () => {
 		const md = [':::details{summary="x" open=true}', '内容', ':::'].join(String.fromCharCode(10));
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('preserves out-of-range and unknown grid keys (batch D fix)', () => {
+	it('preserves out-of-range and unknown grid keys (D fix)', () => {
 		const md = [':::grid{cols=99 gap=7 bogus=9}', '内容', ':::'].join(String.fromCharCode(10));
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('preserves unknown details keys (batch D fix)', () => {
+	it('preserves unknown details keys (D fix)', () => {
 		const md = [':::details{label="甲"}', '内容', ':::'].join(String.fromCharCode(10));
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('accepts a grid without braces (batch D fix)', () => {
+	it('accepts a grid without braces (D fix)', () => {
 		const md = [':::grid', '内容', ':::'].join(String.fromCharCode(10));
 		expect(roundtrip(md)).toBe(md);
 	});
 
-	it('keeps both nested containers in one alert body (batch D fix)', () => {
+	it('keeps both nested containers in one alert body (D fix)', () => {
 		const md = [
 			'> [!NOTE] 标题',
 			'> :::grid{cols=2}',

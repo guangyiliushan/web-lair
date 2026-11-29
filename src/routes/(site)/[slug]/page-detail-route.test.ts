@@ -277,7 +277,7 @@ describe('(site)/[slug] comment actions', () => {
 		});
 	});
 
-	it('forwards a segment anchor draft from the shared parser (W5.2)', async () => {
+	it('forwards a segment anchor draft from the shared parser', async () => {
 		service.resolveCommentPageTarget.mockResolvedValue('p-1');
 		const fd = new FormData();
 		fd.set('text', 'anchored');

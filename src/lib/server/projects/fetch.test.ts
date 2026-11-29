@@ -163,7 +163,7 @@ describe('projects fetchJson helpers', () => {
 	});
 });
 
-describe('projects fetchJson hardening (review 2026-10-08)', () => {
+describe('projects fetchJson hardening', () => {
 	it('maps 410 to not_found as well as 404', async () => {
 		const gone = { fetch: vi.fn(async () => jsonResponse(410, {})) as unknown as typeof fetch };
 		await rejection(fetchJson('https://api.github.com/x', {}, gone)).toMatchObject({

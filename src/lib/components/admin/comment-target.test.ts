@@ -58,7 +58,7 @@ describe('commentTargetDisplay', () => {
 		});
 	});
 
-	it('resolves note rows with a localized front link (absorbed from N1)', () => {
+	it('resolves note rows with a localized front link', () => {
 		expect(
 			commentTargetDisplay(
 				row({ noteId: 'n1', noteTitle: '日记', noteSlug: 'diary-1', noteLang: 'ja' })
@@ -80,7 +80,7 @@ describe('commentTargetDisplay', () => {
 		).toBe('About');
 	});
 
-	it('links a page comment to its own language version (W5 queue)', () => {
+	it('links a page comment to its own language version', () => {
 		// The page row carries every locale; the comment's lang decides the
 		// front link, so the admin cookie locale cannot hijack the target.
 		expect(

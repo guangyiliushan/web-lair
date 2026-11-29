@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLinksCliArgs } from './cli-args';
 
-describe('parseLinksCliArgs (dry-run safety gate, review batch 2026-10-06)', () => {
+describe('parseLinksCliArgs (dry-run safety gate)', () => {
 	it('parses the documented flag combos', () => {
 		expect(parseLinksCliArgs([])).toEqual({
 			ok: true,

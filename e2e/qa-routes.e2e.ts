@@ -21,7 +21,7 @@ import { join, resolve } from 'node:path';
  * Hydration: production builds compile most Svelte diagnostics out, so the
  * check is two-layered — (a) every console message that carries a hydration
  * signature (`hydration_*` codes, "did not match", "Hydration failed",
- * "hydrated") fails the route, and (b) `qa-w9-visual.e2e.ts` walks the same
+ * "hydrated") fails the route, and (b) `visual-qa.e2e.ts` walks the same
  * pages with a DOM diff against the server HTML. Console ERRORS always fail.
  *
  * Sharding: QA_SHARD=1..4 (contiguous slices), or QA_ROUTE for a single path.

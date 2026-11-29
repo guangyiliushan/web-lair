@@ -31,7 +31,7 @@ describe('jobsDir', () => {
 	});
 });
 
-describe('repoRoot discovery (J-2 review F4/R16)', () => {
+describe('repoRoot discovery', () => {
 	it('resolves to a directory that carries the repo markers', () => {
 		expect(isAbsolute(repoRoot)).toBe(true);
 		expect(existsSync(join(repoRoot, 'package.json'))).toBe(true);

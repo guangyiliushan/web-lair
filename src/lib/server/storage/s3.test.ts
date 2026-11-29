@@ -110,7 +110,7 @@ describe('S3Storage (path style, bundled RustFS)', () => {
 		expect(calls[0]!.init.redirect).toBe('error');
 	});
 
-	it('rejects dot segments before any request hits the wire (round-2)', async () => {
+	it('rejects dot segments before any request hits the wire', async () => {
 		const { impl, calls } = recordingFetch(() => new Response(null, { status: 200 }));
 		const storage = storageWith(impl);
 
@@ -213,7 +213,7 @@ describe('S3Storage (path style, bundled RustFS)', () => {
 	});
 });
 
-describe('S3Storage bucket capabilities (W7.5)', () => {
+describe('S3Storage bucket capabilities', () => {
 	/** Answers GET ?versioning= / ?object-lock= independently. */
 	function capabilityFetch(
 		versioning: () => Response | Promise<Response>,

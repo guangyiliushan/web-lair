@@ -11,7 +11,7 @@ import {
 	userRole
 } from './permissions';
 
-describe('admin plugin roles (B1)', () => {
+describe('admin plugin roles', () => {
 	it('owner keeps the admin statements and adds impersonate-admins', () => {
 		expect(ownerRole.statements.user).toContain('impersonate-admins');
 		expect(ownerRole.statements.user).toContain('impersonate');
@@ -30,7 +30,7 @@ describe('admin plugin roles (B1)', () => {
 	});
 });
 
-describe('AI roles (v3 Q8)', () => {
+describe('AI roles (v3)', () => {
 	const aiActions = (role: { statements: Record<string, unknown> }) =>
 		(role.statements.ai as readonly string[] | undefined) ?? [];
 
@@ -50,7 +50,7 @@ describe('AI roles (v3 Q8)', () => {
 	});
 });
 
-describe('organization plugin roles (B2, B2.1 review fix)', () => {
+describe('organization plugin roles', () => {
 	const commentActions = (role: { statements: Record<string, unknown> }) =>
 		(role.statements.comment as readonly string[] | undefined) ?? [];
 

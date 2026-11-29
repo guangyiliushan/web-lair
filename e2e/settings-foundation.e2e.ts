@@ -84,7 +84,7 @@ test('integrations groups rich, planned and static cards with no token field', a
 	await expect(page.getByText('Music', { exact: true })).toHaveCount(0);
 });
 
-test('content renders the real W6 forms and no dead control', async ({ page }) => {
+test('content renders the real forms and no dead control', async ({ page }) => {
 	await page.goto('/admin/settings/content');
 	// Seven real forms: comments, comment privacy, friends apply, friends
 	// checks, friends policy, reading presence, notes gate.
@@ -174,7 +174,7 @@ test('system and search are gone (404)', async ({ page }) => {
 	expect(search?.status()).toBe(404);
 });
 
-test('every internal link on the eight pages resolves (W10.5)', async ({ page, request }) => {
+test('every internal link on the eight pages resolves', async ({ page, request }) => {
 	const targets = new Set<string>();
 	for (const [id] of PAGES) {
 		const response = await page.goto(`/admin/settings/${id}`);
@@ -197,7 +197,7 @@ test('every internal link on the eight pages resolves (W10.5)', async ({ page, r
 	}
 });
 
-test('a non-owner admin gets owner sections read-only (W10.5)', async ({ page }) => {
+test('a non-owner admin gets owner sections read-only', async ({ page }) => {
 	const email = 'e2e-settings-admin@example.com';
 	const password = 'e2e-settings-admin-password-1';
 

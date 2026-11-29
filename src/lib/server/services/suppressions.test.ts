@@ -123,7 +123,7 @@ describe('suppression records', () => {
 	});
 });
 
-describe('suppression key versions (F-14)', () => {
+describe('suppression key versions', () => {
 	it('keeps version 1 byte-identical to the pre-F-14 scheme', () => {
 		envStub.SUPPRESSION_HMAC_KEY_VERSION = '1';
 		const expected = createHmac('sha256', Buffer.from(KEY, 'base64'))
@@ -185,7 +185,7 @@ describe('suppression key versions (F-14)', () => {
 	});
 });
 
-describe('suppression history (F-16)', () => {
+describe('suppression history', () => {
 	it('stamps every write but moves reason_changed_at only on a real change', async () => {
 		const onConflictDoUpdate = vi.fn(async (config: unknown) => {
 			void config;

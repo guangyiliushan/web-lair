@@ -258,7 +258,7 @@ describe('runAiCall failover', () => {
 	});
 });
 
-describe('runAiCall encrypted key resolution (W2.4)', () => {
+describe('runAiCall encrypted key resolution', () => {
 	it('sends the DB-resolved key even when apiKeyEnv is not set', async () => {
 		mocks.chain = [candidate('a')];
 		const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => {

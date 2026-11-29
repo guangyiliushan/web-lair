@@ -353,7 +353,7 @@ test('dropping the image from the working copy keeps the published reference att
 	expect(psql(`select detached_at is not null from files where object_key = '${KEY}'`)).toBe('f');
 });
 
-test('a page draft keys the upload under its draft identity; publish re-keys it (P5)', async ({
+test('a page draft keys the upload under its draft identity; publish re-keys it', async ({
 	page
 }) => {
 	// A plain md row (no image) as the edit target; the upload below enters

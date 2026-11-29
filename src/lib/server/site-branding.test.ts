@@ -25,7 +25,7 @@ const OK_IMAGE = () =>
 		new Response(null, { status: 200, headers: { 'content-type': 'image/svg+xml' } })
 	);
 
-describe('loadSiteBranding (W5.3)', () => {
+describe('loadSiteBranding', () => {
 	beforeEach(() => {
 		failMode.fail = false;
 		fetchMode.impl = OK_IMAGE;

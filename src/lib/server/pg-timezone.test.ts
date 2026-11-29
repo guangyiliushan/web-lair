@@ -14,7 +14,7 @@ vi.mock('$lib/server/db', () => ({ db: dbMock }));
 
 import { isPgAcceptableTimeZone } from './pg-timezone';
 
-describe('isPgAcceptableTimeZone (batch-5 tz closure)', () => {
+describe('isPgAcceptableTimeZone (5 tz)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});

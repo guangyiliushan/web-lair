@@ -52,7 +52,7 @@ describe('enqueueJob', () => {
 		});
 	});
 
-	it('treats the 23505 collision as idempotent and reuses the active row (T2)', async () => {
+	it('treats the 23505 collision as idempotent and reuses the active row', async () => {
 		// The fake cannot see the SQL status predicate (queued vs running) -
 		// the re-select covers both; what matters here is the idempotent reuse.
 		const { db } = makeDb([async () => Promise.reject(duplicate())], [{ id: 'run-0' }]);

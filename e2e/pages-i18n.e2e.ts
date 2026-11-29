@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { psql } from './support';
 
 /**
- * pages-p1b acceptance: the default pages render
+ * acceptance: the default pages render
  * through the universal route (strict per-language bodies + canonical/
  * hreflang), the chrome wires them into the home card / mobile pages group /
  * footer from one SSR query, a missing language answers 404 with the
@@ -37,7 +37,7 @@ test.afterAll(() => {
 	cleanup();
 });
 
-test.describe('pages P1b', () => {
+test.describe('pages', () => {
 	test('the seeded about page renders with canonical + three-locale hreflang', async ({ page }) => {
 		const response = await page.goto('/en/about');
 		expect(response?.status()).toBe(200);

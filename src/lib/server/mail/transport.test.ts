@@ -47,7 +47,7 @@ beforeEach(() => {
 	resetMailTransport();
 });
 
-describe('mail transport (D-2)', () => {
+describe('mail transport', () => {
 	it('is not configured until the switch, host and sender are set', () => {
 		expect(isMailConfigured()).toBe(false);
 		envMock.MAIL_ENABLED = 'true';

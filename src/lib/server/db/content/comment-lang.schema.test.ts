@@ -17,7 +17,7 @@ const TABLE_BLOCK = BASELINE.slice(
 	BASELINE.indexOf('--> statement-breakpoint', TABLE_START)
 );
 
-describe('comment language baseline (W5)', () => {
+describe('comment language baseline', () => {
 	it('adds lang as a nullable, defaultless column', () => {
 		expect(TABLE_BLOCK).toContain('"lang" text,');
 		expect(TABLE_BLOCK).not.toMatch(/"lang" text (default|not null)/);

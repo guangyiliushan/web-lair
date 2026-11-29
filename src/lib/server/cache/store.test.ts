@@ -55,7 +55,7 @@ describe('MemoryCacheStore', () => {
 		expect(await store.incr('limits:y', 60)).toBe(1);
 	});
 
-	it('increments atomically under concurrency (security review finding)', async () => {
+	it('increments atomically under concurrency', async () => {
 		// Regression: incr() used to await get() between the read and the
 		// write, so 20 concurrent submissions all read count=0 and passed.
 		const store = new MemoryCacheStore();
@@ -202,7 +202,7 @@ describe('rateLimit()', () => {
 		expect((await rateLimit(throwingStore(), 'limits:up', 1, 60)).allowed).toBe(true);
 	});
 
-	it('fails CLOSED for security endpoints when the store is down (W6.10)', async () => {
+	it('fails CLOSED for security endpoints when the store is down', async () => {
 		const result = await rateLimitStrict(throwingStore(), 'limits:login', 5, 60);
 		expect(result).toEqual({ allowed: false, count: 0, unavailable: true });
 	});

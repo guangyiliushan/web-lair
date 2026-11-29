@@ -75,7 +75,7 @@ test.afterAll(() => {
 	cleanup();
 });
 
-test.describe('P3-b distribution face', () => {
+test.describe('distribution face', () => {
 	test('the sitemap lists seeded posts with alternates, lastmod and a strong ETag', async ({
 		request
 	}) => {

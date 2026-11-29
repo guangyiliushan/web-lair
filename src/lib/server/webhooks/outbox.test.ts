@@ -42,7 +42,7 @@ describe('enqueueWebhookDeliveries', () => {
 		return { executor: { execute, transaction } as never, transaction };
 	}
 
-	it('compiles to one insert ... select with the @> test, inside executor.transaction (Q4)', async () => {
+	it('compiles to one insert... select with the @> test, inside executor.transaction', async () => {
 		const execute = vi.fn(async (query: SQL) => {
 			void query; // the compiled statement is asserted from the recorded call
 			return [];

@@ -53,7 +53,7 @@ describe('conditionalResponse', () => {
 		}
 	});
 
-	it('never 304s on If-Modified-Since alone (LM is informational; review round 2)', () => {
+	it('never 304s on If-Modified-Since alone (LM is informational)', () => {
 		const response = conditionalResponse(
 			new Request('http://localhost/feed.xml', {
 				headers: { 'if-modified-since': 'Wed, 30 Sep 2026 09:00:00 GMT' }

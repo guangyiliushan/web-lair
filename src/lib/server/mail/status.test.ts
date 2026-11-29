@@ -6,7 +6,7 @@ function envOf(values: Record<string, string | undefined>) {
 	return (name: string) => values[name];
 }
 
-describe('readMailStatus (W9.1)', () => {
+describe('readMailStatus', () => {
 	it('reports unconfigured with no env at all', () => {
 		const status = readMailStatus(envOf({}));
 		expect(status).toEqual({
@@ -72,7 +72,7 @@ describe('readMailStatus (W9.1)', () => {
 	});
 });
 
-describe('mail test throttle (W9.1)', () => {
+describe('mail test throttle', () => {
 	const now = new Date('2026-11-14T12:00:00Z');
 
 	it('allows the first attempt', () => {

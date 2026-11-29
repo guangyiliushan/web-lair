@@ -45,7 +45,7 @@ function makeChain(result: unknown[]) {
 	return self;
 }
 
-describe('options registry (AI-1.1)', () => {
+describe('options registry', () => {
 	beforeEach(() => {
 		state.selectRows = [];
 		state.insertCalls = [];
@@ -64,7 +64,7 @@ describe('options registry (AI-1.1)', () => {
 		});
 	});
 
-	it('ships exactly the planned keys (storage: media.purge + provider control plane; links: friends.* / site.info; micro: ai.translation; projects: projects.sync_targets; realtime: presence.*; M6 P5: notifications.preferences)', () => {
+	it('ships exactly the planned keys (storage: media.purge + provider control plane; links: friends.* / site.info; micro: ai.translation; projects: projects.sync_targets; realtime: presence.*; notifications.preferences)', () => {
 		expect([...optionKeys].sort()).toEqual(
 			[
 				'ai.assignments',
@@ -273,7 +273,7 @@ describe('options registry (AI-1.1)', () => {
 		expect(state.insertCalls).toHaveLength(1);
 	});
 
-	it('rejects a zone Intl accepts but PostgreSQL rejects (batch-5 closure)', async () => {
+	it('rejects a zone Intl accepts but PostgreSQL rejects', async () => {
 		// 'Japan' passes the ICU probe (real-PG probe: AT TIME ZONE rejects it).
 		pgTz.isPgAcceptableTimeZone.mockResolvedValueOnce(false);
 		await expect(setOption('site.timezone', 'Japan')).rejects.toThrow(/不被 PostgreSQL 接受/);
@@ -478,7 +478,7 @@ describe('options registry (AI-1.1)', () => {
 		await expect(getOption('site.icon')).resolves.toEqual({ url: '', version: 0 });
 	});
 
-	it('enforces the site.info name/description bounds and the avatar scheme (S1/S5)', async () => {
+	it('enforces the site.info name/description bounds and the avatar scheme', async () => {
 		await expect(setOption('site.info', { name: '', description: '', avatar: '' })).rejects.toThrow(
 			/站点名称不能为空/
 		);
@@ -565,7 +565,7 @@ describe('options registry (AI-1.1)', () => {
 		});
 	});
 
-	it('rejects empty or duplicate site.languages and stores the canonical order (S7)', async () => {
+	it('rejects empty or duplicate site.languages and stores the canonical order', async () => {
 		await expect(setOption('site.languages', { enabled: [] })).rejects.toThrow(/至少保留一种语言/);
 		await expect(setOption('site.languages', { enabled: ['en', 'en'] })).rejects.toThrow(
 			/同一语言只能启用一次/

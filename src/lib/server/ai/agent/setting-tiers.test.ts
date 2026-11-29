@@ -12,7 +12,7 @@ import {
  * invariant only the Site page's transaction can hold; a single-key proposal
  * would be able to break it.
  */
-describe('agent setting tiers (W5.4)', () => {
+describe('agent setting tiers', () => {
 	it('lists the site keys but marks the language pair read-only', () => {
 		expect(AGENT_SETTING_KEYS).toContain('site.info');
 		expect(AGENT_SETTING_KEYS).toContain('site.languages');

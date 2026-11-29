@@ -336,7 +336,7 @@ describe('page draft flow', () => {
 		expect(syncMock).not.toHaveBeenCalled();
 	});
 
-	it('syncs the page draft-identity references inside the save transaction (Q6/Q15)', async () => {
+	it('syncs the page draft-identity references inside the save transaction', async () => {
 		const KEY_EN = `ab/${'a'.repeat(64)}.png`;
 		const KEY_JA = `cd/${'b'.repeat(64)}.jpg`;
 		state.selectQueue = [[BASE_DRAFT], [{ id: PAGE_ID }]];
@@ -721,7 +721,7 @@ describe('page draft flow', () => {
 
 	/* ── Review teeth: each test below pins one contract ─────────────────── */
 
-	it('answers a null-draftId conflict when the draft row vanished (T1)', async () => {
+	it('answers a null-draftId conflict when the draft row vanished', async () => {
 		state.selectQueue = [[]];
 		const result = await savePageDraftWork({
 			draftId: DRAFT_ID,
@@ -735,7 +735,7 @@ describe('page draft flow', () => {
 		});
 	});
 
-	it('answers not-found when the target page vanished before a write (M1 belt)', async () => {
+	it('answers not-found when the target page vanished before a write', async () => {
 		state.selectQueue = [[BASE_DRAFT], []];
 		const result = await savePageDraftWork({
 			draftId: DRAFT_ID,
@@ -749,7 +749,7 @@ describe('page draft flow', () => {
 		expect(state.updates).toHaveLength(0);
 	});
 
-	it('refuses to attach a draft to a non-editor row (code/external, M3)', async () => {
+	it('refuses to attach a draft to a non-editor row (code/external)', async () => {
 		state.selectQueue = [[], [{ id: PAGE_ID, content: null, slug: 'live-slug' }]];
 		const result = await savePageDraftWork({
 			pageId: PAGE_ID,
@@ -764,7 +764,7 @@ describe('page draft flow', () => {
 		expect(state.forCalls).toEqual(['update']);
 	});
 
-	it('answers not-found when the target page vanished before the attach (R2-2/F1)', async () => {
+	it('answers not-found when the target page vanished before the attach', async () => {
 		state.selectQueue = [[], []];
 		const result = await savePageDraftWork({
 			pageId: PAGE_ID,
@@ -777,7 +777,7 @@ describe('page draft flow', () => {
 		expect(state.forCalls).toEqual(['update']);
 	});
 
-	it('accepts the attach when the row is a never-published placeholder (M3)', async () => {
+	it('accepts the attach when the row is a never-published placeholder', async () => {
 		state.selectQueue = [[], [{ id: PAGE_ID, content: null, slug: 'draft-abc123' }]];
 		state.insertResults = [[{ id: DRAFT_ID, version: 1, updatedAt: new Date() }]];
 		const result = await savePageDraftWork({
@@ -790,7 +790,7 @@ describe('page draft flow', () => {
 		expect(state.forCalls).toEqual(['update']);
 	});
 
-	it('syncs the submitted body keys when the first draft attaches (T3)', async () => {
+	it('syncs the submitted body keys when the first draft attaches', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [[], [{ id: PAGE_ID, content: { en: 'x' }, slug: 'live-slug' }]];
 		state.insertResults = [[{ id: DRAFT_ID, version: 1, updatedAt: new Date() }]];
@@ -808,7 +808,7 @@ describe('page draft flow', () => {
 		expect(call[2]).toEqual([KEY]);
 	});
 
-	it('keeps a code-shaped row on discard (content null without the draft- slug, T2)', async () => {
+	it('keeps a code-shaped row on discard (content null without the draft- slug)', async () => {
 		state.selectQueue = [
 			[BASE_DRAFT],
 			[{ id: PAGE_ID, slug: 'live-slug', content: null, isDefault: false }]
@@ -819,7 +819,7 @@ describe('page draft flow', () => {
 		expect(state.deletes.map((entry) => entry.table)).toEqual([drafts]);
 	});
 
-	it('keeps a published row on discard even when its slug wears the prefix (R2-7)', async () => {
+	it('keeps a published row on discard even when its slug wears the prefix', async () => {
 		state.selectQueue = [
 			[BASE_DRAFT],
 			[{ id: PAGE_ID, slug: 'draft-legacy', content: { en: 'x' }, isDefault: false }]
@@ -831,7 +831,7 @@ describe('page draft flow', () => {
 		expect(state.deletes.map((entry) => entry.table)).toEqual([drafts]);
 	});
 
-	it('keeps a default row on discard even with a placeholder-shaped slug (T2)', async () => {
+	it('keeps a default row on discard even with a placeholder-shaped slug', async () => {
 		state.selectQueue = [
 			[BASE_DRAFT],
 			[{ id: PAGE_ID, slug: 'draft-abc123', content: null, isDefault: true }]
@@ -841,7 +841,7 @@ describe('page draft flow', () => {
 		expect(result).toEqual({ kind: 'discarded', pageId: PAGE_ID, removedPlaceholder: false });
 	});
 
-	it('keeps the row when the page row already vanished before discard (T2)', async () => {
+	it('keeps the row when the page row already vanished before discard', async () => {
 		state.selectQueue = [[BASE_DRAFT], []];
 		state.deleteResults = [[{ id: DRAFT_ID }]];
 		const result = await discardPageDraft(DRAFT_ID);
@@ -850,7 +850,7 @@ describe('page draft flow', () => {
 		expect(syncMock).toHaveBeenCalledTimes(2);
 	});
 
-	it('answers not-found when the page disappears inside the publish transaction (T4)', async () => {
+	it('answers not-found when the page disappears inside the publish transaction', async () => {
 		state.selectQueue = [
 			[{ ...BASE_DRAFT, slug: 'ok-slug' }],
 			[{ id: PAGE_ID, slug: 'live-slug', content: { en: 'x' }, isDefault: false }],
@@ -860,14 +860,14 @@ describe('page draft flow', () => {
 		expect(result).toEqual({ kind: 'not-found' });
 	});
 
-	it('answers not-found when the locked draft vanishes inside the transaction (T4)', async () => {
+	it('answers not-found when the locked draft vanishes inside the transaction', async () => {
 		const livePage = { id: PAGE_ID, slug: 'live-slug', content: { en: 'x' }, isDefault: false };
 		state.selectQueue = [[{ ...BASE_DRAFT, slug: 'ok-slug' }], [livePage], [livePage], []];
 		const result = await publishPageDraft(DRAFT_ID);
 		expect(result).toEqual({ kind: 'not-found' });
 	});
 
-	it('rejects an inner slug re-check failure with the generic slug error (T4)', async () => {
+	it('rejects an inner slug re-check failure with the generic slug error', async () => {
 		const livePage = { id: PAGE_ID, slug: 'live-slug', content: { en: 'x' }, isDefault: false };
 		state.selectQueue = [
 			[{ ...BASE_DRAFT, slug: 'ok-slug' }],
@@ -883,7 +883,7 @@ describe('page draft flow', () => {
 			expect(result.errors.slug).toBe(m.admin_editor_err_slug_invalid());
 	});
 
-	it('refuses to publish a draft attached to a non-editor row (R2-4)', async () => {
+	it('refuses to publish a draft attached to a non-editor row', async () => {
 		state.selectQueue = [
 			[{ ...BASE_DRAFT, slug: 'ok-slug' }],
 			[{ id: PAGE_ID, slug: 'live-slug', content: null, isDefault: false }]
@@ -896,7 +896,7 @@ describe('page draft flow', () => {
 		expect(state.forCalls).toHaveLength(0);
 	});
 
-	it('keeps the placeholder write set free of the row-level columns (T5)', async () => {
+	it('keeps the placeholder write set free of the row-level columns', async () => {
 		state.insertResults = [
 			[{ id: PAGE_ID }],
 			[{ id: DRAFT_ID, version: 1, updatedAt: new Date() }]

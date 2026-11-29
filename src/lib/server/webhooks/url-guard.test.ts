@@ -16,7 +16,7 @@ function reasonOf(error: unknown): string | undefined {
 	return error instanceof WebhookUrlError ? error.reason : undefined;
 }
 
-describe('webhook url guard: stored URLs (W9.3)', () => {
+describe('webhook url guard: stored URLs', () => {
 	it('accepts an https URL with a public address and returns the normalized href', async () => {
 		await expect(
 			validateWebhookUrl('HTTPS://Example.com/hook', { lookup: publicLookup })

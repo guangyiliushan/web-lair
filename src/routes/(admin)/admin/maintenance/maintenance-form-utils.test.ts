@@ -95,7 +95,7 @@ describe('maintenanceFlash', () => {
 		).toEqual({ kind: 'ok', text: '调度已更新' });
 	});
 
-	it('warns when the job already has an enabled schedule (F-9)', () => {
+	it('warns when the job already has an enabled schedule', () => {
 		// Multiple schedules per job are legal; the flash must say the job now
 		// has two cadences instead of letting the operator find out later.
 		expect(

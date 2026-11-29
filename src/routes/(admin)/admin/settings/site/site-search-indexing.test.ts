@@ -75,7 +75,7 @@ describe('Site search indexing', () => {
 		]);
 	});
 
-	it('still says site search is not implemented (SE3)', () => {
+	it('still says site search is not implemented', () => {
 		expect(section).toContain('admin_settings_site_not_implemented');
 	});
 

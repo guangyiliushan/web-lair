@@ -75,7 +75,7 @@ function deps(overrides: Partial<SystemResourcesDeps> = {}): SystemResourcesDeps
 	};
 }
 
-describe('system.resources job (M6 P4)', () => {
+describe('system.resources job', () => {
 	it('records each mount and pings healthchecks ok when everything is under the line', async () => {
 		const { ctx, summaries } = harness();
 		const injected = deps();

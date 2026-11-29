@@ -75,7 +75,7 @@ function deps(overrides: Partial<MailProbeDeps> = {}): MailProbeDeps {
 	};
 }
 
-describe('mail.probe job (M6 P4)', () => {
+describe('mail.probe job', () => {
 	it('skips quietly on a dev box without SMTP', async () => {
 		const { ctx, summaries } = harness();
 		const injected = deps({ getEnv: () => undefined });

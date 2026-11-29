@@ -27,7 +27,7 @@ export const ownerLinks = [
 	{ platform: 'email', href: 'mailto:me@example.com' }
 ] as const;
 
-/** Defaults → extras → quick links, the order `pages-p1b` asserts on. */
+/** Defaults → extras → quick links, the order `pages-i18n` asserts on. */
 export const homeData: NavMenuData = {
 	leftItems: [
 		{ key: 'about', label: 'About', href: '/about' },

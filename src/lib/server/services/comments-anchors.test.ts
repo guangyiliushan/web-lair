@@ -53,7 +53,7 @@ const body = () => tree(el('p', [text('First paragraph.')]), el('p', [text('Seco
 
 /* ── read assembly ──────────────────────────────────────────────────────── */
 
-describe('assembleDiscussion (comment P3b read side)', () => {
+describe('assembleDiscussion (comment read side)', () => {
 	it('keeps a resolved anchor in the main list and emits a mark', () => {
 		const blocks = collectAnchorBlocks(body());
 		const anchor = anchorFor(blocks, 'Second');
@@ -109,7 +109,7 @@ describe('assembleDiscussion (comment P3b read side)', () => {
 		expect(marks).toHaveLength(0);
 	});
 
-	it('folds an anchor authored in another language even when the quote exists (W5)', () => {
+	it('folds an anchor authored in another language even when the quote exists', () => {
 		const blocks = collectAnchorBlocks(body());
 		// The quote is in this body, but the anchor names the ja version: a
 		// page must never resolve another language's anchor against this text.

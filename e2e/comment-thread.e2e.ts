@@ -114,7 +114,7 @@ test.afterAll(async ({}, testInfo) => {
 
 /* ── auth fixtures ──────────────────────────────────────────────────────── */
 
-// bootstrapReader lives in support.ts (shared with comment-p4).
+// bootstrapReader lives in support.ts (shared with the edits spec).
 
 /**
  * Memoised signed-in contexts: one auth round per account for the whole file
@@ -327,7 +327,7 @@ test('throttle: two submissions pass, the third is refused inside the window', a
 	await page.close();
 });
 
-test('the queue resolves the note target (the item absorbed from N1)', async ({ browser }) => {
+test('the queue resolves the note target', async ({ browser }) => {
 	const owner = await guestContext(browser);
 	const ownerPage = await owner.newPage();
 	await ownerPage.goto('/admin/comments');

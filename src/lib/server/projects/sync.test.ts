@@ -382,7 +382,7 @@ describe('projects runSync (write rules, plan §3.5)', () => {
 	});
 });
 
-describe('projects runSync hardening (review 2026-10-08)', () => {
+describe('projects runSync hardening', () => {
 	it('scopes selects by provider/externalId and updates by row id (predicate teeth)', async () => {
 		const { state, db } = makeFakeDb();
 		state.selectQueue = [[{ id: 'row-1', externalId: '1', status: 'published' }]];

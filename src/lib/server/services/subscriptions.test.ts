@@ -217,7 +217,7 @@ describe('subscription transitions (stubbed db)', () => {
 		);
 	});
 
-	it('refuses a pending link whose address hard-bounced after the mail went out (F-07)', async () => {
+	it('refuses a pending link whose address hard-bounced after the mail went out', async () => {
 		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
 		suppressionMocks.suppressionReason.mockResolvedValueOnce('bounced');
 
@@ -354,7 +354,7 @@ describe('subscription transitions (stubbed db)', () => {
 		expect(dbStub.select).not.toHaveBeenCalled();
 	});
 
-	it('allows a self-submitted form after a soft unsubscribe (D-1)', async () => {
+	it('allows a self-submitted form after a soft unsubscribe', async () => {
 		suppressionMocks.suppressionReason.mockResolvedValueOnce('unsubscribed');
 		dbStub.select.mockReturnValueOnce(selectRows([]));
 		dbStub.insert.mockReturnValueOnce({ values: async () => undefined });
@@ -370,7 +370,7 @@ describe('subscription transitions (stubbed db)', () => {
 	});
 });
 
-describe('token lookups (F-13)', () => {
+describe('token lookups', () => {
 	const HASH_TOKEN = 'a'.repeat(43);
 
 	it('hashes deterministically to 64 hex characters', async () => {
@@ -520,7 +520,7 @@ describe('confirmation token TTL', () => {
 	});
 });
 
-describe('cooldown, rollback and discard (F-04)', () => {
+describe('cooldown, rollback and discard', () => {
 	const TOKEN = 'a'.repeat(43);
 
 	it('keeps the mailed link and sends nothing inside the 15-minute cooldown', async () => {
@@ -664,7 +664,7 @@ describe('addressed subscribe cap', () => {
 	});
 });
 
-describe('stable unsubscribe token (F-05)', () => {
+describe('stable unsubscribe token', () => {
 	const KEY = () => Buffer.from(TOKEN_SECRET, 'base64');
 	const stale = () => new Date(Date.now() - 60 * 60 * 1000);
 

@@ -189,7 +189,7 @@ describe('nav-data loaders', () => {
 		expect(data.rightItems.map((item) => item.label)).toEqual(['Note A', 'Post B']);
 	});
 
-	it('pins the locale + visibility predicates on every mega query (review finding)', async () => {
+	it('pins the locale + visibility predicates on every mega query', async () => {
 		state.selectResults = [[], []];
 		await loadPostsMegaData();
 

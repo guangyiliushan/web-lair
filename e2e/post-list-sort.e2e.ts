@@ -6,7 +6,7 @@ import { psql } from './support';
  * latest-only, and oldest/updated must not let a pin jump the queue.
  *
  * Fixtures live in `ja` so the en/zh-cn specs that share the dev database
- * (notably post-p3a-routing's global "Pinned" locator) never see them. Ids are
+ * (notably the routing spec's global "Pinned" locator) never see them. Ids are
  * generated per run; cleanup is prefix-scoped.
  */
 

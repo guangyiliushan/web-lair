@@ -3,7 +3,7 @@ import { zhCnLocale } from './locale-fixture';
 import { psql } from './support';
 
 /**
- * micro-c3 acceptance: the admin CRUD round trips against the real database
+ * acceptance: the admin CRUD round trips against the real database
  * (quotes / thoughts / moments, including the ?add=1 deep link and the kind
  * badge), the dashboard's five real counters, and the public six routes
  * (lists + uuid details + 404 semantics + the moments kind filter).
@@ -44,7 +44,7 @@ test.afterAll(() => {
 	cleanup();
 });
 
-test.describe('micro C3 admin', () => {
+test.describe('admin', () => {
 	test('quotes: create → edit → delete round trip through the real table', async ({ page }) => {
 		await page.goto('/admin/quotes');
 		const dialog = page.getByRole('dialog');
@@ -150,7 +150,7 @@ test.describe('micro C3 admin', () => {
 	});
 });
 
-test.describe('micro C3 public', () => {
+test.describe('public', () => {
 	test('quotes: the waterfall lists the fixture and the uuid detail renders', async ({ page }) => {
 		await page.goto('/zh-cn/quotes');
 		await expect(page.getByRole('heading', { name: '摘录' })).toBeVisible({ timeout: 20_000 });

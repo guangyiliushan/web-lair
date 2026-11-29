@@ -110,7 +110,7 @@ const detailRow = {
 	topicIcon: null
 };
 
-describe('detail and summary reads (review round 1 teeth)', () => {
+describe('detail and summary reads', () => {
 	beforeEach(() => {
 		state.selectResults = [];
 		state.limitArgs = [];

@@ -215,7 +215,7 @@ test('a selection submits an anchored page comment in the current language', asy
 	await page.goto(EN_PATH);
 
 	// The layer marks readiness inside the effect that also registers the
-	// selection listeners (same contract as comment-p3b-selection).
+	// selection listeners (same contract as the selection spec).
 	await page.waitForFunction(
 		() =>
 			document.querySelector('[data-slot="segment-layer"]')?.getAttribute('data-ready') === 'true',

@@ -96,7 +96,7 @@ describe('notification event roster', () => {
 		}
 	});
 
-	it('registers the two M6 first-batch events and the P4 probe events', () => {
+	it('registers the two notification events and the probe events', () => {
 		expect(NOTIFICATION_EVENT_TYPES).toEqual(
 			expect.arrayContaining([
 				'comment.pending',
@@ -108,7 +108,7 @@ describe('notification event roster', () => {
 		);
 	});
 
-	it('alerts on the whitelisted data-integrity job only (decision N7)', () => {
+	it('alerts on the whitelisted data-integrity job only', () => {
 		expect(shouldAlertJobFailure('media.audit')).toBe(true);
 		expect(shouldAlertJobFailure('jobs.prune')).toBe(false);
 		expect(shouldAlertJobFailure('')).toBe(false);

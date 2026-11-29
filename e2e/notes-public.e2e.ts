@@ -113,7 +113,7 @@ async function unlock(page: Page, password: string) {
 	await form.locator('button[type="submit"]').click();
 }
 
-test.describe('N1 public notes surface', () => {
+test.describe('public notes surface', () => {
 	test('the notes list shows open and gated rows with the lock marker', async ({ page }) => {
 		await page.goto('/en/notes');
 		await expect(page.getByRole('link', { name: TITLE_OPEN })).toBeVisible();
@@ -162,7 +162,7 @@ test.describe('N1 public notes surface', () => {
 
 	test('an approved note comment renders on the note page', async ({ page }) => {
 		// The write side lands comments as `pending`; the review flow flips them
-		// to `approved` (covered for the queue in comment-p3a). This pins the
+		// to `approved` (covered for the queue in the thread spec). This pins the
 		// note-target read leg: an approved comment shows on the public page.
 		await page.goto(`/en/notes/${SLUG_ONLY_EN}`);
 		await expect(page.getByRole('heading', { name: 'Comments (1)' })).toBeVisible();
@@ -176,7 +176,7 @@ test.describe('N1 public notes surface', () => {
 	});
 });
 
-test.describe('N1 password gate', () => {
+test.describe('password gate', () => {
 	test('a gated note renders the shell only: no body, no metadata, noindex', async ({ page }) => {
 		const response = await page.goto(`/en/notes/${SLUG_GATED}`);
 		expect(response?.status()).toBe(200);

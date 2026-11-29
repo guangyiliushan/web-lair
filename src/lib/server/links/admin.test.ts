@@ -315,7 +315,7 @@ describe('links admin sort clamp', () => {
 });
 
 describe('manual check cooldown', () => {
-	it('is one minute (G4: a double-click is not a policy)', () => {
+	it('is one minute (a double-click is not a policy)', () => {
 		expect(MANUAL_CHECK_COOLDOWN_MS).toBe(60_000);
 	});
 });

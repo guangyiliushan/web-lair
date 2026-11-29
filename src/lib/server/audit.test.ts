@@ -17,7 +17,7 @@ function fakeExecutor() {
 	return { insert, execute };
 }
 
-describe('recordActivity -> outbox seam (nine-dimension SYF-2)', () => {
+describe('recordActivity -> outbox seam', () => {
 	it('fans the audit row out to the outbox on the SAME executor', async () => {
 		const executor = fakeExecutor();
 		enqueueMock.mockResolvedValueOnce(undefined);
@@ -42,7 +42,7 @@ describe('recordActivity -> outbox seam (nine-dimension SYF-2)', () => {
 		expect(executor.insert).toHaveBeenCalledTimes(1);
 	});
 
-	it('keeps secret events local when deliver is false (decision A2)', async () => {
+	it('keeps secret events local when deliver is false', async () => {
 		const executor = fakeExecutor();
 		await recordActivity(executor as never, {
 			event: 'ai.key_set',

@@ -233,7 +233,7 @@ describe('syncFileReferences', () => {
 		expect(state.selectQueue).toHaveLength(0);
 	});
 
-	it('detaches only the removed files that lost every reference (batch, round 2)', async () => {
+	it('detaches only the removed files that lost every reference', async () => {
 		// Formerly the deleted dropDraftReferences case 4: two files lose
 		// their refs in ONE call and only the truly-lost one detaches (the
 		// first id survives via another target, so a first-only or

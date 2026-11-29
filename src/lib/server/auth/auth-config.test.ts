@@ -79,7 +79,7 @@ describe('auth config security wiring', () => {
 		expect(options.onAPIError?.errorURL).toBe('/login');
 	});
 
-	it('declares the app-owned user field through the official option (H2)', () => {
+	it('declares the app-owned user field through the official option', () => {
 		// `default_lang` must come from `additionalFields`, not a hand edit to
 		// auth.schema.ts - that is what makes `pnpm auth:schema` reproducible.
 		const options = auth.options as AuthOptions;
@@ -91,7 +91,7 @@ describe('auth config security wiring', () => {
 		expect(options.database).toEqual({ id: 'test-adapter' });
 	});
 
-	it('wires the W8.8 password hash/verify hooks and the 30-day/24-hour session policy', () => {
+	it('wires the password hash/verify hooks and the 30-day/24-hour session policy', () => {
 		const options = auth.options as AuthOptions;
 		expect(options.emailAndPassword?.password?.hash).toBe(hashAccountPassword);
 		expect(options.emailAndPassword?.password?.verify).toBe(verifyAccountPassword);

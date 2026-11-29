@@ -180,7 +180,7 @@ describe('friends load', () => {
 		expect(data.siteInfo.avatar).toBeNull();
 	});
 
-	it('keeps the card identity limited to site.info; the favicon never becomes a card avatar (S5)', async () => {
+	it('keeps the card identity limited to site.info; the favicon never becomes a card avatar', async () => {
 		optionState['site.icon'] = {
 			url: 'https://cdn.example/favicon.svg',
 			version: 2

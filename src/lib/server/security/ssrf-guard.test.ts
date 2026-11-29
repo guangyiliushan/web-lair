@@ -13,7 +13,7 @@ import {
 const PUBLIC = { address: '93.184.216.34', family: 4 };
 const PRIVATE = { address: '127.0.0.1', family: 4 };
 
-describe('ssrf-guard (§4.2 core - direct teeth, review round 4)', () => {
+describe('ssrf-guard (direct teeth)', () => {
 	it('resolvePublicAddresses fails closed on any private / empty answer', async () => {
 		lookupMock.mockResolvedValue([PUBLIC, PRIVATE]);
 		expect(await resolvePublicAddresses('mixed.example')).toBeNull();

@@ -71,7 +71,7 @@ function documentLoads(page: Page) {
 	return () => count;
 }
 
-test.describe('P3-b pages', () => {
+test.describe('pages', () => {
 	test('the categories index lists the seeded category with its locale count', async ({ page }) => {
 		const response = await page.goto('/en/posts/categories');
 		expect(response?.status()).toBe(200);
@@ -160,7 +160,7 @@ test.describe('P3-b pages', () => {
 		await expect(page.getByRole('heading', { name: TITLE1 })).toBeVisible();
 	});
 
-	test('nav active state follows the de-localised path (review pin)', async ({ page }) => {
+	test('nav active state follows the de-localised path', async ({ page }) => {
 		// `hover:text-primary` also contains the substring — match a standalone
 		// token only, or the inactive state would satisfy a naive regex.
 		const active = /(^|\s)text-primary(?:-text)?(\s|$)/;

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scanForbiddenAuthCustomizations } from './auth-customization-guard.ts';
 
-describe('H3 forbidden customizations', () => {
+describe('forbidden customizations', () => {
 	it('flags custom session-token and backup-code hashing, custom challenges and adapters', () => {
 		const cases = [
 			'const hashed = createHash("sha256").update(sessionToken).digest("hex");',

@@ -79,7 +79,7 @@ describe('i18n formatting', () => {
 			expect(result).toContain('2026');
 		});
 
-		it('uses time component options without mixing in timeStyle (review finding)', async () => {
+		it('uses time component options without mixing in timeStyle', async () => {
 			const { formatDateTime } = await import('./i18n');
 			// Previously threw: timeStyle is exclusive with hour/minute components.
 			const result = formatDateTime(new Date(2026, 5, 15, 14, 30), {

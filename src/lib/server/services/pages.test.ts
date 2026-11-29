@@ -68,7 +68,7 @@ describe('pages read service', () => {
 		expect(resolveLocalized(null, 'en')).toBeNull();
 	});
 
-	it('serves the body strictly in the current locale (2026-10-03 ruling)', () => {
+	it('serves the body strictly in the current locale', () => {
 		expect(resolvePageContent({ ja: '本文', en: 'Body' }, 'ja')).toBe('本文');
 		expect(resolvePageContent({ en: 'Body' }, 'ja')).toBeNull();
 		expect(resolvePageContent({ ja: '   ' }, 'ja')).toBeNull();

@@ -153,9 +153,7 @@ test.describe('SY webhooks (admin)', () => {
 		await expect(mixedDialog).toBeHidden();
 	});
 
-	test('create negative: private/loopback/insecure URLs are refused (W9.3 SSRF)', async ({
-		page
-	}) => {
+	test('create negative: private/loopback/insecure URLs are refused (SSRF)', async ({ page }) => {
 		await page.goto('/admin/settings/notifications');
 		await expect(page.getByRole('heading', { name: 'Webhooks' })).toBeVisible({ timeout: 20_000 });
 		const dialog = await openCreateDialog(page);

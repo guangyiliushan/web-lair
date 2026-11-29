@@ -386,7 +386,7 @@ describe('note draft flow', () => {
 		expect(syncMock).not.toHaveBeenCalled();
 	});
 
-	it('syncs the note draft-identity references inside the save transaction (Q6/Q15)', async () => {
+	it('syncs the note draft-identity references inside the save transaction', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [[BASE_DRAFT]];
 		state.updateResults = [[{ id: DRAFT_ID, version: 4, updatedAt: new Date() }]];
@@ -465,7 +465,7 @@ describe('note draft flow', () => {
 		expect((syncMock.mock.calls[0] as unknown[])[0]).toBe(state.txExecutors);
 	});
 
-	it('syncs the reference diff when the first draft attaches to a published note (Q15)', async () => {
+	it('syncs the reference diff when the first draft attaches to a published note', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		state.selectQueue = [[], [{ id: NOTE_ID }]];
 		state.insertResults = [[{ id: DRAFT_ID, version: 1, updatedAt: new Date() }]];
@@ -722,7 +722,7 @@ describe('note draft flow', () => {
 		expect(published).toEqual({ kind: 'discarded', noteId: NOTE_ID, removedPlaceholder: false });
 	});
 
-	it('reverts the reference set to the published body on discard (Q15)', async () => {
+	it('reverts the reference set to the published body on discard', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
 		const COVER_KEY = `cd/${'b'.repeat(64)}.png`;
 		state.selectQueue = [

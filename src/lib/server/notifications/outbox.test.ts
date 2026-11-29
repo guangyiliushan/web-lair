@@ -372,7 +372,7 @@ describe('createNotificationSink', () => {
 	});
 });
 
-describe('withdrawCommentNotification (M6-07)', () => {
+describe('withdrawCommentNotification', () => {
 	const COMMENT_ID = '11111111-1111-4111-8111-111111111111';
 	const dialect = new PgDialect();
 	const render = (query: unknown) =>

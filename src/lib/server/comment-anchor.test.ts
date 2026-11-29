@@ -72,7 +72,7 @@ describe('collectAnchorBlocks (spec §2/§3)', () => {
 		expect(blocks[0].element.tagName).toBe('p');
 	});
 
-	it('folds whitespace globally across an inline void (E1 regression)', () => {
+	it('folds whitespace globally across an inline void', () => {
 		const tree = root(p(text('a '), span(['katex'], [text('x')]), text(' b')));
 		const blocks = collectAnchorBlocks(tree);
 		// Per-node folding would produce "a  b" here; the two pipelines

@@ -234,7 +234,7 @@ describe('sanitizeErrorText', () => {
 	});
 });
 
-describe('run-scoped binding through the drain (J-2 review: unbind arm)', () => {
+describe('run-scoped binding through the drain (unbind arm)', () => {
 	it('binds the client around a run and clears it afterwards', async () => {
 		const { requireBoundDb } = await import('./sdk-binding');
 		const scheduleRow = {

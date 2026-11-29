@@ -507,7 +507,7 @@ describe('removePhoto', () => {
 		expect(deleteFileMock.mock.calls[0][0]).toBe('f1');
 	});
 
-	it('blocks the file delete when the guard reports a content mention (round-3)', async () => {
+	it('blocks the file delete when the guard reports a content mention', async () => {
 		dbMock.select.mockReturnValueOnce(selectChain([{ id: 'p1', fileId: 'f1' }]));
 		dbMock.delete.mockReturnValueOnce(deleteChain([])); // slug trackers
 		dbMock.delete.mockReturnValueOnce(deleteChain([{ id: 'p1' }])); // photo row
@@ -520,7 +520,7 @@ describe('removePhoto', () => {
 		});
 	});
 
-	it('reports a storage-failed file delete instead of throwing (round-2)', async () => {
+	it('reports a storage-failed file delete instead of throwing', async () => {
 		dbMock.select.mockReturnValueOnce(selectChain([{ id: 'p1', fileId: 'f1' }]));
 		dbMock.delete.mockReturnValueOnce(deleteChain([])); // slug trackers
 		dbMock.delete.mockReturnValueOnce(deleteChain([{ id: 'p1' }])); // photo row
@@ -536,7 +536,7 @@ describe('removePhoto', () => {
 });
 
 describe('getVisiblePhotoBySlug (public detail hygiene)', () => {
-	it('rounds coordinates to 2dp and rounds altitude (round-3 teeth)', async () => {
+	it('rounds coordinates to 2dp and rounds altitude', async () => {
 		dbMock.select.mockReturnValueOnce(
 			selectChain([
 				{
