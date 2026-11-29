@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
@@ -90,7 +90,17 @@ function loadRoutes(): RouteEntry[] {
 	return routes;
 }
 
-const routes = loadRoutes();
+// The inventory is a local QA artifact: `notes/` lives beside the repository
+// (`notes/coordination/m8/qa/export-routes.py`), so a CI checkout has nothing to
+// walk. One explicit skip keeps that visible in the report instead of dying at
+// module load with ENOENT.
+const INVENTORY_PRESENT = existsSync(INVENTORY);
+if (!INVENTORY_PRESENT) {
+	test('route inventory (skipped: notes/coordination is local-only)', async () => {
+		test.skip(true, 'route inventory absent');
+	});
+}
+const routes = INVENTORY_PRESENT ? loadRoutes() : [];
 const results: Result[] = [];
 const failures: string[] = [];
 
@@ -216,6 +226,7 @@ for (const route of routes) {
 }
 
 test.afterAll(async () => {
+	if (!INVENTORY_PRESENT) return;
 	mkdirSync(EVIDENCE, { recursive: true });
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 	const name = ONLY_ROUTE
