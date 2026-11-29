@@ -14,9 +14,20 @@ import { expectNoCriticalAxe, psql } from './support';
  * anchor; the header container tiers at 1024/1280/1440/1920 and narrow widths;
  * critical axe violations on the edited surfaces.
  */
+
 test.describe.configure({ mode: 'serial', timeout: 60_000 });
 
-let insertedPointer = false;
+test.beforeAll(() => {
+	assertLocalE2e();
+	// The site_identity pointer row is seeded by the e2e workflow
+	// (`site rebuild-owner --apply`) and stays for the specs after this one.
+	resetOwner();
+});
+
+test.afterAll(() => {
+	// Leave the shared scratch DB in a deterministic seed-like state.
+	resetOwner('Admin');
+});
 
 const OWNER = 'select id from "user" where role = \'owner\' order by id limit 1';
 
@@ -43,24 +54,6 @@ function resetOwner(displayName = 'guangyiliushan'): void {
 	psql(`update "user" set default_lang = null where id = '${id}'`);
 	psql('delete from home_hero');
 }
-
-test.beforeAll(() => {
-	assertLocalE2e();
-	const id = ownerId();
-	// The scratch DB can carry the owner user without the pointer row.
-	// Profile editing needs the pointer (owner-only guard), so seed it here.
-	if (!psql('select owner_user_id from site_identity where id = 1')) {
-		psql(`insert into site_identity (id, owner_user_id) values (1, '${id}')`);
-		insertedPointer = true;
-	}
-	resetOwner();
-});
-
-test.afterAll(() => {
-	// Leave the shared scratch DB in a deterministic seed-like state.
-	resetOwner('Admin');
-	if (insertedPointer) psql('delete from site_identity where id = 1');
-});
 
 function profileSection(page: Page, heading: string) {
 	return page.locator('section').filter({

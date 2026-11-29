@@ -28,7 +28,7 @@ const PNG_B64 =
 	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 test.use(zhCnLocale);
-test.describe.configure({ mode: 'serial', timeout: 180_000 });
+test.describe.configure({ timeout: 180_000 }); // journeys are independent: one failure must not hide the rest
 
 function cleanup() {
 	psql(`delete from comments where text like '${MARKER}%'`);

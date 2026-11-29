@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { psql } from './support';
+import { clickUntil, psql } from './support';
 import { zhCnLocale } from './locale-fixture';
 
 test.use(zhCnLocale);
@@ -170,10 +170,14 @@ test('permanently deletes a discarded record', async ({ page }) => {
 	await expect(row).toBeVisible();
 
 	// Discarded is the only status whose slot is the permanent delete, and the
-	// first click only arms the confirm.
-	await row.getByRole('button', { name: `彻底删除: ${DISCARDED_TITLE}` }).click();
+	// first click only arms the confirm. House hydration pattern (clickUntil):
+	// the SSR button is clickable before the island is live.
 	const dialog = page.getByRole('alertdialog');
-	await expect(dialog).toBeVisible();
+	await clickUntil(
+		page,
+		() => row.getByRole('button', { name: `彻底删除: ${DISCARDED_TITLE}` }).click(),
+		() => expect(dialog).toBeVisible({ timeout: 2000 })
+	);
 	await dialog.getByRole('button', { name: '彻底删除', exact: true }).click();
 
 	await expect(row).toHaveCount(0);

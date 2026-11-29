@@ -36,6 +36,9 @@ env:
   # `vite build` evaluates auth.ts while prerendering and better-auth refuses
   # an empty secret. Not a credential; it signs only the CI scratch sessions.
   BETTER_AUTH_SECRET: build-time-placeholder-secret-000000
+  # The loopback auto sign-in is rate-limited by better-auth; a full suite run
+  # trips the default bucket mid-spec (429 JSON rendered as the page).
+  E2E_PREVIEW: '1'
   RUSTFS_ENDPOINT: http://127.0.0.1:9000
   RUSTFS_ACCESS_KEY: ci-e2e-access
   RUSTFS_SECRET_KEY: ci-e2e-secret
@@ -118,6 +121,15 @@ jobs:
       # API), so this cannot run in the pre-build bootstrap above.
       - name: site organization
         run: pnpm ops site ensure-org
+
+      # Owner editing needs the `site_identity` pointer row (the baseline has
+      # no row and rebuild-owner is the only writer), and the QA journeys /
+      # visual sweep walk the fixed `qa-seed` content rows. Both are CI
+      # bootstrap, not spec-local fixtures.
+      - name: owner pointer + qa seed
+        run: |
+          pnpm ops site rebuild-owner --apply
+          node e2e/qa-seed.ts
 
       - name: overlay fixture bytes (rustfs)
         run: pnpm ops dev e2e-fixtures

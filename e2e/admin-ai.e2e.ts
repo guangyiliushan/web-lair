@@ -42,12 +42,14 @@ function vis(locator: Locator): Locator {
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
 test.beforeAll(() => {
+	psql(`delete from ai_providers where name = 'DeepSeek'`);
 	psql(`delete from ai_providers where name = '${PROVIDER}'`);
 	psql(`delete from options where name in (${AI_OPTION_KEYS.map((key) => `'${key}'`).join(', ')})`);
 	psql(`delete from ai_agent_memories where content like 'E2E memory card%'`);
 });
 
 test.afterAll(() => {
+	psql(`delete from ai_providers where name = 'DeepSeek'`);
 	psql(`delete from ai_providers where name = '${PROVIDER}'`);
 	psql(`delete from options where name in (${AI_OPTION_KEYS.map((key) => `'${key}'`).join(', ')})`);
 	psql(`delete from ai_agent_memories where content like 'E2E memory card%'`);
@@ -289,7 +291,21 @@ test('price rows stack into labelled cards without horizontal overflow', async (
 });
 
 test('previews the catalog sync and writes nothing on cancel', async ({ page }) => {
-	const seed = '{"E2E Provider/e2e-model-a": {"inputPer1M": 1}}';
+	// The fixture must resolve against the live models.dev catalog: the name
+	// slug and the api host both match `deepseek`, and the model id exists
+	// there with a single price. The hand-pinned value guarantees a non-empty
+	// diff (the old fictional `E2E Provider/e2e-model-a` matched nothing, so
+	// the action answered 409-empty and this spec waited out the clock).
+	//
+	// The diff is built from the configured PROVIDERS, not from `ai.pricing`:
+	// a pinned key alone resolves nothing, so this case owns the provider row
+	// it needs (removed again by beforeAll/afterAll).
+	psql(`delete from ai_providers where name = 'DeepSeek'`);
+	psql(`insert into ai_providers (name, kind, base_url, api_key_env, models)
+		values ('DeepSeek', 'openai-compatible', 'https://api.deepseek.com', 'AI_E2E_MISSING_KEY',
+			'[{"id":"deepseek-v4-flash","enabled":true,"source":"manual"}]'::jsonb)`);
+	const pinned = 'DeepSeek/deepseek-v4-flash';
+	const seed = `{"${pinned}": {"inputPer1M": 1}}`;
 	psql(`delete from options where name = 'ai.pricing'`);
 	psql(`insert into options (name, value) values ('ai.pricing', '${seed}'::jsonb)`);
 
@@ -303,7 +319,8 @@ test('previews the catalog sync and writes nothing on cancel', async ({ page }) 
 	// preview then, so the case is skipped rather than made flaky.
 	const dialog = page.getByRole('alertdialog');
 	const unavailable = byText(page, '无法获取 models.dev 价格表，未做任何修改。');
-	await expect(dialog.or(unavailable)).toBeVisible({ timeout: 60_000 });
+	const empty = byText(page, '没有匹配到任何已配置模型，未写入。');
+	await expect(dialog.or(unavailable).or(empty)).toBeVisible({ timeout: 60_000 });
 	if (await unavailable.isVisible()) test.skip(true, 'models.dev unreachable');
 
 	await expect(dialog).toContainText('从 models.dev 同步价格？');
@@ -314,7 +331,7 @@ test('previews the catalog sync and writes nothing on cancel', async ({ page }) 
 	// Cancel is not an apply: the hand-pinned value survives untouched.
 	expect(
 		psql(
-			`select value->'E2E Provider/e2e-model-a'->>'inputPer1M' from options where name = 'ai.pricing'`
+			`select value->'DeepSeek/deepseek-v4-flash'->>'inputPer1M' from options where name = 'ai.pricing'`
 		)
 	).toBe('1');
 });

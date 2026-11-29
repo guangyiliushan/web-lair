@@ -57,7 +57,7 @@ const HYDRATION = /hydration|hydrated|did not match|didn't match/i;
 const MOBILE = { width: 390, height: 844 } as const;
 
 test.use({ ...zhCnLocale, viewport: MOBILE });
-test.describe.configure({ mode: 'serial', timeout: 180_000 });
+test.describe.configure({ timeout: 180_000 }); // cases are independent sweeps: one failure must not hide the rest
 
 type Probe = {
 	path: string;

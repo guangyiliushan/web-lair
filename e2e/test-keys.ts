@@ -38,6 +38,9 @@ export const TEST_SECRETS_KEY = 'REREREREREREREREREREREREREREREREREREREREREQ=';
  */
 export const PREVIEW_ENV: Record<string, string> = {
 	TAILSCALE_ALLOW_LOOPBACK: 'true',
+	// The loopback auto sign-in is rate-limited by better-auth; a full suite
+	// run trips the default bucket mid-spec (429 JSON rendered as the page).
+	E2E_PREVIEW: '1',
 	MAIL_DEV_LOG: 'true',
 	MAIL_DEV_LOG_OK: 'true',
 	SUBSCRIBE_HMAC_KEY: TEST_SUBSCRIBE_HMAC_KEY,

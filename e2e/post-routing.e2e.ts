@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { zhCnLocale } from './locale-fixture';
-import { psql } from './support';
+import { clickUntil, psql } from './support';
 
 /**
  * Routing nails against the built site:
@@ -228,10 +228,17 @@ test.describe('routing nails', () => {
 
 	test('the source badge is localised on a translated page', async ({ page }) => {
 		await page.goto(`/zh-cn/posts/${SLUG_MAIN}`);
-		await page.getByTestId('post-translation-trigger').click();
-
 		const source = page.locator('[data-testid="post-translation-option"][data-lang="en"]');
-		await expect(source.locator('[data-testid="post-translation-source"]')).toHaveText('原文');
+		// House hydration pattern (clickUntil): the meta trigger is clickable
+		// before the island is live, so retry the click + assertion pair.
+		await clickUntil(
+			page,
+			() => page.getByTestId('post-translation-trigger').click(),
+			() =>
+				expect(source.locator('[data-testid="post-translation-source"]')).toHaveText('原文', {
+					timeout: 2000
+				})
+		);
 		await expect(
 			page.locator('[data-testid="post-translation-option"][data-lang="zh-cn"]')
 		).toHaveAttribute('data-current', 'true');

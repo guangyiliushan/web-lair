@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { clickUntil } from './support';
 
 /**
  * Site acceptance: the page is a real editor
@@ -20,9 +21,19 @@ test('Site identity/favicon save and read back; owner controls render', async ({
 	const probe = `${original} E2E`.slice(0, 80);
 
 	try {
-		await nameInput.fill(probe);
-		await identity.getByRole('button', { name: 'Save' }).click();
-		await expect(identity.getByRole('status')).toContainText(/saved/i);
+		// House hydration pattern (clickUntil): a pre-hydration fill writes the
+		// DOM only, so Save stays disabled — retry fill + click until it lands.
+		const save = identity.getByRole('button', { name: 'Save' });
+		await clickUntil(
+			page,
+			async () => {
+				await nameInput.fill(probe);
+				await expect(save).toBeEnabled({ timeout: 2000 });
+				await save.click();
+			},
+			() => expect(identity.getByRole('status')).toContainText(/saved/i),
+			30_000
+		);
 		// A clean form proves the action finished (the reload guard is disarmed).
 		await expect(identity.getByRole('button', { name: 'Save' })).toBeDisabled();
 

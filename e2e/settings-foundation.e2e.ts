@@ -143,21 +143,27 @@ test('notifications shows Mail, Webhooks, channel preferences, Bark and the deli
 		await expect(form.locator('input[name="id"]')).toHaveCount(1);
 		await expect(form.locator('button[type="submit"]')).toHaveCount(1);
 	}
-	// SMTP credentials are env-only: the page renders status values, never a
-	// password input (the mock credential fields were deleted).
-	await expect(page.locator('input[type="password"]')).toHaveCount(0);
+	// SMTP credentials are env-only: the Mail section renders status values,
+	// never a credential input (the mock credential fields were deleted).
+	const mail = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Mail', exact: true }) });
+	await expect(mail.locator('input[type="password"]')).toHaveCount(0);
 	// The mock MAIL save is gone (the only Save on the page is the preference
 	// form asserted above). The mail control is the real test send, and it is
 	// disabled while MAIL_ENABLED is not set (e2e runs dev-log mail).
 	const send = page.getByRole('button', { name: 'Send test email' }).first();
 	await expect(send).toBeVisible();
 	await expect(send).toBeDisabled();
-	// Bark credentials stay env-only in this release : the block
-	// is a status card, so any credential input there would be a lie.
+	// The Bark device key is a real write-only secret input (M6b): the stored
+	// value never echoes back, and it is the block's only editable field (the
+	// per-group switches belong to the preference form asserted above).
 	const bark = page
 		.locator('section')
 		.filter({ has: page.getByRole('heading', { name: 'Bark push' }) });
-	await expect(bark.locator('input, textarea, select')).toHaveCount(0);
+	const barkKey = bark.locator('input[type="password"]');
+	await expect(barkKey).toHaveCount(1);
+	await expect(barkKey).toHaveValue('');
 });
 
 test('the old user/notification routes permanently redirect', async ({ page }) => {
@@ -205,7 +211,11 @@ test('a non-owner admin gets owner sections read-only', async ({ page }) => {
 	// plane before the role split is asserted, otherwise "Read-only" proves
 	// nothing about the role.
 	await page.goto('/admin/settings/profile');
+	// 'Owner only' renders in BOTH branches (badge vs read-only note), so the
+	// discriminators are the editable form plus the absence of the read-only
+	// badge — otherwise this precondition proves nothing about the role.
 	await expect(page.getByText('Owner only', { exact: true }).first()).toBeVisible();
+	await expect(page.getByText('Read-only', { exact: true })).toHaveCount(0);
 	await expect(page.locator('main form').first()).toBeVisible();
 
 	try {

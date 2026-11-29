@@ -75,6 +75,24 @@ export async function manualSave(page: Page) {
 }
 
 /**
+ * House hydration pattern, ONE home: the SSR-rendered trigger is clickable
+ * before SvelteKit hydrates, so the first click can be swallowed under load
+ * (the openAdminSidebarMenu / notes-unlock lesson, previously copied per
+ * spec). Retry the act+assert pair until the effect actually lands.
+ */
+export async function clickUntil(
+	page: Page,
+	act: () => Promise<void>,
+	ready: () => Promise<void>,
+	timeout = 20_000
+): Promise<void> {
+	await expect(async () => {
+		await act();
+		await ready();
+	}).toPass({ timeout });
+}
+
+/**
  * Run one valkey-cli command and return its trimmed reply (THROWS on
  * failure - for assertions and fixture setup; use valkeyDel for best-effort
  * cleanup).
@@ -162,10 +180,11 @@ export async function apiPost(
  */
 export async function openAdminSidebarMenu(page: Page) {
 	const trigger = page.locator('[data-slot="sidebar-header"]').getByRole('button').first();
-	await expect(async () => {
-		await trigger.click();
-		await expect(page.locator('[role="menuitemradio"]').first()).toBeVisible({ timeout: 2000 });
-	}).toPass({ timeout: 20000 });
+	await clickUntil(
+		page,
+		() => trigger.click(),
+		() => expect(page.locator('[role="menuitemradio"]').first()).toBeVisible({ timeout: 2000 })
+	);
 }
 
 /** Pick one language radio item inside the (already open) admin user menu. */

@@ -84,6 +84,16 @@ export const auth = betterAuth({
 		encryptOAuthTokens: true
 	},
 
+	// E2E only (`E2E_PREVIEW=1`, set by e2e.yml and the playwright webServer
+	// env): the preview signs every fresh context in through the loopback
+	// tailscale endpoint, better-auth keys the bucket by path (no resolvable
+	// client IP), and the sliding window never resets under continuous traffic
+	// — so a full Playwright run trips the default 100 and renders a 429 JSON
+	// as the page. Real deployments keep the default (per-IP + path keys).
+	...(env.E2E_PREVIEW === '1'
+		? { rateLimit: { customRules: { '/tailscale-sign-in': { window: 10, max: 10_000 } } } }
+		: {}),
+
 	// GitHub is a reader-only method. The
 	// official `validateUserInfo` gate runs before the OAuth account/session
 	// write (and before linking a provider to an existing row), so GitHub can

@@ -390,8 +390,14 @@ test.describe('subscription double opt-in', () => {
 
 		await page.goto(`/zh-cn/subscribe/confirm?token=${token}`);
 		await page.getByRole('button', { name: '确认', exact: true }).click();
-		await expect(page.getByText('订阅已确认')).toBeVisible({ timeout: 15_000 });
-		expect(psql(`select status from subscriptions where email = '${email}'`)).toBe('subscribed');
+		// F-07: confirming against a hard suppression (complained/bounced) is
+		// refused — the page says so, and neither row changes state.
+		await expect(
+			page.getByText(
+				'该地址无法接收我们的邮件——此前的邮件被退回或被标记为垃圾邮件。如认为有误，请联系我们。'
+			)
+		).toBeVisible({ timeout: 15_000 });
+		expect(psql(`select status from subscriptions where email = '${email}'`)).toBe('pending');
 		expect(psql(`select reason from email_suppressions where email_hash = '${hash}'`)).toBe(
 			'complained'
 		);
