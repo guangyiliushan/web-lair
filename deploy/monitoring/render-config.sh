@@ -47,6 +47,9 @@ install_if_changed() {
 		local tmp
 		tmp=$(mktemp "$2.tmp.XXXXXX")
 		cp "$1" "$tmp"
+		# mktemp ignores umask and creates 0600; the Gatus container runs
+		# unprivileged, so the rendered file has to be world-readable.
+		chmod a+r "$tmp"
 		mv "$tmp" "$2"
 		printf '[render-config] + %s\n' "$3"
 	fi

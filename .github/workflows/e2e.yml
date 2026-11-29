@@ -32,6 +32,10 @@ env:
   POSTGRES_DB: local
   DATABASE_URL: postgres://root:root@localhost:5432/local_e2e
   ORIGIN: http://localhost:4173
+  # Build-time placeholder, same as ci.yml and the Dockerfile build stage:
+  # `vite build` evaluates auth.ts while prerendering and better-auth refuses
+  # an empty secret. Not a credential; it signs only the CI scratch sessions.
+  BETTER_AUTH_SECRET: build-time-placeholder-secret-000000
   RUSTFS_ENDPOINT: http://127.0.0.1:9000
   RUSTFS_ACCESS_KEY: ci-e2e-access
   RUSTFS_SECRET_KEY: ci-e2e-secret
