@@ -64,7 +64,7 @@ jobs:
 
       - name: wait for db health
         run: |
-          for i in $(seq 1 30); do
+          for ((i = 0; i < 30; i++)); do
             docker compose ps db | grep -q healthy && exit 0
             sleep 2
           done
@@ -100,7 +100,7 @@ jobs:
             > "$RUNNER_TEMP/preview.env"
           set -a; . "$RUNNER_TEMP/preview.env"; set +a
           pnpm preview > "$RUNNER_TEMP/preview.log" 2>&1 &
-          for i in $(seq 1 60); do
+          for ((i = 0; i < 60; i++)); do
             curl -sf http://localhost:4173/ >/dev/null && exit 0
             sleep 2
           done

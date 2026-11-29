@@ -275,6 +275,8 @@ jobs:
           # a different rootfs.diff_ids than the image the gates measured.
           labels="$RUNNER_TEMP/labels.json"
           docker image inspect --format '{{json .Config.Labels}}' "$IMAGE_REF" > "$labels"
+          # shellcheck disable=SC2016 # the JS below is one single-quoted shell
+          # word; its ${...} are template literals, not shell expansions.
           LABELS_FILE="$labels" node -e '
             const fs = require("node:fs");
             const labels = JSON.parse(fs.readFileSync(process.env.LABELS_FILE, "utf8")) || {};
@@ -391,14 +393,18 @@ jobs:
           docker image inspect --format '{{json .}}' "$IMAGE_REF" > "$local_image"
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > "$pushed_manifest"
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' > "$pushed_image"
+          # shellcheck disable=SC2016 # the JS below is one single-quoted shell
+          # word; its ${...} are template literals, not shell expansions.
           LOCAL_IMAGE_FILE="$local_image" PUSHED_MANIFEST_FILE="$pushed_manifest" PUSHED_IMAGE_FILE="$pushed_image" node -e '
             const fs = require("node:fs");
             const util = require("node:util");
-            // `docker image inspect --format '{{json .}}'` renders the template
-            // once per image, so a single ref yields one object; without
-            // --format, inspect prints an array. Accept either shape - assuming
-            // the array made every field compare as null and failed every
-            // release with a misleading "did not reproduce it".
+            // `docker image inspect --format` with the json template renders
+            // the template once per image, so a single ref yields one object;
+            // without --format, inspect prints an array. Accept either shape -
+            // assuming the array made every field compare as null and failed
+            // every release with a misleading "did not reproduce it".
+            // Keep this comment free of apostrophes: the program is one
+            // single-quoted shell word, and a stray quote ends it early.
             const doc = JSON.parse(fs.readFileSync(process.env.LOCAL_IMAGE_FILE, "utf8"));
             const local = Array.isArray(doc) ? doc[0] : doc;
             const manifest = JSON.parse(fs.readFileSync(process.env.PUSHED_MANIFEST_FILE, "utf8"));
@@ -571,6 +577,8 @@ jobs:
               exit 1
             fi
           done
+          # shellcheck disable=SC2016 # the JS below is one single-quoted shell
+          # word; its ${...} are template literals, not shell expansions.
           MEASUREMENTS_DIR=artifacts node -e '
             const fs = require("node:fs");
             const path = require("node:path");
@@ -675,6 +683,8 @@ jobs:
             digest="$(cat "digests/digest-$arch")"
             leg_config="$RUNNER_TEMP/leg-$arch.json"
             docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Image}}' > "$leg_config"
+            # shellcheck disable=SC2016 # the JS below is one single-quoted shell
+            # word; its ${...} are template literals, not shell expansions.
             CONFIG="$leg_config" ARCH="$arch" node -e '
               const fs = require("node:fs");
               const raw = JSON.parse(fs.readFileSync(process.env.CONFIG, "utf8"));
