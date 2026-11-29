@@ -1,0 +1,7 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"markdown_frontmatter_duplicate_key": "Front matter 键“{key}”在第 {line} 行重复声明；以最后一次的值为准（首次声明在第 {first} 行）。",
+	"markdown_frontmatter_malformed_line": "Front matter 第 {line} 行无法解析：{reason}",
+	"markdown_frontmatter_syntax_invalid": "Front matter 的“syntax”只能是“l0”、“l1”或“l2”（区分大小写）；已回落到“l1”。",
+	"markdown_frontmatter_syntax_unsupported": "语法级别“{level}”超出渲染器上限“{max}”；内容须按规范第 5 节降级。"
+}

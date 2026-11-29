@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import * as Card from '$lib/components/ui/card';
 	import * as Field from '$lib/components/ui/field';
 	import { Input } from '$lib/components/ui/input';
@@ -14,9 +15,7 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 </script>
 
-<svelte:head>
-	<title>{m.auth_setup_title()} - Lair</title>
-</svelte:head>
+<SeoHead title={`${m.auth_setup_title()} - Lair`} noindex />
 
 <div class="flex min-h-screen items-center justify-center px-4 py-12">
 	<Card.Root class="w-full max-w-md">
@@ -38,7 +37,11 @@
 					role="alert"
 				>
 					<IconAlertTriangle class="mt-0.5 size-4 shrink-0" />
-					<span>{m.admin_setup_token_warning({ env: 'ADMIN_SETUP_TOKEN' })}</span>
+					<span
+						>{m.admin_setup_token_warning({
+							env: 'ADMIN_SETUP_TOKEN (or the mounted /run/secrets/admin-setup-token)'
+						})}</span
+					>
 				</div>
 			{/if}
 

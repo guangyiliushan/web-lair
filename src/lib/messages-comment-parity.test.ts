@@ -1,19 +1,17 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readLocaleMessages } from './i18n/messages-files';
 
 /**
  * Copy-parity canary for the comment_* message keys: the three
  * locales must stay in lock-step and sorted, so a partial translation or a
  * merge cannot silently drop or duplicate a message.
- * Runs from the repo root, where vitest's cwd lives.
+ * Reads through `$lib/i18n/messages-files`, which merges every file the inlang
+ * project declares, so a by-domain layout cannot blind this check.
  */
 const LOCALES = ['en', 'zh-cn', 'ja'] as const;
 
 function commentKeys(locale: string): string[] {
-	const parsed = JSON.parse(readFileSync(`messages/${locale}.json`, 'utf8')) as Record<
-		string,
-		string
-	>;
+	const parsed = readLocaleMessages(locale);
 	return Object.keys(parsed).filter((key) => key.startsWith('comment_'));
 }
 

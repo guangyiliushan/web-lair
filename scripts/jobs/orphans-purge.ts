@@ -60,7 +60,7 @@ if (!parsed.ok) {
 const { dryRun, draftGraceDays } = parsed.args;
 
 const client = postgres(DATABASE_URL, { max: 2, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 try {
 	const result = await purgeOrphans({ dryRun, draftGraceDays }, { db: db as never });

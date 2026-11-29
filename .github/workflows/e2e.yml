@@ -1,26 +1,21 @@
 name: e2e
 
-# Full end-to-end suite (53 specs) against a scratch `local_e2e` database.
-# Deliberately NOT a PR gate: 17+ min local,
-# estimated 25-40 min on runners — pushing merge feedback past the 10-minute
-# budget (Felidré ESEM 2019) while 80% of "unrelated failures" are environment
-# flakes, not test defects (Huang EMSE 2026). Two-tier evidence (BMW ICST 2025):
-# pre-merge = fast ci.yml gate; post-merge/nightly = full suites.
-# Promotion trigger: 2 weeks of nightly flake rate < 2% and total
-# time < 20 min → required on push to dev; 2 more weeks → PR required.
+# Full Playwright suite against a scratch database, on every push to a trunk
+# branch and nightly. Not a pull-request gate: it takes 25-40 minutes on
+# runners and most unrelated failures are environment flakes; the pull-request
+# gate is ci.yml. Promotion to a required check waits for two weeks of nightly
+# runs under 2% flakes.
 #
-# Service map (audited over all 53 specs): db (42 specs psql),
-# valkey (8 specs), rustfs (overlay fixture bytes via `pnpm ops dev e2e-fixtures`);
-# whisper specs self-skip without WHISPER_E2E; archive-probe specs self-skip
-# offline. Container names `web-lair-db-1`/`web-lair-valkey-1` are pinned by
-# `name: web-lair` in compose.yaml — e2e/support.ts asserts them.
+# Services come from compose.yaml: db, valkey and rustfs (the fixtures are
+# published through `pnpm ops dev e2e-fixtures`). Whisper specs self-skip
+# without WHISPER_E2E and archive-probe specs self-skip offline. Container
+# names are pinned by `name: web-lair`; e2e/support.ts asserts them.
 
 on:
   push:
-    branches: [main, dev, 'dev/**']
+    branches: [master, main, dev, 'dev/**']
   schedule:
-    # Nightly drift backstop for whatever the PR path skips. UTC; off the hour
-    # to dodge top-of-hour scheduler congestion (GitHub docs, troubleshoot).
+    # Off the hour to dodge scheduler congestion. UTC.
     - cron: '43 2 * * *'
   workflow_dispatch:
 
@@ -46,29 +41,13 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    # Local full run is 17.2 min at workers=1; the cap catches hangs well past
-    # the nightly budget without burning the 6-hour default.
+    # A local full run is 17 minutes at one worker; the cap is for hangs.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
+      - uses: $/.github/actions/setup
 
-      # Version omitted on purpose: reads `packageManager` from package.json.
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: install
-        run: pnpm install --frozen-lockfile
-
-      # compose.yaml services read `.env` (env_file). Values must match the
-      # workflow env above: the fixtures script loads `.env` explicitly
-      # (`--env-file=.env`), so blank .env.example placeholders would give it
-      # empty RustFS credentials and the publish would fail.
+      # compose.yaml reads `.env` and the fixtures script loads it explicitly,
+      # so the credentials here must match the workflow env above.
       - name: write .env for compose + fixtures
         run: |
           cp .env.example .env
@@ -93,10 +72,9 @@ jobs:
       - name: migrate scratch database
         run: pnpm db:migrate
 
-      # Site bootstrap in dependency order: categories (posts.category_id NOT
-      # NULL), organization + owner membership, default pages, job schedules.
-      # Idempotent ops entries; the e2e specs self-bootstrap their own accounts
-      # (sign-up + SQL verify) on top of this.
+      # In dependency order (posts.category_id is NOT NULL): categories, the
+      # organization with its owner membership, default pages, job schedules.
+      # The specs bootstrap their own accounts on top of this.
       - name: site bootstrap
         run: |
           pnpm ops site ensure-categories
@@ -104,19 +82,22 @@ jobs:
           pnpm ops site ensure-pages
           pnpm ops site ensure-schedules
 
-      # Production build + preview first, then seed against the live server
-      # (seed-owner signs up through the running API). playwright.config has
-      # reuseExistingServer: true, so the test run below reuses this preview
-      # and keeps one DATABASE_URL for server and psql shim alike.
+      # Production build plus preview, so the seed below runs against the live
+      # API. playwright.config reuses this server (`reuseExistingServer: true`),
+      # which keeps one DATABASE_URL for the server and the psql shim alike.
+      # The preview logs to a file: a background process writing to the step's
+      # closed stdout pipe would die on SIGPIPE.
       - name: build + preview
         run: |
-          npm run build
-          npm run preview &
+          pnpm build
+          pnpm preview > "$RUNNER_TEMP/preview.log" 2>&1 &
           for i in $(seq 1 60); do
             curl -sf http://localhost:4173/ >/dev/null && exit 0
             sleep 2
           done
-          echo "preview never became ready" >&2; exit 1
+          echo "preview never became ready" >&2
+          cat "$RUNNER_TEMP/preview.log" >&2
+          exit 1
 
       - name: seed owner
         run: pnpm ops site seed-owner
@@ -133,14 +114,15 @@ jobs:
       - name: e2e
         run: pnpm exec playwright test --workers=1
 
-      # Failure evidence for attribution (C4): traces land in test-results/,
-      # report in playwright-report/. JUnit XML backs the flaky registry.
+      # Traces in test-results/, the HTML report in playwright-report/ and the
+      # JUnit XML that backs the flaky registry.
       - name: upload e2e evidence
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-evidence
           path: |
             test-results/
             playwright-report/
+            ${{ runner.temp }}/preview.log
           retention-days: 7

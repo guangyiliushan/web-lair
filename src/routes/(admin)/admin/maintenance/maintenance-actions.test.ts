@@ -90,7 +90,6 @@ const guardMock = vi.mocked(mocks.requireAdminRole);
 const SCHED_ID = '22222222-2222-7222-8222-222222222222';
 const ACTION_NAMES = [
 	'run',
-	'typecheck',
 	'scheduleCreate',
 	'scheduleUpdate',
 	'scheduleToggle',
@@ -179,15 +178,6 @@ describe('admin maintenance actions', () => {
 		const missing = await callAction('run', {});
 		expect(missing.result).toMatchObject({ status: 400 });
 		expect(state.enqueueCalls).toHaveLength(0);
-	});
-
-	it('typecheck: enqueues jobs.typecheck without a definition', async () => {
-		const { result } = await callAction('typecheck');
-		expect(result).toMatchObject({ queued: true, name: 'jobs.typecheck' });
-		expect(state.enqueueCalls[0][1]).toBe('jobs.typecheck');
-		expect(state.enqueueCalls[0][2]).toBe('manual');
-		expect(state.enqueueCalls[0][3]).toBeUndefined();
-		expect(state.auditCalls[0]).toMatchObject({ event: 'job.run' });
 	});
 
 	it('scheduleCreate: falls back to site.timezone and maps every result kind', async () => {
@@ -301,12 +291,6 @@ describe('admin maintenance actions', () => {
 		expect((await callAction('scheduleDelete', { id: SCHED_ID })).result).toMatchObject({
 			scheduleChanged: true
 		});
-	});
-
-	it('typecheck: an enqueue failure answers 400, not a 500', async () => {
-		mocks.enqueueJob.mockRejectedValueOnce(new Error('job does not allow manual runs'));
-		const { result } = await callAction('typecheck');
-		expect(result).toMatchObject({ status: 400 });
 	});
 
 	it('run: an enqueue failure answers 400 with no audit row', async () => {

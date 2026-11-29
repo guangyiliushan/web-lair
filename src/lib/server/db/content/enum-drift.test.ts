@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readSchemaSql } from '$lib/server/db/migration-folders';
 import { describe, expect, it } from 'vitest';
 import { LINK_STATUSES } from '$lib/utils/link-meta';
 import {
@@ -16,7 +16,9 @@ import { MOMENT_KINDS } from '$lib/utils/moment-meta';
 
 // Guards the reviewed "enum dual-source" risk: the TS constants consumed by
 // services and the literals baked into the single baseline must not drift.
-const BASELINE = readFileSync('drizzle/0000_baseline.sql', 'utf8');
+// Reads the append-built schema as a whole: the enum CHECKs live in the
+// pinned baseline folder, not in the newest append.
+const BASELINE = readSchemaSql();
 
 function checkLiterals(constraint: string): string[] {
 	const line = BASELINE.split('\n').find((l) => l.includes(`CONSTRAINT "${constraint}" CHECK`));

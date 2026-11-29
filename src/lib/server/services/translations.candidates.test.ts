@@ -106,9 +106,10 @@ function paramsIn(clause: unknown): unknown[] {
 function textIn(clause: unknown): string {
 	let text = '';
 	walkSql(clause, (node) => {
-		if (node.constructor?.name === 'StringChunk' && Array.isArray(node.value)) {
-			text += (node.value as string[]).join('');
-		}
+		if (node.constructor?.name !== 'StringChunk') return;
+		// drizzle v0 stored the fragment as string[]; v1 stores it as string.
+		if (typeof node.value === 'string') text += node.value;
+		else if (Array.isArray(node.value)) text += (node.value as string[]).join('');
 	});
 	return text;
 }

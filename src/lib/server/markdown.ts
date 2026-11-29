@@ -15,6 +15,7 @@ import { remarkContainerDirective } from '$lib/components/markdown/plugins/remar
 import { remarkImageAttr } from '$lib/components/markdown/plugins/remark-image-attr';
 import { remarkCodeMeta } from '$lib/components/markdown/plugins/remark-code-meta';
 import { remarkImageEmbed } from '$lib/components/markdown/plugins/remark-image-embed';
+import { remarkLinkCard } from '$lib/components/markdown/plugins/remark-link-card';
 import { rehypeCodeMeta } from '$lib/components/markdown/plugins/rehype-code-meta';
 import { rehypeHeadingAnchors } from '$lib/components/markdown/plugins/rehype-heading-anchors';
 import { remarkSpoiler } from '$lib/components/markdown/plugins/remark-spoiler';
@@ -23,6 +24,14 @@ import { remarkMathGuard } from '$lib/components/markdown/plugins/remark-math-gu
 import { remarkMathParen } from '$lib/components/markdown/plugins/remark-math-paren';
 import { remarkMention } from '$lib/components/markdown/plugins/remark-mention';
 import { remarkAlert } from '$lib/components/markdown/plugins/remark-alert';
+import { remarkInlineFootnote } from '$lib/components/markdown/footnote/inline-footnote';
+import {
+	parseFrontMatter,
+	type FrontMatterResult,
+	type FrontMatterSyntax
+} from '$lib/components/markdown/frontmatter';
+import { rehypeFootnoteAnchors } from '$lib/components/markdown/plugins/rehype-footnote-anchors';
+import { rehypeTaskListLabels } from '$lib/components/markdown/plugins/rehype-task-list-labels';
 import { attentionHandlers } from '$lib/components/markdown/plugins/attention-marker';
 import {
 	rehypeMarkPipelineNodes,
@@ -71,6 +80,7 @@ async function getProcessor(): Promise<MarkdownProcessor> {
 			// \(…\) / \[…\]: the unambiguous equivalents (spec 2 #2)
 			.use(remarkMathParen)
 			.use(remarkMathGuard)
+			.use(remarkInlineFootnote)
 			.use(remarkDirective)
 			.use(remarkContainerDirective)
 			.use(remarkSpoiler)
@@ -80,6 +90,8 @@ async function getProcessor(): Promise<MarkdownProcessor> {
 			.use(remarkImageAttr)
 			.use(remarkCodeMeta)
 			.use(remarkImageEmbed)
+			// standalone bare https URL → LinkCard placeholder (spec 3.4 ⑤ tail)
+			.use(remarkLinkCard)
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TS overload limitations
 			.use(remarkRehype as any, { allowDangerousHtml: true, handlers: attentionHandlers })
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any -- rehype-katex Options vs boolean overload
@@ -114,6 +126,8 @@ async function getProcessor(): Promise<MarkdownProcessor> {
 			// ids and anchors are generated after the sanitizer: it clobbers id
 			// attributes and cannot tell pipeline ids from raw ones (spec 3.6)
 			.use(rehypeHeadingAnchors)
+			.use(rehypeFootnoteAnchors)
+			.use(rehypeTaskListLabels)
 			.use(rehypeStringify);
 
 		// rehype-pretty-code initialises Shiki asynchronously on the first run
@@ -133,6 +147,42 @@ async function getProcessor(): Promise<MarkdownProcessor> {
 	}
 }
 
+/** Options for the document-aware render entry points. */
+export interface MarkdownDocumentOptions {
+	/**
+	 * Highest syntax level this renderer supports (spec 0). A content block
+	 * declaring a higher level yields a `syntax-unsupported` notice; the
+	 * renderer supports `l2` by default.
+	 */
+	maxSyntax?: FrontMatterSyntax;
+}
+
+/** Rendered document plus the parsed front-matter metadata. */
+export interface MarkdownDocument {
+	html: string;
+	/** Always present: `present: false` when the source has no front matter. */
+	frontMatter: FrontMatterResult;
+}
+
+/**
+ * Render a full Markdown document: leading front matter (spec 0/10) is parsed
+ * and stripped, the remaining body goes through the normal pipeline. The
+ * metadata is returned for the caller (title/syntax/spec/…); nothing about the
+ * block ever reaches the HTML.
+ */
+export async function renderMarkdownDocument(
+	markdown: string,
+	options: MarkdownDocumentOptions = {}
+): Promise<MarkdownDocument> {
+	const source = markdown ?? '';
+	const frontMatter = parseFrontMatter(source, { maxSyntax: options.maxSyntax });
+	const body = frontMatter.present ? frontMatter.body : source;
+	if (!body.trim()) return { html: '', frontMatter };
+	const processor = await getProcessor();
+	const result = await processor.process(body);
+	return { html: String(result), frontMatter };
+}
+
 /**
  * Server-side rendering: Markdown → safe HTML (with KaTeX + Shiki highlighting).
  *
@@ -142,10 +192,7 @@ async function getProcessor(): Promise<MarkdownProcessor> {
  * @returns sanitized, safe HTML string
  */
 export async function renderMarkdownToHtml(markdown: string): Promise<string> {
-	if (!markdown?.trim()) return '';
-	const processor = await getProcessor();
-	const result = await processor.process(markdown);
-	return String(result);
+	return (await renderMarkdownDocument(markdown)).html;
 }
 
 /**
@@ -158,12 +205,15 @@ export async function renderMarkdownToHtml(markdown: string): Promise<string> {
  * chain per request would re-initialise Shiki. `run()` + `stringify()` on THIS
  * instance stay on the same compiler, so `stringifyMarkdownTree(renderMarkdownTree(md))`
  * is byte-identical to `renderMarkdownToHtml(md)` when no mark is applied — the
- * equivalence test pins that.
+ * equivalence test pins that. Front matter is stripped here too, so the tree
+ * and the HTML views agree on what the body is.
  */
 export async function renderMarkdownTree(markdown: string): Promise<HastRoot> {
-	if (!markdown?.trim()) return { type: 'root', children: [] };
+	const source = markdown ?? '';
+	const { body } = parseFrontMatter(source);
+	if (!body.trim()) return { type: 'root', children: [] };
 	const processor = await getProcessor();
-	return (await processor.run(processor.parse(markdown))) as HastRoot;
+	return (await processor.run(processor.parse(body))) as HastRoot;
 }
 
 /** Serialize a (possibly marked) tree with the singleton processor's compiler. */

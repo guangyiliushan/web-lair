@@ -53,13 +53,10 @@
 	// (null ≠ none), and the disclosure value is the button's accessible name.
 </script>
 
-<svelte:head>
-	<title>{data.post.title}</title>
-</svelte:head>
-
 <SeoHead
 	path={data.seo.path}
 	alternates={data.seo.alternates}
+	title={data.post.title}
 	ogTitle={data.post.title}
 	ogDescription={data.post.summary}
 />
@@ -186,6 +183,32 @@
 	<div class="mt-8" bind:this={articleHost}>
 		<MarkdownRenderer html={data.html} prose />
 	</div>
+
+	<!-- "Read next": author-picked, already filtered to visible posts. Hidden
+	     when empty so a post without picks keeps the old page shape. -->
+	{#if data.related.length > 0}
+		<section class="mt-12 border-t border-border/50 pt-6" data-testid="post-related">
+			<h2 class="text-xs font-medium tracking-[2.5px] text-muted-foreground uppercase">
+				{m.post_related_heading()}
+			</h2>
+			<ul class="mt-4 flex flex-col gap-3">
+				{#each data.related as entry (entry.href)}
+					<li>
+						<a href={entry.href} class="group block" data-testid="post-related-link">
+							<span class="text-base font-medium transition-colors group-hover:text-primary-text">
+								{entry.title}
+							</span>
+							{#if entry.summary}
+								<span class="mt-0.5 line-clamp-2 block text-sm text-muted-foreground">
+									{entry.summary}
+								</span>
+							{/if}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	{#if data.discussion && articleHost}
 		<SegmentCommentLayer

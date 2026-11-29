@@ -8,7 +8,10 @@
  *   3. deploy hooks only reference existing runtime=node entries;
  *   4. package.json scripts keep only official/third-party passthroughs + `ops`;
  *   5. removed aliases leave no residue in docs or sources;
- *   6. docs no longer call `node scripts/...` directly (it must go through lair).
+ *   6. docs no longer call `node scripts/...` directly (it must go through lair);
+ *   7. the runtime image's `COPY --from=build /app/src/...` lines cover every
+ *      runtime=node closure (static + literal dynamic + `#jobs-sdk`) and the
+ *      builtin job modules.
  *
  * This file must stay node-pure (CI and the container execute it directly).
  */
@@ -33,6 +36,8 @@ const ALLOWED_SCRIPTS = new Set([
 	'format',
 	'test',
 	'test:unit',
+	// Script-suite test entry (scripts/**/*.test.ts), like test:unit — not a lair command.
+	'test:scripts',
 	'test:e2e',
 	'test:integration-refs',
 	'test:storage-live',
@@ -115,6 +120,13 @@ for (const e of ENTRIES) {
 // --- 2. closure check for runtime=node --------------------------------------
 
 function resolveSpec(from: string, spec: string): { file: string | null; hasExt: boolean } {
+	// `#jobs-sdk` (package.json `imports`): builtin job modules and the
+	// scaffolded user layer import the SDK by this subpath, so the closure walk
+	// has to follow it or the SDK graph looks unreachable.
+	if (spec.startsWith('#')) {
+		const target = packageImportTarget(spec);
+		return { file: target && existsSync(target) ? target : null, hasExt: true };
+	}
 	const base = path.resolve(path.dirname(from), spec);
 	const hasExt = path.extname(spec) !== '';
 	const candidates = [base, base + '.ts', path.join(base, 'index.ts')];
@@ -122,6 +134,69 @@ function resolveSpec(from: string, spec: string): { file: string | null; hasExt:
 		if (existsSync(c) && statSync(c).isFile()) return { file: c, hasExt };
 	}
 	return { file: null, hasExt };
+}
+
+/** Resolved target of a package `imports` key (`#jobs-sdk`). */
+function packageImportTarget(spec: string): string | null {
+	const map = packageImports();
+	return map.get(spec) ?? null;
+}
+
+let packageImportsCache: Map<string, string> | null = null;
+
+function packageImports(): Map<string, string> {
+	packageImportsCache ??= new Map(
+		Object.entries(
+			(
+				JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+					imports?: Record<string, string | { default?: string }>;
+				}
+			).imports ?? {}
+		).map(([spec, target]) => [
+			spec,
+			path.resolve(ROOT, typeof target === 'string' ? target : (target.default ?? ''))
+		])
+	);
+	return packageImportsCache;
+}
+
+/** `from` clauses only: what the alias/extension checks have always inspected. */
+function staticSpecifiers(source: string): string[] {
+	return [...source.matchAll(/(?:import|export)[^'"]*from\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+}
+
+/**
+ * Every specifier a file can load. `from` clauses plus literal dynamic imports:
+ * the jobs SDK lazy-loads its heavy cores (`import('../ai/…')`), so a
+ * static-only walk would claim the runtime never touches those trees.
+ * `typeof import('…')` in a type position is included on purpose - it costs a
+ * harmless over-approximation in the coverage check and never adds a file the
+ * image does not already ship.
+ */
+function importSpecifiers(source: string): string[] {
+	const dynamic = [...source.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+	return [...staticSpecifiers(source), ...dynamic];
+}
+
+/** Files a runtime entry really loads (computed dynamic imports excepted). */
+function closureFiles(entryFile: string): Set<string> {
+	const files = new Set<string>();
+	const queue = [path.resolve(ROOT, entryFile)];
+	while (queue.length) {
+		const file = queue.shift()!;
+		if (files.has(file) || !existsSync(file) || !statSync(file).isFile()) continue;
+		// Generated `.js` counts: the Paraglide catalog is a STATIC import of
+		// `options-registry`, which the jobs SDK pulls in, so a `.ts`-only walk
+		// calls a required tree unreachable (that is how the image was built
+		// missing `src/lib/paraglide` once already).
+		if (!/\.(?:ts|js|mjs)$/.test(file)) continue;
+		files.add(file);
+		for (const spec of importSpecifiers(readFileSync(file, 'utf8'))) {
+			const resolved = resolveSpec(file, spec);
+			if (resolved.file) queue.push(resolved.file);
+		}
+	}
+	return files;
 }
 
 function closureProblems(entryFile: string): string[] {
@@ -132,16 +207,14 @@ function closureProblems(entryFile: string): string[] {
 		const file = queue.shift()!;
 		if (seenFiles.has(file) || !file.endsWith('.ts') || !existsSync(file)) continue;
 		seenFiles.add(file);
-		const src = readFileSync(file, 'utf8');
-		for (const m of src.matchAll(/(?:import|export)[^'"]*from\s*['"]([^'"]+)['"]/g)) {
-			const spec = m[1];
+		for (const spec of staticSpecifiers(readFileSync(file, 'utf8'))) {
 			if (spec.startsWith('$')) {
 				problems.push(`alias import '${spec}' in ${path.relative(ROOT, file)}`);
 				continue;
 			}
-			if (!spec.startsWith('.')) continue;
+			if (!spec.startsWith('.') && !spec.startsWith('#')) continue;
 			const r = resolveSpec(file, spec);
-			if (!r.hasExt)
+			if (!spec.startsWith('#') && !r.hasExt)
 				problems.push(`extensionless import '${spec}' in ${path.relative(ROOT, file)}`);
 			if (r.file) queue.push(r.file);
 			else problems.push(`unresolved import '${spec}' in ${path.relative(ROOT, file)}`);
@@ -204,6 +277,55 @@ for (const key of Object.keys(pkg.scripts)) {
 }
 for (const key of ALLOWED_SCRIPTS) {
 	if (!(key in pkg.scripts)) v('package.json', `missing allowed script '${key}'`);
+}
+
+// --- 4b. runtime image ships the src closure, nothing more -------------------
+// `jobs/drain.ts` and every runtime=node entry import src/ by relative `.ts`
+// path (plain Node type stripping, no bundler), so the runtime stage cannot
+// drop src/ outright - but it only needs the files that closure reaches.
+// routes/, components/ and the generated paraglide tree are ~95% of src/ and
+// are build-only. The Dockerfile's `COPY --from=build /app/src/...` lines are
+// the contract: a new import landing outside them fails HERE, in CI, instead of
+// at 03:00 when a deploy runs the script that needs the missing file.
+{
+	const dockerfile = readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8');
+	// Accepts both the subset form (`/app/src/lib/server ./src/lib/server`) and a
+	// wholesale copy (`/app/src ./src`): the check only proves nothing is missing,
+	// so reverting the Dockerfile must not turn this red.
+	const shippedSrc = [...dockerfile.matchAll(/^COPY --from=build \/app\/(src(?:\/\S+)?)\s/gm)].map(
+		(m) => m[1].replace(/\/+$/, '')
+	);
+	if (shippedSrc.length === 0) {
+		v(
+			'Dockerfile',
+			'no `COPY --from=build /app/src...` line: the runtime image would contain no src'
+		);
+	}
+	const shipped = (rel: string) =>
+		shippedSrc.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+
+	// Builtins are loaded by name at runtime (`new URL('./builtin/<name>.ts')`),
+	// so no static walk finds them: seed them explicitly.
+	const builtinDir = path.join(ROOT, 'src/lib/server/jobs/builtin');
+	const builtins = existsSync(builtinDir)
+		? readdirSync(builtinDir)
+				.filter((name) => name.endsWith('.ts'))
+				.sort()
+				.map((name) => `src/lib/server/jobs/builtin/${name}`)
+		: [];
+	const seeds = [
+		...ENTRIES.filter((e) => e.runtime === 'node').map((e) => e.file),
+		'jobs/drain.ts',
+		...builtins
+	];
+	for (const seed of seeds) {
+		for (const file of closureFiles(seed)) {
+			const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+			// scripts/ and jobs/ are copied whole; only src/ is subset.
+			if (!rel.startsWith('src/') || shipped(rel)) continue;
+			v(seed, `${rel} is not copied into the runtime image (add a COPY line for its tree)`);
+		}
+	}
 }
 
 // --- 5/6. docs and sources residue ------------------------------------------

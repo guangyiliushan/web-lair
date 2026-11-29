@@ -60,7 +60,8 @@ import {
 	setNoteEmotions,
 	setNotePassword,
 	setNotePin,
-	setNoteStatus
+	setNoteStatus,
+	createNoteTranslationDraft
 } from './note-drafts';
 
 const dialect = new PgDialect();
@@ -171,7 +172,9 @@ const BASE_DRAFT = {
 	weatherCode: 2,
 	temperatureC: '21.5',
 	coordinates: { latitude: 25.03, longitude: 121.56 },
-	location: 'Taipei'
+	location: 'Taipei',
+	coverImage: null as string | null,
+	coverAlt: null as string | null
 };
 
 function payloadFromRow(row: typeof BASE_DRAFT) {
@@ -185,6 +188,8 @@ function payloadFromRow(row: typeof BASE_DRAFT) {
 		latitude: row.coordinates ? String(row.coordinates.latitude) : '',
 		longitude: row.coordinates ? String(row.coordinates.longitude) : '',
 		location: row.location ?? '',
+		coverImage: row.coverImage ?? '',
+		coverAlt: row.coverAlt ?? '',
 		content: row.content ?? ''
 	};
 }
@@ -232,6 +237,8 @@ describe('note draft flow', () => {
 			{ temperatureC: '22.5' },
 			{ latitude: '', longitude: '' },
 			{ location: 'Tainan' },
+			{ coverImage: `/i/${'ab/' + 'a'.repeat(64)}.png` },
+			{ coverAlt: 'A quiet street' },
 			{ content: 'New content' }
 		];
 		for (const variant of variants) {
@@ -415,6 +422,23 @@ describe('note draft flow', () => {
 		expect(insert?.values).toMatchObject({ content: 'one\ntwo\n' });
 	});
 
+	it('stages a cover-only edit and references the cover key from the draft', async () => {
+		const KEY = `ab/${'a'.repeat(64)}.png`;
+		const COVER = `/i/${KEY}@preview`;
+		state.selectQueue = [[BASE_DRAFT]];
+		state.updateResults = [[{ id: DRAFT_ID, version: 4, updatedAt: new Date() }]];
+		const result = await saveNoteDraftWork({
+			draftId: DRAFT_ID,
+			payload: { ...payloadFromRow(BASE_DRAFT), coverImage: COVER, coverAlt: 'Street at dusk' },
+			autosave: false
+		});
+		expect(result).toMatchObject({ kind: 'saved', version: 4 });
+		const draftUpdate = state.updates.find((entry) => entry.table === drafts);
+		expect(draftUpdate?.values).toMatchObject({ coverImage: COVER, coverAlt: 'Street at dusk' });
+		const call = syncMock.mock.calls[0] as unknown as [unknown, unknown, string[]];
+		expect(call[2]).toEqual([KEY]);
+	});
+
 	it('creates a draft row for an existing note without one', async () => {
 		state.selectQueue = [[], [{ id: NOTE_ID }]];
 		state.insertResults = [[{ id: DRAFT_ID, version: 1, updatedAt: new Date() }]];
@@ -532,6 +556,8 @@ describe('note draft flow', () => {
 			temperatureC: '21.5',
 			coordinates: { latitude: 25.03, longitude: 121.56 },
 			location: 'Taipei',
+			coverImage: null,
+			coverAlt: null,
 			content: 'Old content',
 			contentFormat: 'markdown',
 			status: 'published'
@@ -558,6 +584,26 @@ describe('note draft flow', () => {
 			[]
 		);
 		expect(syncMock.mock.invocationCallOrder[0]).toBeLessThan(syncMock.mock.invocationCallOrder[1]);
+	});
+
+	it('publishes the cover and keeps its file reference on the note', async () => {
+		const KEY = `ab/${'a'.repeat(64)}.png`;
+		const COVER = `/i/${KEY}@preview`;
+		state.selectQueue = [
+			[{ ...BASE_DRAFT, coverImage: COVER, coverAlt: 'Street at dusk' }],
+			[{ id: NOTE_ID, slug: 'published-slug', lang: 'en' }], // outer note read
+			[{ id: NOTE_ID, slug: 'published-slug', lang: 'en' }], // locked note
+			[{ ...BASE_DRAFT, slug: 'cover-slug', coverImage: COVER, coverAlt: 'Street at dusk' }]
+		];
+		const result = await publishNoteDraft(DRAFT_ID);
+		expect(result).toMatchObject({ kind: 'published', noteId: NOTE_ID });
+		const noteUpdate = state.updates.find((entry) => entry.table === notes);
+		expect(noteUpdate?.values).toMatchObject({ coverImage: COVER, coverAlt: 'Street at dusk' });
+		// The cover lives outside the body, so the note's durable key set
+		// must include it or purge would consider the file unreferenced.
+		expect(syncMock).toHaveBeenNthCalledWith(1, state.txExecutors, { type: 'note', id: NOTE_ID }, [
+			KEY
+		]);
 	});
 
 	it('keeps a same-slug or placeholder-slug publish free of tracker rows', async () => {
@@ -678,6 +724,7 @@ describe('note draft flow', () => {
 
 	it('reverts the reference set to the published body on discard (Q15)', async () => {
 		const KEY = `ab/${'a'.repeat(64)}.png`;
+		const COVER_KEY = `cd/${'b'.repeat(64)}.png`;
 		state.selectQueue = [
 			[BASE_DRAFT],
 			[
@@ -685,7 +732,8 @@ describe('note draft flow', () => {
 					id: NOTE_ID,
 					status: 'published',
 					publishedAt: new Date(),
-					content: `live /i/${KEY} body`
+					content: `live /i/${KEY} body`,
+					coverImage: `/i/${COVER_KEY}@preview`
 				}
 			]
 		];
@@ -694,7 +742,8 @@ describe('note draft flow', () => {
 		expect(result).toEqual({ kind: 'discarded', noteId: NOTE_ID, removedPlaceholder: false });
 		expect(syncMock).toHaveBeenCalledTimes(2);
 		expect(syncMock).toHaveBeenNthCalledWith(1, state.txExecutors, { type: 'note', id: NOTE_ID }, [
-			KEY
+			KEY,
+			COVER_KEY
 		]);
 		expect((syncMock.mock.calls[0] as unknown[])[0]).toBe(state.txExecutors);
 		// The draft's own refs leave with its row as a full clear.
@@ -784,8 +833,10 @@ describe('note draft flow', () => {
 		const rendered = render(state.updates[0].values.meta);
 		expect(rendered.sql).toContain('jsonb_set');
 		expect(rendered.sql).toContain('coalesce');
-		// Duplicates collapse before the write.
-		expect(rendered.params).toContain(JSON.stringify(['happy', 'brave']));
+		// Duplicates collapse before the write, and the value stays a JSON
+		// ARRAY literal: a bound text param reached jsonb_set as a JSON string
+		// (`"[\"a\"]"`), which readers could not treat as a list.
+		expect(rendered.sql).toContain(`'["happy","brave"]'::jsonb`);
 
 		const bad = await setNoteEmotions(NOTE_ID, ['starstruck']);
 		expect(bad).toMatchObject({ kind: 'invalid' });
@@ -862,5 +913,114 @@ describe('note draft flow', () => {
 		selectSpy.mockClear();
 		expect(await draftsForNotes([])).toEqual(new Set());
 		expect(selectSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe('createNoteTranslationDraft', () => {
+	const SOURCE = {
+		id: NOTE_ID,
+		title: 'Source title',
+		slug: 'shared-slug',
+		lang: 'en',
+		translationGroup: '44444444-4444-4444-4444-444444444444',
+		translatedFromNoteId: null,
+		topicId: '33333333-3333-3333-3333-333333333333',
+		status: 'published',
+		content: 'Source body',
+		contentFormat: 'markdown',
+		coverImage: '/i/ab/' + 'a'.repeat(64) + '.png',
+		coverAlt: 'cover alt',
+		mood: 'good',
+		weatherCode: 2,
+		temperatureC: '21.5',
+		coordinates: { latitude: 25.03, longitude: 121.56 },
+		location: 'Taipei',
+		tz: 'Asia/Taipei'
+	};
+
+	beforeEach(() => {
+		state.selectQueue = [];
+		state.insertResults = [];
+		state.inserts = [];
+		state.transactions = 0;
+		state.failWith = undefined;
+		syncMock.mockClear();
+		Object.assign(dbMock, {
+			...makeExecutors(),
+			transaction: vi.fn(async (callback: (tx: unknown) => unknown) => {
+				state.transactions += 1;
+				state.txExecutors = makeExecutors();
+				return callback(state.txExecutors);
+			})
+		});
+	});
+
+	it('refuses the source language and chained translations', async () => {
+		state.selectQueue = [[SOURCE]];
+		expect((await createNoteTranslationDraft(NOTE_ID, 'en')).kind).toBe('same-lang');
+
+		state.selectQueue = [[{ ...SOURCE, translatedFromNoteId: 'other-note' }]];
+		expect((await createNoteTranslationDraft(NOTE_ID, 'ja')).kind).toBe('not-source');
+	});
+
+	it('refuses a language that already has a row', async () => {
+		state.selectQueue = [[SOURCE], [{ id: 'existing' }]];
+		expect((await createNoteTranslationDraft(NOTE_ID, 'zh-cn')).kind).toBe('lang-exists');
+		expect(state.transactions).toBe(0);
+	});
+
+	it('creates the target row and a full working copy, and syncs its refs', async () => {
+		state.selectQueue = [[SOURCE], []];
+		state.insertResults = [[{ id: 'new-note' }], [{ id: 'new-draft' }]];
+		const result = await createNoteTranslationDraft(NOTE_ID, 'zh-cn', 'user-1');
+		expect(result).toEqual({ kind: 'created', noteId: 'new-note' });
+
+		// The notes row inherits the shared slug and every context field.
+		const noteInsert = state.inserts.find((row) => row.table === notes);
+		expect(noteInsert?.values).toMatchObject({
+			lang: 'zh-cn',
+			slug: 'shared-slug',
+			translatedFromNoteId: NOTE_ID,
+			topicId: SOURCE.topicId,
+			mood: 'good',
+			weatherCode: 2,
+			location: 'Taipei',
+			tz: 'Asia/Taipei',
+			coverImage: SOURCE.coverImage,
+			status: 'draft'
+		});
+		// The draft is the authoritative working copy: no field may be dropped.
+		const draftInsert = state.inserts.find((row) => row.table === drafts);
+		expect(draftInsert?.values).toMatchObject({
+			refType: 'note',
+			refId: 'new-note',
+			title: 'Source title',
+			slug: 'shared-slug',
+			content: 'Source body',
+			coverImage: SOURCE.coverImage,
+			coverAlt: 'cover alt',
+			author: 'user-1',
+			version: 1
+		});
+		// The copied body's media become the draft's own references.
+		expect(syncMock).toHaveBeenCalledWith(
+			expect.anything(),
+			{ type: 'draft', id: 'new-draft' },
+			expect.arrayContaining([expect.stringContaining('ab/')])
+		);
+	});
+
+	it('falls back to a placeholder slug when the source is unpublished', async () => {
+		state.selectQueue = [[{ ...SOURCE, slug: 'draft-abc123', status: 'draft' }], []];
+		state.insertResults = [[{ id: 'new-note' }], [{ id: 'new-draft' }]];
+		await createNoteTranslationDraft(NOTE_ID, 'zh-cn');
+		const draftInsert = state.inserts.find((row) => row.table === drafts);
+		expect(String(draftInsert?.values.slug)).toMatch(/^draft-/);
+	});
+
+	it('maps a concurrent duplicate onto lang-exists', async () => {
+		state.selectQueue = [[SOURCE], []];
+		state.failWith = Object.assign(new Error('duplicate key'), { code: '23505' });
+		expect((await createNoteTranslationDraft(NOTE_ID, 'zh-cn')).kind).toBe('lang-exists');
 	});
 });

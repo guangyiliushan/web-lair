@@ -9,6 +9,10 @@ import { pages } from '$lib/server/db/content/page.schema';
 import { posts } from '$lib/server/db/content/post.schema';
 import { can, getUserRole, requireCommentReviewer } from '$lib/server/authz';
 import { parseCommentAnchor } from '$lib/server/comment-anchor';
+import {
+	withdrawCommentNotification,
+	type NotificationOutboxDb
+} from '$lib/server/notifications/outbox';
 import { isUuid } from '$lib/utils/uuid';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -34,6 +38,9 @@ export const load: PageServerLoad = async (event) => {
 			id: comments.id,
 			author: comments.author,
 			text: comments.text,
+			// Page comments carry their language; the queue shows it so a
+			// reviewer knows which language version the thread belongs to.
+			lang: comments.lang,
 			state: comments.state,
 			ip: comments.ip,
 			createdAt: comments.createdAt,
@@ -220,6 +227,16 @@ export const actions: Actions = {
 		// (edited after load, or decided elsewhere): surface the count
 		// honestly so a stale click cannot masquerade as a full success.
 		const stale = ids.length - updated.length;
+		// The alert asked for exactly this decision. Withdraw it for the rows
+		// that flipped (queued rows deleted, sent ones stripped of payload), so
+		// the inbox never re-surfaces a comment that is already decided.
+		// One call for the whole set — a bulk review stays two statements.
+		// Best effort: the decision is the business write and must not fail on
+		// an outbox problem.
+		await withdrawCommentNotification(
+			db as unknown as NotificationOutboxDb,
+			updated.map((row) => row.id)
+		);
 		return { reviewed: updated.length, decision, stale };
 	}
 };

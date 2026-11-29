@@ -18,7 +18,7 @@ vi.mock('$env/dynamic/private', () => ({
 	}
 }));
 vi.mock('$app/server', () => ({ getRequestEvent: vi.fn() }));
-vi.mock('$lib/server/db', () => ({ db: {} }));
+vi.mock('$lib/server/db', () => ({ db: {}, authDb: {} }));
 vi.mock('$lib/server/db/auth.schema', () => ({ verification: {} }));
 vi.mock('$lib/server/db/account/user-profile.schema', () => ({ userProfiles: {} }));
 vi.mock('$lib/server/mail/transport', () => ({ sendMailOrDevLog: vi.fn() }));
@@ -31,10 +31,28 @@ vi.mock('$lib/server/auth/tailscale-plugin', () => ({
 vi.mock('@better-auth/drizzle-adapter', () => ({
 	drizzleAdapter: () => ({ id: 'test-adapter' })
 }));
+vi.mock('@better-auth/drizzle-adapter/relations-v2', () => ({
+	drizzleAdapter: () => ({ id: 'test-adapter' })
+}));
 
 import { auth } from '../auth';
 import { validateUserProvisioning } from './admin-login-policy';
 import { hashAccountPassword, verifyAccountPassword } from './password';
+import { sendMailOrDevLog } from '$lib/server/mail/transport';
+
+interface OrgPluginOptions {
+	invitationExpiresIn?: number;
+	sendInvitationEmail?: (
+		data: {
+			id: string;
+			email: string;
+			role: string;
+			organization: { id: string; name: string };
+			inviter: { user: { name?: string | null } };
+		},
+		request?: Request
+	) => Promise<void>;
+}
 
 interface AuthOptions {
 	user?: { validateUserInfo?: unknown; additionalFields?: Record<string, unknown> };
@@ -47,6 +65,7 @@ interface AuthOptions {
 		password?: { hash?: unknown; verify?: unknown };
 	};
 	session?: { expiresIn?: unknown; updateAge?: unknown };
+	plugins?: Array<{ id?: string; options?: OrgPluginOptions }>;
 }
 
 describe('auth config security wiring', () => {
@@ -80,5 +99,32 @@ describe('auth config security wiring', () => {
 			expiresIn: 30 * 24 * 60 * 60,
 			updateAge: 24 * 60 * 60
 		});
+	});
+
+	it('pins the 48-hour invitation lifetime and mails the accept link', async () => {
+		const options = auth.options as AuthOptions;
+		const org = options.plugins?.find((plugin) => plugin.id === 'organization');
+		expect(org?.options?.invitationExpiresIn).toBe(48 * 60 * 60);
+
+		const send = org?.options?.sendInvitationEmail;
+		expect(typeof send).toBe('function');
+		await send?.(
+			{
+				id: 'inv-9',
+				email: 'reader@example.com',
+				role: 'member,reviewer',
+				organization: { id: 'org-1', name: 'Web Lair' },
+				inviter: { user: { name: 'Owner' } }
+			},
+			new Request('http://localhost:4173/api/auth/organization/invite-member')
+		);
+
+		const mail = vi.mocked(sendMailOrDevLog).mock.calls.at(-1)?.[0];
+		expect(mail?.to).toBe('reader@example.com');
+		expect(mail?.subject).toContain('Web Lair');
+		// The invitation id IS the link: a mail without it would be dead on arrival.
+		expect(mail?.text).toContain('/invitation/inv-9');
+		// The copy states the same lifetime the plugin was configured with.
+		expect(mail?.text).toContain('48 hours');
 	});
 });

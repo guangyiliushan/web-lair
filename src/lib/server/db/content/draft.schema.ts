@@ -58,6 +58,10 @@ export const drafts = pgTable(
 		content: text('content'),
 		contentFormat: text('content_format').notNull().default('markdown'),
 		summary: text('summary'),
+		// Union columns so a note draft carries the diary metadata set; publish
+		// moves them onto the notes row.
+		coverImage: text('cover_image'),
+		coverAlt: text('cover_alt'),
 		version: integer('version').notNull().default(1),
 		baseVersion: integer('base_version'),
 		author: text('author').references(() => user.id, { onDelete: 'set null' }),
@@ -89,6 +93,12 @@ export const drafts = pgTable(
 			.on(table.categoryId)
 			.where(sql`${table.categoryId} is not null`),
 		check('drafts_ref_type_check', sql`${table.refType} in ('post', 'page', 'note')`),
+		// Same fail-closed URL policy as notes.cover_image (the publish copy
+		// must never be the first place an unsafe cover is rejected).
+		check(
+			'drafts_cover_image_check',
+			sql`${table.coverImage} is null or ${table.coverImage} ~ '(?i)^(/(?![\\\\/])|https://)'`
+		),
 		check(
 			'drafts_payload_object_check',
 			sql`${table.payload} is null or jsonb_typeof(${table.payload}) = 'object'`

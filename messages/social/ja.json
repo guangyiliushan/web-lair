@@ -1,0 +1,11 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"social_bilibili": "Bilibili",
+	"social_email": "メール",
+	"social_github": "GitHub",
+	"social_rss": "RSS フィード",
+	"social_telegram": "Telegram",
+	"social_x": "X",
+	"social_youtube": "YouTube",
+	"social_zhihu": "Zhihu"
+}

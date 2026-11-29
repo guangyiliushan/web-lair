@@ -1,0 +1,20 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"notes_back_to_all": "返回手记",
+	"notes_count": "{count} 篇手记",
+	"notes_empty": "还没有手记。",
+	"notes_filter_all": "全部",
+	"notes_filter_empty": "没有符合筛选的手记。",
+	"notes_filter_years": "年份",
+	"notes_locked": "已加密",
+	"notes_locked_hint": "这篇手记已上锁，请输入密码阅读。",
+	"notes_pinned": "置顶",
+	"notes_title": "手记",
+	"notes_topic_empty": "该专栏还没有手记。",
+	"notes_topic_heading": "专栏",
+	"notes_unlock_limited": "尝试次数过多，请稍后再试。",
+	"notes_unlock_prompt": "密码",
+	"notes_unlock_submit": "解锁",
+	"notes_unlock_unavailable": "这篇手记不支持解锁。",
+	"notes_unlock_wrong": "密码不正确。"
+}

@@ -1,34 +1,26 @@
 name: image
 
-# Build the deployment image and prove it before merge: four real executions in
-# order — `deploy/verify-image.sh`, `deploy/verify-contract.sh` (the runtime
-# contract: uid, port, entry graph, readiness states, SIGTERM; advisory here
-# because this workflow is not a required check), `deploy/image-size-check.sh`
-# (absolute target + 10% regression budget against
-# `deploy/image-size-baseline.json`), and the build itself (catches
-# lockfile/pnpm-version drift).
-# Buildx is pinned at the buildx step (`version: v0.35.0`) instead of taking the
-# action's `latest` default: the builder decides how layers and `type=gha` cache
-# entries are produced, so an upstream release would change the bytes the size
-# gate measures with no change in this repo. v0.35.0 is the buildx shipped with
-# the Docker Desktop 29.6.2 that recorded the local baseline. Dependabot bumps
-# `uses:` refs, not `with:` inputs, so this pin is bumped by hand - deliberately,
-# not as a drive-by.
-# Path-filtered on image inputs, so a documentation-only PR skips the eight-minute
-# build.
-# Advisory, not required: a path-filtered workflow's skipped check would stay
-# "Pending" forever and block PRs that never touch these paths (GitHub docs,
-# "Handling skipped but required checks"). Required checks are `ci / verify` and
-# `auth-schema / guard` only.
+# Builds the deployment image and proves it: deploy/verify-image.sh, the runtime
+# contract (advisory here, no database), the size gate against
+# deploy/image-size-baseline.json, and the build itself (catches lockfile and
+# pnpm version drift). Pull requests run it only when an image input changes;
+# every push to a trunk branch runs it unconditionally.
+#
+# Path filters apply to pull requests only, and this is not a required check:
+# a path-skipped workflow leaves a required check "Pending" forever. The release
+# path (release-image.yml) is where the contract gates are enforced.
+#
+# buildx is pinned to the version that recorded the size baseline: the builder
+# decides layer layout, so an upstream release would move the measured bytes.
+# Dependabot does not bump `with:` inputs; this pin moves by hand.
 
 on:
   push:
-    branches: [main, dev, 'dev/**']
+    branches: [master, main, dev, 'dev/**']
   pull_request:
     paths:
-      # Everything that can change the image bytes. `messages/**` and
-      # `project.inlang/**` are image inputs too: the Paraglide runtime is
-      # compiled into `build/`.
+      # Everything that can change the image bytes, including the Paraglide
+      # runtime compiled from messages/ into build/.
       - Dockerfile
       - .dockerignore
       - .npmrc
@@ -46,6 +38,7 @@ on:
       - deploy/**
       - drizzle/**
       - jobs/**
+      - bin/**
       - scripts/**
       - src/**
       - .github/workflows/image.yml
@@ -62,54 +55,40 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    # Cold build ~8 min on the deployment host; a runner with a warm GHA layer
-    # cache is faster, a cold cache slower. The cap is for a hung install.
+    # A cold build is about eight minutes; the cap is for a hung install.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # `deploy/image-size-check.sh` parses the baseline with `node -e`; pin the
-      # runtime instead of trusting whatever the runner image ships.
-      # cache-poisoning suppressed with evidence: setup-node v4.4.0 has no
-      # package-manager-cache input and caches nothing unless `cache:` is set
-      # (action.yml verified); the job only runs `node -e`, and the
-      # image build happens in Docker where the host store is never read.
-      # Re-audit on the v7 upgrade.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 # zizmor: ignore[cache-poisoning]
+      # Only `deploy/image-size-check.sh` needs Node, to parse the baseline.
+      # The image itself builds inside Docker and never reads the host store.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 24
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          # Pinned so a fixed commit always builds with the same builder; see the
-          # header note.
           version: v0.35.0
-          # The pin is only worth something if the binary is the released one:
-          # never serve it from the Actions cache (zizmor cache-poisoning).
+          # Never serve the pinned binary from the Actions cache.
           cache-binary: false
 
       - name: build image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: web-lair-app:ci
-          # Layer cache across runs: the pnpm install layers are the expensive
-          # part and only invalidate when the lockfile changes.
+          # The pnpm install layers only invalidate when the lockfile changes.
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: verify image (three gates)
         run: bash deploy/verify-image.sh web-lair-app:ci
 
-      # Runtime contract on the PR path: uid, exposed port, entry graph, the
-      # four readiness states and SIGTERM. No `VERIFY_DATABASE_URL` here, so
-      # `ready-200` reports SKIP; the release legs and the merge job run the
-      # same script with a throwaway database. Advisory because this workflow
-      # is path-filtered and not a required check - the release path is where
-      # the contract is a gate.
+      # No VERIFY_DATABASE_URL here, so `ready-200` reports SKIP. Advisory
+      # because this workflow is not a required check.
       - name: verify contract (advisory)
         continue-on-error: true
         run: bash deploy/verify-contract.sh web-lair-app:ci

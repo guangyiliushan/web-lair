@@ -17,7 +17,10 @@ export const COOKIE_SURFACES = [
 	'/register',
 	'/forgot-password',
 	'/reset-password',
-	'/verify-email'
+	'/verify-email',
+	// Invitation accept links are mailed once and cannot carry a locale
+	// prefix: the same URL must work for a zh-cn, en or ja recipient.
+	'/invitation'
 ] as const;
 
 /** Cookie-chain subtrees (the admin shell). */

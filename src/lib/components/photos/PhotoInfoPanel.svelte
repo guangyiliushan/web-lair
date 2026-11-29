@@ -56,6 +56,12 @@
 			{ label: m.photos_dimensions(), value: dimensions ?? '' },
 			{ label: m.photos_file_size(), value: formatBytes(photo.byteSize) },
 			{ label: m.photos_taken_at(), value: dateLabel ?? '' },
+			{
+				label: m.photos_ai_origin(),
+				value: photo.aiOrigin
+					? (photo.aiOrigin.generator ?? m.photos_ai_origin_declared())
+					: m.photos_ai_origin_unknown()
+			},
 			{ label: m.photos_location(), value: coordinates ?? '' }
 		].filter((row) => row.value !== '')
 	);

@@ -21,7 +21,28 @@ const { dbMock, state, service } = vi.hoisted(() => {
 		setNoteEmotions: vi.fn(),
 		setNotePassword: vi.fn(),
 		isNotePlaceholderSlug: vi.fn((slug: string) => slug.startsWith('draft-')),
-		requireAdminRole: vi.fn()
+		createNoteTranslationDraft: vi.fn(),
+		requireAdminRole: vi.fn(),
+		listCandidatesForGroup: vi.fn(async () => []),
+		translationPresenceForGroup: vi.fn(
+			async (): Promise<
+				Record<string, { targetId: string; status: string; hasContent: boolean }>
+			> => ({})
+		),
+		translationJobState: vi.fn(async () => ({
+			queuedAgeSec: null,
+			runningSinceSec: null,
+			lastStatus: null
+		})),
+		requestTranslation: vi.fn(),
+		requestRetranslation: vi.fn(),
+		acceptTranslation: vi.fn(),
+		retryTranslation: vi.fn(),
+		discardTranslation: vi.fn(),
+		resyncTranslation: vi.fn(),
+		enqueueTranslationsAfterPublish: vi.fn(),
+		readBudgetState: vi.fn(async () => null),
+		computeReadiness: vi.fn(() => ({ translation: { status: 'ready' } }))
 	};
 	return { dbMock, state, service };
 });
@@ -38,8 +59,34 @@ vi.mock('$lib/server/services/note-drafts', () => ({
 	setNoteAllowComment: service.setNoteAllowComment,
 	setNoteEmotions: service.setNoteEmotions,
 	setNotePassword: service.setNotePassword,
-	isNotePlaceholderSlug: service.isNotePlaceholderSlug
+	isNotePlaceholderSlug: service.isNotePlaceholderSlug,
+	createNoteTranslationDraft: service.createNoteTranslationDraft
 }));
+vi.mock('$lib/server/services/translations', () => ({
+	listCandidatesForGroup: service.listCandidatesForGroup,
+	requestTranslation: service.requestTranslation,
+	requestRetranslation: service.requestRetranslation,
+	acceptTranslation: service.acceptTranslation,
+	retryTranslation: service.retryTranslation,
+	discardTranslation: service.discardTranslation,
+	resyncTranslation: service.resyncTranslation,
+	enqueueTranslationsAfterPublish: service.enqueueTranslationsAfterPublish
+}));
+vi.mock('$lib/server/services/translation-presence', () => ({
+	translationPresenceForGroup: service.translationPresenceForGroup
+}));
+vi.mock('$lib/server/services/translation-job-state', () => ({
+	translationJobState: service.translationJobState
+}));
+vi.mock('$lib/server/services/translation-error-messages', () => ({
+	acceptMessage: () => 'accept-error',
+	requestMessage: () => 'request-error'
+}));
+vi.mock('$lib/server/services/ai-readiness', () => ({
+	aiReadiness: service.computeReadiness
+}));
+vi.mock('$lib/server/ai/budget', () => ({ readBudgetState: service.readBudgetState }));
+vi.mock('$lib/server/db/ai', () => ({ aiProviders: {} }));
 vi.mock('$lib/server/config/options-registry', () => ({
 	getOption: vi.fn(async () => 'en'),
 	OPTION_LANGS: ['en', 'zh-cn', 'ja']
@@ -120,6 +167,8 @@ const BASE_SAVE = {
 	latitude: '25.03',
 	longitude: '121.56',
 	location: 'Taipei',
+	coverImage: `/i/${'ab/' + 'a'.repeat(64)}.png@preview`,
+	coverAlt: 'Cover',
 	content: 'Body'
 };
 
@@ -133,6 +182,12 @@ describe('notes editor · save', () => {
 
 	it('rejects mood tokens outside the closed vocabulary', async () => {
 		const result = await run('save', { ...BASE_SAVE, mood: 'ecstatic' });
+		expect(result.status).toBe(400);
+		expect(service.saveNoteDraftWork).not.toHaveBeenCalled();
+	});
+
+	it('rejects an unsafe cover URL before any service call', async () => {
+		const result = await run('save', { ...BASE_SAVE, coverImage: '//evil.example/x.png' });
 		expect(result.status).toBe(400);
 		expect(service.saveNoteDraftWork).not.toHaveBeenCalled();
 	});
@@ -170,7 +225,9 @@ describe('notes editor · save', () => {
 			topicId: TOPIC_ID,
 			mood: 'good',
 			weatherCode: '61',
-			latitude: '25.03'
+			latitude: '25.03',
+			coverImage: BASE_SAVE.coverImage,
+			coverAlt: 'Cover'
 		});
 	});
 
@@ -397,14 +454,22 @@ describe('notes editor · load', () => {
 		state.selectQueue = [
 			[{ id: TOPIC_ID, name: '旅行', slug: 'travel' }], // topics
 			[NOTE_ROW], // note row
-			[{ id: '44444444-4444-4444-4444-444444444444', lang: 'zh-cn', status: 'published' }] // siblings
+			[NOTE_ROW], // group source
+			[] // ai providers
 		];
 		service.loadNoteDraftByNoteId.mockResolvedValueOnce(DRAFT_ROW);
+		service.translationPresenceForGroup.mockResolvedValueOnce({
+			zh: {
+				targetId: '44444444-4444-4444-4444-444444444444',
+				status: 'published',
+				hasContent: true
+			}
+		});
 
 		const result = (await load(loadEvent(NOTE_ID))) as {
 			note: Record<string, unknown>;
 			draft: Record<string, unknown>;
-			siblings: unknown[];
+			translationPresence: Record<string, { targetId: string; status: string }>;
 		};
 
 		// The hash never reaches the page; only the derived flag does.
@@ -417,12 +482,21 @@ describe('notes editor · load', () => {
 			emotions: ['calm']
 		});
 		expect(result.draft).toMatchObject({ id: DRAFT_ID, version: 2, content: 'Edited body' });
-		expect(result.siblings).toHaveLength(1);
+		// The language ruler reads presence directly (no derived sibling list);
+		// the map carries the row behind each language.
+		expect(result.translationPresence).toEqual({
+			zh: {
+				targetId: '44444444-4444-4444-4444-444444444444',
+				status: 'published',
+				hasContent: true
+			}
+		});
 	});
 
 	it('flags placeholder slugs and exposes note content when no draft exists', async () => {
 		state.selectQueue = [
 			[],
+			[{ ...NOTE_ROW, slug: 'draft-abc123', status: 'draft', publishedAt: null }],
 			[{ ...NOTE_ROW, slug: 'draft-abc123', status: 'draft', publishedAt: null }],
 			[]
 		];

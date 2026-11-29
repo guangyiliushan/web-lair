@@ -100,6 +100,7 @@
 	let editorToken = 0;
 	let deleteToken = 0;
 	let rotateToken = 0;
+	let barkClearToken = 0;
 
 	let deleteTarget = $state<EndpointRow | null>(null);
 	let deletePending = $state(false);
@@ -120,6 +121,15 @@
 	// preferences message.
 	let prefsPending = $state(false);
 	let prefsNotice = $state<{ kind: 'ok' | 'error'; text: string } | null>(null);
+	// Bark device key: write-only set/rotate/clear with its own pending and
+	// notice state (the webhook actions' page-wide `form` slot is not reused,
+	// and the value is never echoed back after submit).
+	let barkKeyPending = $state(false);
+	let barkKeyNotice = $state<{ kind: 'ok' | 'error'; text: string } | null>(null);
+	let barkKeyInput = $state('');
+	let barkClearOpen = $state(false);
+	let barkClearPending = $state(false);
+	let barkClearError = $state<string | null>(null);
 	let resendPendingId = $state<string | null>(null);
 	let logNotice = $state<{ kind: 'ok' | 'error'; text: string } | null>(null);
 	// Preference groups in display order; `key` matches the option's JSON keys.
@@ -189,6 +199,13 @@
 		rotateError = null;
 		rotatePending = false;
 		rotateTarget = null;
+	}
+
+	function closeBarkClearDialog() {
+		barkClearToken += 1;
+		barkClearError = null;
+		barkClearPending = false;
+		barkClearOpen = false;
 	}
 
 	function failureMessage(data: unknown): string | null {
@@ -578,8 +595,8 @@
 				</div>
 			</section>
 
-			<!-- Human channels. Preferences are owner-only; Bark credentials stay
-			     env-only in this release. -->
+			<!-- Human channels. Preferences are owner-only; the Bark device key
+			     is stored encrypted (owner-only) with the env as fallback. -->
 			<section>
 				<h3 class="mb-4 text-sm font-semibold">
 					{m.admin_settings_notification_prefs_title()}
@@ -667,13 +684,115 @@
 					<SettingsProviderStatus
 						name={m.admin_settings_notification_bark_title()}
 						state={data.bark.configured ? 'configured' : 'not_configured'}
-						detail={data.bark.configured
-							? m.admin_settings_notification_bark_configured({ server: data.bark.serverUrl })
-							: m.admin_settings_notification_bark_not_configured()}
+						detail={data.bark.keySource === 'unavailable'
+							? // The store could not be read: "key is missing / would fail"
+								// is not knowable here, so the panel stays silent instead of
+								// claiming a missing key.
+								undefined
+							: data.bark.configured
+								? m.admin_settings_notification_bark_configured({ server: data.bark.serverUrl })
+								: m.admin_settings_notification_bark_not_configured()}
 					/>
 					<p class="border-t p-4 text-xs text-muted-foreground">
-						{m.admin_settings_notification_bark_env_hint()}
+						{m.admin_settings_notification_bark_env_fallback()}
 					</p>
+				</div>
+				<div class="mt-4 space-y-4 rounded-lg border p-4">
+					<div class="flex flex-wrap items-center gap-2">
+						<h4 class="text-sm font-semibold">{m.admin_settings_notification_bark_key_title()}</h4>
+						{#if !data.barkEditable}
+							<p class="text-xs text-muted-foreground">
+								{m.admin_settings_common_owner_only()}
+							</p>
+						{/if}
+					</div>
+					<p class="text-xs text-muted-foreground">
+						{m.admin_settings_notification_bark_key_desc()}
+					</p>
+					<div class="flex flex-wrap items-center gap-2 text-xs">
+						<span class="font-medium">{m.admin_settings_notification_bark_key_label()}:</span>
+						{#if data.bark.keySource === 'db'}
+							<Badge variant="outline">{m.admin_settings_notification_bark_key_source_db()}</Badge>
+							<code class="text-xs">{data.bark.keyHint ?? '—'}</code>
+							{#if data.bark.keyUpdatedLabel}
+								<span class="text-muted-foreground">
+									{m.admin_settings_notification_bark_key_updated({
+										date: data.bark.keyUpdatedLabel
+									})}
+								</span>
+							{/if}
+						{:else if data.bark.keySource === 'env'}
+							<Badge variant="outline">{m.admin_settings_notification_bark_key_source_env()}</Badge>
+						{:else if data.bark.keySource === 'unavailable'}
+							<Badge variant="outline"
+								>{m.admin_settings_notification_bark_key_source_unavailable()}</Badge
+							>
+						{:else}
+							<Badge variant="outline"
+								>{m.admin_settings_notification_bark_key_source_missing()}</Badge
+							>
+						{/if}
+					</div>
+					<form
+						method="POST"
+						action="?/saveBarkDeviceKey"
+						class="flex flex-wrap items-center gap-2"
+						use:enhance={() => {
+							barkKeyPending = true;
+							barkKeyNotice = null;
+							return async ({ result, update }) => {
+								// reset: false - the Input is bind:value bound; the default
+								// reset would empty the DOM field on a FAILED save while the
+								// state still holds the typed key (settings/ai precedent).
+								await update({ reset: false });
+								barkKeyPending = false;
+								if (result.type === 'success') {
+									// Write-only: the submitted value is dropped immediately.
+									barkKeyInput = '';
+									const message = (result.data as { message?: unknown } | undefined)?.message;
+									barkKeyNotice = {
+										kind: 'ok',
+										text: typeof message === 'string' ? message : ''
+									};
+								} else if (result.type === 'failure') {
+									barkKeyNotice = {
+										kind: 'error',
+										text: failureMessage(result.data) ?? ''
+									};
+								}
+							};
+						}}
+					>
+						<Input
+							type="password"
+							name="deviceKey"
+							autocomplete="off"
+							placeholder={m.admin_settings_notification_bark_key_placeholder()}
+							class="max-w-xs"
+							disabled={!data.barkEditable || barkKeyPending}
+							bind:value={barkKeyInput}
+						/>
+						{#if data.barkEditable}
+							<Button type="submit" variant="outline" size="sm" disabled={barkKeyPending}>
+								{m.admin_settings_notification_bark_key_save()}
+							</Button>
+							{#if data.bark.keySource === 'db'}
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onclick={() => (barkClearOpen = true)}
+								>
+									{m.admin_settings_notification_bark_key_clear()}
+								</Button>
+							{/if}
+						{/if}
+						{#if barkKeyNotice?.kind === 'ok' && barkKeyNotice.text}
+							<p role="status" class="text-xs text-muted-foreground">{barkKeyNotice.text}</p>
+						{:else if barkKeyNotice?.kind === 'error' && barkKeyNotice.text}
+							<p role="alert" class="text-xs text-destructive">{barkKeyNotice.text}</p>
+						{/if}
+					</form>
 				</div>
 			</section>
 
@@ -962,6 +1081,58 @@
 				<input type="hidden" name="id" value={rotateTarget?.id ?? ''} />
 				<AlertDialog.Action type="submit" disabled={rotatePending}
 					>{m.admin_settings_notification_rotate_secret()}</AlertDialog.Action
+				>
+			</form>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<!-- Bark device key clear confirm - SY S2 -->
+<AlertDialog.Root open={barkClearOpen} onOpenChange={(open) => !open && closeBarkClearDialog()}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.admin_settings_notification_bark_key_clear()}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.admin_settings_notification_bark_key_clear_confirm()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		{#if barkClearError}
+			<p role="alert" class="text-sm text-destructive">{barkClearError}</p>
+		{/if}
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.admin_common_cancel()}</AlertDialog.Cancel>
+			<form
+				method="POST"
+				action="?/clearBarkDeviceKey"
+				use:enhance={() => {
+					const token = ++barkClearToken;
+					barkClearPending = true;
+					barkClearError = null;
+					return async ({ result, update }) => {
+						await update();
+						if (token !== barkClearToken) {
+							if (result.type === 'failure') pageNotice = failureMessage(result.data);
+							return;
+						}
+						barkClearPending = false;
+						if (result.type === 'success') {
+							const message = (result.data as { message?: unknown } | undefined)?.message;
+							barkKeyNotice = {
+								kind: 'ok',
+								text: typeof message === 'string' ? message : ''
+							};
+							closeBarkClearDialog();
+						} else if (result.type === 'failure') {
+							// Keep the dialog open with its own inline error (the
+							// delete dialog's pattern) - a failed clear must not
+							// vanish without a trace.
+							barkClearError = failureMessage(result.data);
+						}
+					};
+				}}
+			>
+				<AlertDialog.Action type="submit" variant="destructive" disabled={barkClearPending}
+					>{m.admin_settings_notification_bark_key_clear()}</AlertDialog.Action
 				>
 			</form>
 		</AlertDialog.Footer>

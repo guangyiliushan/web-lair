@@ -4,8 +4,9 @@ import { db } from '$lib/server/db';
 import { drafts, notes, translations } from '$lib/server/db/content';
 import { slugTrackers } from '$lib/server/db/system';
 import { pgErrorCode } from '$lib/server/db/pg-error';
-import { keysFromContent, syncFileReferences } from './file-references';
+import { keysFromContentWithMedia, syncFileReferences } from './file-references';
 import { isReservedNoteSlug, NOTE_EMOTIONS, NOTE_MOODS } from '$lib/utils/note-meta';
+import { isSafeCoverUrl } from '$lib/utils/excerpt';
 import { hashNotePassword, verifyNotePassword } from './note-gate';
 import { DRAFT_THROTTLE_MS } from './post-drafts';
 import { m } from '$lib/paraglide/messages';
@@ -41,6 +42,10 @@ export interface NoteDraftPayload {
 	latitude: string;
 	longitude: string;
 	location: string;
+	/** Optional hero image URL; empty string = no cover (body-first-image fallback). */
+	coverImage: string;
+	/** Cover alt text; empty string = decorative. */
+	coverAlt: string;
 	content: string;
 }
 
@@ -53,6 +58,8 @@ interface NormalizedNoteDraft {
 	temperatureC: string | null;
 	coordinates: { latitude: number; longitude: number } | null;
 	location: string;
+	coverImage: string;
+	coverAlt: string;
 	content: string;
 }
 
@@ -112,6 +119,7 @@ function normalizeCoordinates(
 
 function normalizeNotePayload(payload: NoteDraftPayload): NormalizedNoteDraft {
 	const mood = (payload.mood ?? '').trim();
+	const coverImage = (payload.coverImage ?? '').trim();
 	return {
 		title: payload.title ?? '',
 		slug: (payload.slug ?? '').trim(),
@@ -123,6 +131,10 @@ function normalizeNotePayload(payload: NoteDraftPayload): NormalizedNoteDraft {
 		temperatureC: normalizeTemperature(payload.temperatureC ?? null),
 		coordinates: normalizeCoordinates(payload.latitude ?? '', payload.longitude ?? ''),
 		location: (payload.location ?? '').trim(),
+		// Same policy as the reader/DB CHECK: anything else is dropped
+		// fail-closed (the route answers 400 for a typed invalid URL).
+		coverImage: isSafeCoverUrl(coverImage) ? coverImage : '',
+		coverAlt: (payload.coverAlt ?? '').trim(),
 		// Canonical LF at the service entry: FormData
 		// submits CRLF-normalized text and the hash basis below hashes this
 		// exact value - normalizing here keeps hash and stored row in sync.
@@ -144,6 +156,8 @@ function noteDraftUpdateSet(payload: NormalizedNoteDraft) {
 		temperatureC: payload.temperatureC,
 		coordinates: payload.coordinates,
 		location: payload.location === '' ? null : payload.location,
+		coverImage: payload.coverImage === '' ? null : payload.coverImage,
+		coverAlt: payload.coverAlt === '' ? null : payload.coverAlt,
 		content: payload.content,
 		contentFormat: 'markdown'
 	};
@@ -173,6 +187,8 @@ function hashRow(row: NoteDraftRow): string {
 		temperatureC: row.temperatureC,
 		coordinates: row.coordinates,
 		location: row.location ?? '',
+		coverImage: row.coverImage ?? '',
+		coverAlt: row.coverAlt ?? '',
 		content: row.content ?? ''
 	});
 }
@@ -272,7 +288,7 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: row.id },
-					keysFromContent(payload.content)
+					keysFromContentWithMedia(payload.content, payload.coverImage)
 				);
 				return row;
 			});
@@ -342,7 +358,7 @@ export async function saveNoteDraftWork(input: SaveNoteDraftInput): Promise<Save
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: createdDraft.id },
-					keysFromContent(payload.content)
+					keysFromContentWithMedia(payload.content, payload.coverImage)
 				);
 				return { noteId: createdNote.id, draft: createdDraft };
 			});
@@ -420,7 +436,7 @@ async function updateExistingNoteDraft(
 				await syncFileReferences(
 					tx,
 					{ type: 'draft', id: draft.id },
-					keysFromContent(payload.content)
+					keysFromContentWithMedia(payload.content, payload.coverImage)
 				);
 			}
 			return rows;
@@ -566,6 +582,8 @@ export async function publishNoteDraft(draftId: string): Promise<PublishNoteResu
 					temperatureC: lockedDraft.temperatureC,
 					coordinates: lockedDraft.coordinates,
 					location: lockedDraft.location,
+					coverImage: lockedDraft.coverImage,
+					coverAlt: lockedDraft.coverAlt,
 					content: lockedDraft.content,
 					contentFormat: lockedDraft.contentFormat,
 					status: 'published',
@@ -581,7 +599,7 @@ export async function publishNoteDraft(draftId: string): Promise<PublishNoteResu
 			await syncFileReferences(
 				tx,
 				{ type: 'note', id: locked.id },
-				keysFromContent(lockedDraft.content)
+				keysFromContentWithMedia(lockedDraft.content, lockedDraft.coverImage)
 			);
 			// The draft's own refs leave with the draft row (full clear).
 			await syncFileReferences(tx, { type: 'draft', id: lockedDraft.id }, []);
@@ -623,7 +641,8 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 						id: notes.id,
 						status: notes.status,
 						publishedAt: notes.publishedAt,
-						content: notes.content
+						content: notes.content,
+						coverImage: notes.coverImage
 					})
 					.from(notes)
 					.where(eq(notes.id, draft.refId))
@@ -644,7 +663,7 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 				await syncFileReferences(
 					tx,
 					{ type: 'note', id: draft.refId },
-					placeholder ? [] : keysFromContent(note?.content)
+					placeholder ? [] : keysFromContentWithMedia(note?.content, note?.coverImage)
 				);
 				await syncFileReferences(tx, { type: 'draft', id: draft.id }, []);
 				let removedPlaceholder = false;
@@ -669,6 +688,117 @@ export async function discardNoteDraft(draftId: string): Promise<DiscardNoteResu
 	} catch (caught) {
 		const code = pgErrorCode(caught);
 		if (code === '40P01' || code === '40001') return { kind: 'busy' };
+		throw caught;
+	}
+}
+
+/* ── Create translation ──────────────────────────────────────────────── */
+
+export type CreateNoteTranslationResult =
+	| { kind: 'created'; noteId: string }
+	| { kind: 'not-found' }
+	| { kind: 'same-lang' }
+	| { kind: 'lang-exists' }
+	/** No chaining: only a group source can spawn a translation. */
+	| { kind: 'not-source' };
+
+/**
+ * Manual copy-prefill path for notes (posts parity): create the target row and
+ * its working draft from the group source, so the operator can hand-translate
+ * without a model. The AI path (`acceptTranslation`) writes the same shapes;
+ * this one exists for the "no provider / fix it myself" case.
+ *
+ * The working copy is a full snapshot (title, slug, topic, mood, weather,
+ * coordinates, cover, body) because a notes draft is the authoritative working
+ * copy - a missing column would silently publish as an empty field.
+ */
+export async function createNoteTranslationDraft(
+	sourceId: string,
+	lang: string,
+	author?: string | null
+): Promise<CreateNoteTranslationResult> {
+	const [source] = await db.select().from(notes).where(eq(notes.id, sourceId)).limit(1);
+	if (!source) return { kind: 'not-found' };
+	if (source.lang === lang) return { kind: 'same-lang' };
+	// Translations always point at the group source; the partial unique index
+	// cannot see this, so it stays an application-level rule.
+	if (source.translatedFromNoteId) return { kind: 'not-source' };
+
+	const [sibling] = await db
+		.select({ id: notes.id })
+		.from(notes)
+		.where(and(eq(notes.translationGroup, source.translationGroup), eq(notes.lang, lang)))
+		.limit(1);
+	if (sibling) return { kind: 'lang-exists' };
+
+	// Shared slug: a translation inherits the source slug from birth (the
+	// public route resolves "same slug, other language"). A placeholder source
+	// has no real slug yet, so the target starts on its own placeholder.
+	const inheritedSlug =
+		source.slug && !isNotePlaceholderSlug(source.slug) ? source.slug : noteTempSlug();
+
+	try {
+		return await db.transaction(async (tx) => {
+			const [created] = await tx
+				.insert(notes)
+				.values({
+					title: source.title,
+					slug: inheritedSlug,
+					lang,
+					translationGroup: source.translationGroup,
+					translatedFromNoteId: source.id,
+					topicId: source.topicId,
+					status: 'draft',
+					// Context is language-neutral: a translation of the same day
+					// keeps its mood/weather/place unless the author edits them.
+					mood: source.mood,
+					weatherCode: source.weatherCode,
+					temperatureC: source.temperatureC,
+					coordinates: source.coordinates,
+					location: source.location,
+					tz: source.tz,
+					coverImage: source.coverImage,
+					coverAlt: source.coverAlt,
+					updatedAt: new Date()
+				})
+				.returning({ id: notes.id });
+
+			const [translationDraft] = await tx
+				.insert(drafts)
+				.values({
+					refType: 'note',
+					refId: created.id,
+					title: source.title,
+					slug: inheritedSlug,
+					topicId: source.topicId,
+					mood: source.mood,
+					weatherCode: source.weatherCode,
+					temperatureC: source.temperatureC,
+					coordinates: source.coordinates,
+					location: source.location,
+					coverImage: source.coverImage,
+					coverAlt: source.coverAlt,
+					content: source.content,
+					contentFormat: source.contentFormat ?? 'markdown',
+					version: 1,
+					baseVersion: 0,
+					author: author ?? null,
+					updatedAt: new Date()
+				})
+				.returning({ id: drafts.id });
+			// The copied body (and cover) become this draft's own refs: a later
+			// source edit must not orphan an image the draft carries.
+			await syncFileReferences(
+				tx,
+				{ type: 'draft', id: translationDraft.id },
+				keysFromContentWithMedia(source.content, source.coverImage)
+			);
+
+			return { kind: 'created' as const, noteId: created.id };
+		});
+	} catch (caught) {
+		// Concurrent duplicate: (translation_group, lang) is the arbiter.
+		if (pgErrorCode(caught) === '23505') return { kind: 'lang-exists' };
 		throw caught;
 	}
 }
@@ -804,12 +934,16 @@ export async function setNoteEmotions(
 	}
 	// Dedupe (a repeated checkbox submit may repeat a token) and merge with a
 	// single jsonb_set statement: the old read-modify-write could drop a
-	// concurrent meta writer.
+	// concurrent meta writer. The array literal is built inline because a bound
+	// text parameter reached jsonb_set as a JSON *string* (`"[\"a\"]"`), which
+	// readers then could not treat as a list; every token is whitelisted above,
+	// so the raw fragment carries no user input.
 	const unique = [...new Set(tokens)];
+	const emotionsJson = sql.raw(`'${JSON.stringify(unique).replaceAll("'", "''")}'::jsonb`);
 	const rows = await db
 		.update(notes)
 		.set({
-			meta: sql`jsonb_set(coalesce(${notes.meta}, '{}'::jsonb), '{emotions}', ${JSON.stringify(unique)}::jsonb)`,
+			meta: sql`jsonb_set(coalesce(${notes.meta}, '{}'::jsonb), '{emotions}', ${emotionsJson})`,
 			updatedAt: new Date()
 		})
 		.where(eq(notes.id, noteId))

@@ -3,10 +3,13 @@
 	import { Button } from '$lib/components/ui/button';
 	import IconMailForward from '@tabler/icons-svelte-runes/icons/mail-forward';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
 </script>
+
+<SeoHead title={`${m.auth_verify_title()} - Lair`} noindex />
 
 <div class="flex w-full flex-col items-center justify-center">
 	<Card.Root class="w-full max-w-md text-center">

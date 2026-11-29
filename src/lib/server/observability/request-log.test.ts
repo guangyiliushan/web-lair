@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { error, redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import {
@@ -227,20 +228,6 @@ describe('createRequestLogHandle', () => {
 		expect(lines).toEqual([]);
 	});
 
-	it('logs a line even when resolve rejects, then rethrows', async () => {
-		const { handle, lines } = harness();
-		const failing = async (): Promise<Response> => {
-			throw new Error('hook exploded');
-		};
-
-		await expect(request(handle, 'https://lair.test/boom', { resolve: failing })).rejects.toThrow(
-			'hook exploded'
-		);
-		expect(lines).toHaveLength(1);
-		expect(lines[0]).toContain('status=500');
-		expect(lines[0]).toContain('path=/boom');
-	});
-
 	it('still stamps the header when the runtime hands back immutable headers', async () => {
 		// `fetch` responses carry the immutable header guard, which is the only way
 		// to reach the rebuild branch on this runtime.
@@ -255,6 +242,69 @@ describe('createRequestLogHandle', () => {
 
 		expect(response.headers.get(REQUEST_ID_HEADER)).toMatch(UUID_V7);
 		expect(response.headers.get('content-type')).toBe('text/plain');
+	});
+});
+
+/**
+ * `resolve` rejects for three very different reasons, and this line is what a
+ * 5xx alert pages on. A redirect is kit's control flow, not a fault: logging it
+ * as 500 made every signed-out `/admin` visit look like a server error while the
+ * edge answered 303 (QA finding F-02).
+ */
+describe('status of a rejected resolve', () => {
+	it('records a 303 redirect as 303, not a server error', async () => {
+		const { handle, lines } = harness();
+		const redirecting = async (): Promise<Response> => {
+			redirect(303, '/admin/login');
+		};
+
+		await expect(
+			request(handle, 'https://lair.test/admin/posts', { resolve: redirecting })
+		).rejects.toMatchObject({ status: 303, location: '/admin/login' });
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toContain('status=303');
+		expect(lines[0]).toContain('path=/admin/posts');
+	});
+
+	it('records a 307 redirect as 307', async () => {
+		const { handle, lines } = harness();
+		const redirecting = async (): Promise<Response> => {
+			redirect(307, '/api/auth/tailscale-sign-in?returnTo=%2Fadmin');
+		};
+
+		await expect(
+			request(handle, 'https://lair.test/admin', { resolve: redirecting })
+		).rejects.toMatchObject({ status: 307 });
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toContain('status=307');
+	});
+
+	it('records an http error with the status it carries', async () => {
+		const { handle, lines } = harness();
+		const refusing = async (): Promise<Response> => {
+			error(404, 'Not found');
+		};
+
+		await expect(
+			request(handle, 'https://lair.test/posts/ghost', { resolve: refusing })
+		).rejects.toMatchObject({ status: 404 });
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toContain('status=404');
+		expect(lines[0]).toContain('path=/posts/ghost');
+	});
+
+	it('records an unknown throw as 500 and rethrows', async () => {
+		const { handle, lines } = harness();
+		const failing = async (): Promise<Response> => {
+			throw new Error('hook exploded');
+		};
+
+		await expect(request(handle, 'https://lair.test/boom', { resolve: failing })).rejects.toThrow(
+			'hook exploded'
+		);
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toContain('status=500');
+		expect(lines[0]).toContain('path=/boom');
 	});
 });
 

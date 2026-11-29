@@ -35,6 +35,13 @@ import {
 	$createHorizontalRuleNode,
 	$isHorizontalRuleNode
 } from '@lexical/extension';
+import { CodeNode, $createCodeNode } from '@lexical/code';
+import type { HeadingTagType } from '@lexical/rich-text';
+import {
+	AnchorHeadingNode,
+	$createAnchorHeadingNode,
+	$isAnchorHeadingNode
+} from '$lib/components/markdown/editor/anchor-heading-node';
 import {
 	TableNode,
 	TableRowNode,
@@ -52,6 +59,11 @@ import {
 	$createImageNode,
 	$isImageNode
 } from '$lib/components/markdown/image/image-node';
+import {
+	RawHtmlNode,
+	$createRawHtmlNode,
+	$isRawHtmlNode
+} from '$lib/components/markdown/editor/raw-html-node';
 import { TagNode, $createTagNode, $isTagNode } from '$lib/components/markdown/tag/tag-node';
 import {
 	SpoilerNode,
@@ -71,14 +83,26 @@ import {
 import {
 	mathInlineTransformer,
 	mathParenTransformer,
-	mathBlockTransformer
+	mathBlockTransformer,
+	mathBlockMultilineTransformer
 } from '$lib/components/markdown/math/math-transformers';
 import {
 	footnoteRefTransformer,
 	footnoteInlineTransformer
 } from '$lib/components/markdown/footnote/footnote-transformers';
+import {
+	FootnoteDefinitionNode,
+	$createFootnoteDefinitionNode,
+	$isFootnoteDefinitionNode
+} from '$lib/components/markdown/footnote/footnote-definition-node';
 import { decideImage } from '$lib/components/markdown/embed/resolve';
-import { $createEmbedNode } from '$lib/components/markdown/embed/embed-node';
+import { EmbedNode, $createEmbedNode } from '$lib/components/markdown/embed/embed-node';
+import {
+	InlineHtmlNode,
+	$createInlineHtmlNode,
+	$isInlineHtmlNode,
+	isInlineHtmlTag
+} from '$lib/components/markdown/editor/inline-html-node';
 import {
 	embedTransformer,
 	mermaidTransformer
@@ -220,15 +244,17 @@ export const hrTransformer: ElementTransformer = {
 export const imageTransformer: ElementTransformer = {
 	dependencies: [ImageNode],
 	export: (node) => {
-		if (!$isImageNode(node)) return null;
+		if (!$isImageNode(node) || node.isInline()) return null;
 		const tail = node.__tailAttrs ? ` {${node.__tailAttrs}}` : '';
-		return `![${node.__alt}](${node.__src})${tail}`;
+		const title = node.__title ? ` "${node.__title.replace(/"/g, '\\"')}"` : '';
+		return `![${node.__alt}](${node.__src}${title})${tail}`;
 	},
-	regExp: /^!\[([^\]]*)\]\(([^)\s]+)\)(?:\s+\{([^}]*)\})?$/,
+	regExp: /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)(?:\s+\{([^}]*)\})?$/,
 	replace: (parentNode, _children, match, isImport) => {
 		const alt = match[1] ?? '';
 		const src = match[2] ?? '';
-		const tail = (match[3] ?? '').trim();
+		const title = match[3] ?? '';
+		const tail = (match[4] ?? '').trim();
 		const decision = decideImage({ url: src, tailAttrs: tail || undefined });
 		if (decision.kind === 'embed') {
 			// spec 3.4: a provider or generic card instead of an image
@@ -238,7 +264,7 @@ export const imageTransformer: ElementTransformer = {
 			// pre-existing characteristic as the image path below)
 			return;
 		}
-		const image = $createImageNode(src, alt, tail);
+		const image = $createImageNode(src, alt, tail, false, title);
 		parentNode.replace(image);
 		// Typing path with the image at the end of the document: add an empty
 		// paragraph to hold the cursor
@@ -248,6 +274,319 @@ export const imageTransformer: ElementTransformer = {
 			paragraph.select();
 		}
 	},
+	type: 'element'
+};
+
+/**
+ * Inline image/embed transformer.
+ *
+ * The block `imageTransformer` above only matches a whole line. Markdown images
+ * are valid inline content too (inside list items, paragraphs, table cells and
+ * nested containers), and the published renderer treats them as images there.
+ * This text-match transformer keeps that same context visible in the editor.
+ */
+export const inlineImageTransformer: TextMatchTransformer = {
+	dependencies: [ImageNode, EmbedNode],
+	importRegExp: /!\[([^\]]*)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)(?:\s+\{([^}]*)\})?/,
+	regExp: /!\[([^\]]*)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)(?:\s+\{([^}]*)\})?$/,
+	trigger: ')',
+	replace: (textNode, match) => {
+		if (textNode.hasFormat('code')) return;
+		const alt = match[1] ?? '';
+		const src = match[2] ?? '';
+		const title = match[3] ?? '';
+		const tail = (match[4] ?? '').trim();
+		const decision = decideImage({ url: src, tailAttrs: tail || undefined });
+		if (decision.kind === 'embed') {
+			textNode.replace($createEmbedNode(src, alt, decision.provider, tail, true));
+			return;
+		}
+		textNode.replace($createImageNode(src, alt, tail, true, title));
+	},
+	export: (node) => {
+		if (!$isImageNode(node) || !node.isInline()) return null;
+		const tail = node.__tailAttrs ? ` {${node.__tailAttrs}}` : '';
+		const title = node.__title ? ` "${node.__title.replace(/"/g, '\\"')}"` : '';
+		return `![${node.__alt}](${node.__src}${title})${tail}`;
+	},
+	type: 'text-match'
+};
+
+// ── Heading with optional explicit anchor: `## Title {#id}` ──
+
+const HEADING_START = /^(#{1,6})\s/;
+
+export const anchorHeadingTransformer: ElementTransformer = {
+	dependencies: [AnchorHeadingNode],
+	regExp: HEADING_START,
+	replace: (parentNode, children, match, isImport) => {
+		void isImport;
+		const tag = `h${match[1].length}` as HeadingTagType;
+		const node = $createAnchorHeadingNode(tag);
+		node.append(...children);
+		const marker = /\s*\{#([^}]+)\}\s*$/.exec(node.getTextContent());
+		if (marker) {
+			node.setAnchorId(marker[1]);
+			const last = node.getLastChild();
+			if ($isTextNode(last)) {
+				last.setTextContent(last.getTextContent().replace(/\s*\{#[^}]+\}\s*$/, ''));
+			}
+		}
+		parentNode.replace(node);
+	},
+	export: (node, exportChildren) => {
+		if (!$isAnchorHeadingNode(node)) return null;
+		const level = Number(node.getTag().slice(1));
+		const id = node.getAnchorId();
+		return '#'.repeat(level) + ' ' + exportChildren(node) + (id ? ` {#${id}}` : '');
+	},
+	type: 'element'
+};
+
+// ── Whitelisted inline HTML: <kbd>, <mark>, <ins>, <del>, <abbr>, <time> ──
+
+const INLINE_HTML_PATTERN = /<(kbd|mark|ins|del|abbr|time)(\s+[^>]*)?>([\s\S]*?)<\/\1>/;
+
+export const inlineHtmlTransformer: TextMatchTransformer = {
+	dependencies: [InlineHtmlNode],
+	importRegExp: INLINE_HTML_PATTERN,
+	regExp: new RegExp(INLINE_HTML_PATTERN.source + '$'),
+	trigger: '>',
+	replace: (textNode, match) => {
+		if (textNode.hasFormat('code')) return;
+		const tag = match[1];
+		if (!isInlineHtmlTag(tag)) return;
+		textNode.replace($createInlineHtmlNode(tag, match[3] ?? '', (match[2] ?? '').trim()));
+	},
+	export: (node) => {
+		if (!$isInlineHtmlNode(node)) return null;
+		const attrs = node.__attrs ? ` ${node.__attrs}` : '';
+		return `<${node.__tag}${attrs}>${node.getTextContent()}</${node.__tag}>`;
+	},
+	type: 'text-match'
+};
+
+// ── Unknown/degraded directive: keep the body, hide the raw fence ──
+
+const UNKNOWN_DIRECTIVE_START = /^:::([A-Za-z][\w-]*)(?:\{[^}]*\})?\s*$/;
+const UNKNOWN_DIRECTIVE_END = /^:::\s*$/;
+
+export const unknownDirectiveTransformer: MultilineElementTransformer = {
+	dependencies: [],
+	regExpStart: UNKNOWN_DIRECTIVE_START,
+	regExpEnd: { regExp: UNKNOWN_DIRECTIVE_END, optional: true },
+	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
+		const start = UNKNOWN_DIRECTIVE_START.exec(lines[startLineIndex] ?? '');
+		if (!start) return null;
+		const name = start[1];
+		// Known containers have their own transformers earlier in the list. If
+		// one of those chose not to consume a malformed declaration, keep its
+		// body but do not show raw `:::name` to the author.
+		if (['details', 'spoiler', 'grid', 'tabs', 'tab'].includes(name)) return null;
+		const body: string[] = [];
+		let i = startLineIndex + 1;
+		while (i < lines.length && !UNKNOWN_DIRECTIVE_END.test(lines[i] ?? '')) {
+			body.push(lines[i] ?? '');
+			i += 1;
+		}
+		const paragraph = $createParagraphNode();
+		paragraph.append($createTextNode(body.join('\n').trim()));
+		rootNode.append(paragraph);
+		return [true, Math.min(i, lines.length - 1)];
+	},
+	replace: () => false,
+	export: () => null,
+	type: 'multiline-element'
+};
+
+// ── Tilde fenced code: `~~~lang` → CodeNode ──
+
+const TILDE_FENCE_START = /^ {0,3}(~{3,})([\w-]*)[ \t]*$/;
+
+/**
+ * CommonMark allows both backtick and tilde code fences. The core Lexical CODE
+ * transformer only recognizes backticks, so tilde fences are a separate
+ * multiline transformer. Export stays with the core transformer (canonical
+ * backticks), which keeps CodeNode serialization byte-stable.
+ */
+export const tildeCodeTransformer: MultilineElementTransformer = {
+	dependencies: [CodeNode],
+	regExpStart: TILDE_FENCE_START,
+	regExpEnd: { regExp: /^ {0,3}~{3,}[ \t]*$/, optional: true },
+	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
+		const start = TILDE_FENCE_START.exec(lines[startLineIndex] ?? '');
+		if (!start) return null;
+		const fence = start[1];
+		const language = start[2] || undefined;
+		const end = new RegExp('^ {0,3}~{' + fence.length + ',}[ \\t]*$');
+		const body: string[] = [];
+		let i = startLineIndex + 1;
+		while (i < lines.length && !end.test(lines[i] ?? '')) {
+			body.push(lines[i] ?? '');
+			i++;
+		}
+		const code = $createCodeNode(language);
+		code.append($createTextNode(body.join('\n')));
+		rootNode.append(code);
+		return [true, Math.min(i, lines.length - 1)];
+	},
+	replace: () => false,
+	export: () => null,
+	type: 'multiline-element'
+};
+
+// ── Raw block HTML: preserve source in an editable node ──
+
+const RAW_HTML_START = /^ {0,3}<([a-zA-Z][\w-]*)(?:\s[^>]*)?\/?>/;
+const RAW_HTML_INLINE_TAGS = new Set([
+	'a',
+	'abbr',
+	'b',
+	'br',
+	'code',
+	'del',
+	'em',
+	'i',
+	'ins',
+	'kbd',
+	'mark',
+	's',
+	'span',
+	'strong',
+	'sub',
+	'sup',
+	'time',
+	'u'
+]);
+const RAW_HTML_VOID_TAGS = new Set([
+	'area',
+	'base',
+	'br',
+	'col',
+	'embed',
+	'hr',
+	'img',
+	'input',
+	'link',
+	'meta',
+	'param',
+	'source',
+	'track',
+	'wbr'
+]);
+
+/**
+ * CommonMark treats a line beginning with an HTML tag as a raw HTML block. The
+ * editor keeps that block as a dedicated source-editable node rather than
+ * interpreting the markup or dropping it. The server remains the sanitizer.
+ */
+export const rawHtmlTransformer: MultilineElementTransformer = {
+	dependencies: [RawHtmlNode],
+	regExpStart: RAW_HTML_START,
+	regExpEnd: { regExp: /^ {0,3}<\//, optional: true },
+	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
+		const first = lines[startLineIndex] ?? '';
+		const match = RAW_HTML_START.exec(first);
+		if (!match) return null;
+		const tag = (match[1] ?? '').toLowerCase();
+		if (RAW_HTML_INLINE_TAGS.has(tag)) {
+			// A standalone span/anchor line is still a block-level raw HTML
+			// example; other inline tags keep the inline-node path.
+			const standalone = new RegExp('</' + tag + '\\s*>\\s*$', 'i').test(first);
+			if (!standalone || (tag !== 'span' && tag !== 'a')) return null;
+		}
+
+		const endTag = new RegExp('</' + tag + '\\s*>', 'i');
+		const collected: string[] = [];
+		let i = startLineIndex;
+		let closed = false;
+		while (i < lines.length) {
+			const line = lines[i] ?? '';
+			collected.push(line);
+			if (endTag.test(line)) {
+				closed = true;
+				i += 1;
+				break;
+			}
+			if (RAW_HTML_VOID_TAGS.has(tag) || /\/>\s*$/.test(line)) {
+				closed = true;
+				i += 1;
+				break;
+			}
+			if (i > startLineIndex && line.trim() === '') break;
+			i += 1;
+		}
+		if (!closed) return null;
+
+		rootNode.append($createRawHtmlNode(collected.join('\n').trim()));
+		return [true, i - 1];
+	},
+	replace: () => false,
+	export: (node) => ($isRawHtmlNode(node) ? node.getHtml() : null),
+	type: 'multiline-element'
+};
+
+// ── Footnote definition: `[^label]: text` → editable definition block ──
+
+const FOOTNOTE_DEFINITION_START = /^\[\^([^\]]+)\]:[ \t]*(.*)$/;
+
+export const footnoteDefinitionTransformer: MultilineElementTransformer = {
+	dependencies: [FootnoteDefinitionNode],
+	regExpStart: FOOTNOTE_DEFINITION_START,
+	regExpEnd: { regExp: /^(?! {4}|\t|\s*$)/, optional: true },
+	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
+		const match = FOOTNOTE_DEFINITION_START.exec(lines[startLineIndex] ?? '');
+		if (!match) return null;
+		const body: string[] = [match[2] ?? ''];
+		let i = startLineIndex + 1;
+		while (i < lines.length) {
+			const line = lines[i] ?? '';
+			if (/^(?: {4}|\t)/.test(line)) {
+				body.push(line.replace(/^(?: {4}|\t)/, ''));
+				i += 1;
+				continue;
+			}
+			if (line.trim() === '' && i + 1 < lines.length && /^(?: {4}|\t)/.test(lines[i + 1] ?? '')) {
+				body.push('');
+				i += 1;
+				continue;
+			}
+			break;
+		}
+		rootNode.append($createFootnoteDefinitionNode(match[1], body.join('\n').trimEnd()));
+		return [true, i - 1];
+	},
+	replace: () => false,
+	export: (node) => {
+		if (!$isFootnoteDefinitionNode(node)) return null;
+		const lines = node.getTextContent().split('\n');
+		return (
+			`[^${node.getLabel()}]: ${lines[0] ?? ''}` +
+			lines
+				.slice(1)
+				.map((line) => `\n    ${line}`)
+				.join('')
+		);
+	},
+	type: 'multiline-element'
+};
+
+// ── Bare URL → editable LinkCard-style embed ──
+
+/**
+ * A standalone bare https URL is rendered by the published pipeline as a
+ * LinkCard. Reuse EmbedNode's editable card shell for the editor, with a
+ * `bare` marker so export stays a bare URL rather than image syntax.
+ */
+export const bareUrlTransformer: ElementTransformer = {
+	dependencies: [EmbedNode],
+	regExp: /^https?:\/\/\S+$/,
+	replace: (parentNode, _children, match, isImport) => {
+		void isImport;
+		const url = match[0];
+		parentNode.replace($createEmbedNode(url, url, 'generic', '', false, true));
+	},
+	export: () => null,
 	type: 'element'
 };
 
@@ -451,6 +790,27 @@ function normalizeChecklistMarkers(markdown: string): string {
  * back byte-identical, so a fence body that is itself a bare marker (diff fragments, `#`
  * example comments) is never rewritten on open+save.
  */
+/**
+ * Older editor builds turned tilde fences into paragraphs, and the Markdown
+ * exporter then escaped every tilde (`\~\~\~python`). Those drafts otherwise
+ * stay stuck as literal text after the tilde transformer ships, so repair the
+ * fully-escaped fence lines at the import boundary. Only a line made up solely
+ * of escaped tildes (plus an optional info string) is touched, which keeps
+ * ordinary escaped tildes in prose intact.
+ */
+export function repairLegacyEscapedCodeFences(markdown: string): string {
+	return markdown
+		.split('\n')
+		.map((line) =>
+			line.replace(
+				/^( {0,3})((?:\\~){3,})([\w-]*)([ \t]*)$/,
+				(_match: string, indent: string, fence: string, info: string, tail: string) =>
+					`${indent}${fence.replaceAll('\\~', '~')}${info}${tail}`
+			)
+		)
+		.join('\n');
+}
+
 export function normalizeMarkdownForImport(markdown: string): string {
 	const withCrlfEnds = markdown.replace(/\r(?!\n)/g, '\r\n');
 	let fence: { char: string; length: number } | null = null;
@@ -478,7 +838,120 @@ export function normalizeMarkdownForImport(markdown: string): string {
 			);
 		})
 		.join('\n');
-	return normalizeChecklistMarkers(padded.replace(/\r\n?/g, '\n'));
+	return normalizeChecklistMarkers(
+		normalizeBlockSyntax(normalizeOuterPipeTables(padded.replace(/\r\n?/g, '\n')))
+	);
+}
+
+/**
+ * Add the optional outer pipes to a GFM table that omits them
+ * (`a | b` / `--- | :---:`), so the core table transformer's line contract
+ * (header and rows start with `|`) is met without broadening its regex and
+ * accidentally treating ordinary prose with `|` as a table.
+ */
+function normalizeOuterPipeTables(markdown: string): string {
+	const lines = markdown.split('\n');
+	let fence: { char: string; length: number } | null = null;
+	for (let i = 0; i + 1 < lines.length; i += 1) {
+		const line = lines[i] ?? '';
+		const opener = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		if (opener) {
+			const marker = opener[1];
+			if (!fence) fence = { char: marker[0], length: marker.length };
+			else if (marker[0] === fence.char && marker.length >= fence.length) fence = null;
+			continue;
+		}
+		if (fence) continue;
+		const divider = lines[i + 1] ?? '';
+		if (
+			line.includes('|') &&
+			!line.trimStart().startsWith('|') &&
+			/^[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+$/.test(divider)
+		) {
+			lines[i] = `| ${line.trim()} |`;
+			let j = i + 1;
+			while (j < lines.length && (lines[j] ?? '').includes('|') && (lines[j] ?? '').trim() !== '') {
+				if (!lines[j].trimStart().startsWith('|')) lines[j] = `| ${lines[j].trim()} |`;
+				j += 1;
+			}
+		}
+	}
+	return lines.join('\n');
+}
+
+/**
+ * Normalize two CommonMark forms the core Lexical Markdown dialect does not
+ * understand by itself:
+ *
+ * - Setext headings (`Title` + `===` / `---`) → ATX headings.
+ * - Top-level 4-space/tab indented code → a fenced code block.
+ *
+ * Both are still imported by the Lexical Markdown path; this is only a
+ * lossless-at-semantic-level source normalization, not a second parser.
+ * Fenced code is deliberately left untouched.
+ */
+function normalizeBlockSyntax(markdown: string): string {
+	const lines = markdown.split('\n');
+	const out: string[] = [];
+	let fence: { char: string; length: number } | null = null;
+
+	for (let i = 0; i < lines.length; i += 1) {
+		const line = lines[i] ?? '';
+		const opener = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		if (opener) {
+			const marker = opener[1];
+			if (!fence) {
+				fence = { char: marker[0], length: marker.length };
+			} else {
+				const rest = line.slice(opener[0].length).trim();
+				if (marker[0] === fence.char && marker.length >= fence.length && rest === '') {
+					fence = null;
+				}
+			}
+			out.push(line);
+			continue;
+		}
+		if (fence) {
+			out.push(line);
+			continue;
+		}
+
+		// Setext heading. A `---` after a blank line is a horizontal rule, not
+		// a setext underline, so only convert when the previous line is prose.
+		if (/^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && out.length > 0) {
+			const previous = out[out.length - 1] ?? '';
+			if (
+				previous.trim() !== '' &&
+				!/^(?: {0,3}(?:[-*+]|\d+\.|>|#)| {0,3}(?:`{3,}|~{3,}))/.test(previous)
+			) {
+				out[out.length - 1] = `${line.trim()[0] === '=' ? '#' : '##'} ${previous}`;
+				continue;
+			}
+		}
+
+		// Top-level indented code block. The previous-line blank check keeps
+		// normal list continuation indentation out of this path.
+		if (/^(?: {4}|\t)/.test(line) && (i === 0 || (lines[i - 1] ?? '').trim() === '')) {
+			const body: string[] = [];
+			let j = i;
+			while (j < lines.length) {
+				const candidate = lines[j] ?? '';
+				if (!/^(?: {4}|\t)/.test(candidate) && candidate.trim() !== '') break;
+				body.push(candidate.replace(/^(?: {4}|\t)/, ''));
+				j += 1;
+			}
+			while (body.length > 0 && body[body.length - 1].trim() === '') body.pop();
+			if (body.length > 0) {
+				out.push('```', ...body, '```');
+				i = j - 1;
+				continue;
+			}
+		}
+
+		out.push(line);
+	}
+
+	return out.join('\n');
 }
 
 /**
@@ -519,8 +992,17 @@ export const NESTED_EDITOR_TRANSFORMERS: Transformer[] = [
 	// consumed by UNORDERED_LIST first, which is the same as not fixing it;
 	// mermaidTransformer has the same problem with the core CODE transformer, so a
 	// ```mermaid block inside container content imports as a plain code block.
+	anchorHeadingTransformer,
 	CHECK_LIST,
 	mermaidTransformer,
+	tildeCodeTransformer,
+	imageTransformer,
+	inlineImageTransformer,
+	inlineHtmlTransformer,
+	rawHtmlTransformer,
+	bareUrlTransformer,
+	footnoteDefinitionTransformer,
+	tableTransformer,
 	...TRANSFORMERS,
 	hrTransformer,
 	spoilerTransformer,
@@ -528,12 +1010,14 @@ export const NESTED_EDITOR_TRANSFORMERS: Transformer[] = [
 	mathInlineTransformer,
 	mathParenTransformer,
 	mathBlockTransformer,
+	mathBlockMultilineTransformer,
 	footnoteRefTransformer,
 	footnoteInlineTransformer,
 	embedTransformer,
 	detailsTransformer,
 	tabsTransformer,
-	gridTransformer
+	gridTransformer,
+	unknownDirectiveTransformer
 ];
 
 // Reused temporary nested editor (headless, no DOM).
@@ -553,47 +1037,38 @@ function getNestedTempEditor(): LexicalEditor {
 	return nestedTempEditor;
 }
 
-/** Guards reentrancy: a container transformer runs this while the shared
- * temp editor is mid-update, which would swallow nested fences. */
-let nestedTempDepth = 0;
-
 /** Markdown → alert nested-editor editorState JSON (falls back to a plain-text
  * paragraph when parsing fails) */
 export function markdownToAlertJson(markdown: string): string {
-	const editor =
-		nestedTempDepth > 0
-			? createEditor({
-					namespace: 'markdown-nested-oneoff',
-					nodes: NESTED_EDITOR_NODES,
-					theme: EDITOR_THEME,
-					onError: (error: Error) => console.error('One-off nested editor error:', error)
-				})
-			: getNestedTempEditor();
-	nestedTempDepth += 1;
-	try {
-		editor.update(
-			() => {
-				const root = $getRoot();
+	// Always use a fresh editor here: the shared temp editor may have been
+	// created before a newly registered node (e.g. TableNode) was available,
+	// and a container body must be parsed with the complete nested registry.
+	const editor = createEditor({
+		namespace: `markdown-nested-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+		nodes: NESTED_EDITOR_NODES,
+		theme: EDITOR_THEME,
+		onError: (error: Error) => console.error('Nested editor error:', error)
+	});
+	editor.update(
+		() => {
+			const root = $getRoot();
+			root.clear();
+			try {
+				$convertFromMarkdownString(
+					normalizeMarkdownForImport(markdown),
+					NESTED_EDITOR_TRANSFORMERS
+				);
+				$unescapeImportedText();
+			} catch {
 				root.clear();
-				try {
-					$convertFromMarkdownString(
-						normalizeMarkdownForImport(markdown),
-						NESTED_EDITOR_TRANSFORMERS
-					);
-					$unescapeImportedText();
-				} catch {
-					root.clear();
-					const p = $createParagraphNode();
-					p.append($createTextNode(markdown));
-					root.append(p);
-				}
-			},
-			{ discrete: true }
-		);
-		return JSON.stringify(editor.getEditorState().toJSON());
-	} finally {
-		nestedTempDepth -= 1;
-	}
+				const p = $createParagraphNode();
+				p.append($createTextNode(markdown));
+				root.append(p);
+			}
+		},
+		{ discrete: true }
+	);
+	return JSON.stringify(editor.getEditorState().toJSON());
 }
 
 /** Alert nested-editor editorState JSON → Markdown (empty string when the JSON is invalid) */
@@ -754,18 +1229,26 @@ export const subscriptTransformer: TextMatchTransformer = {
  * and text-match export tries them in order, earlier wins), core TRANSFORMERS after.
  */
 export const EDITOR_TRANSFORMERS: Transformer[] = [
+	anchorHeadingTransformer,
 	tagTransformer,
 	spoilerTransformer,
 	mentionTransformer,
 	alertTransformer,
+	tildeCodeTransformer,
 	hrTransformer,
 	imageTransformer,
+	inlineImageTransformer,
+	inlineHtmlTransformer,
+	rawHtmlTransformer,
+	bareUrlTransformer,
+	footnoteDefinitionTransformer,
 	tableTransformer,
 	superscriptTransformer,
 	subscriptTransformer,
 	mathInlineTransformer,
 	mathParenTransformer,
 	mathBlockTransformer,
+	mathBlockMultilineTransformer,
 	footnoteRefTransformer,
 	footnoteInlineTransformer,
 	embedTransformer,
@@ -773,6 +1256,7 @@ export const EDITOR_TRANSFORMERS: Transformer[] = [
 	detailsTransformer,
 	tabsTransformer,
 	gridTransformer,
+	unknownDirectiveTransformer,
 	// 0.46's core exports CHECK_LIST but leaves it out of TRANSFORMERS — without it
 	// `- [ ] x` is consumed by UNORDERED_LIST first and the checkbox degrades to the
 	// literal text `[ ]`. It must be tried before UNORDERED_LIST, hence ahead of

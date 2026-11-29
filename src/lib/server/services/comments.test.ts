@@ -80,15 +80,20 @@ vi.mock('$lib/server/cache', () => ({
 // `comment.pending` outbox row. The outbox is mocked so the recording
 // executor's query queues stay about the comment path, and the producer
 // contract itself is asserted here.
-const { enqueueMock } = vi.hoisted(() => ({
-	enqueueMock: vi.fn(async () => 'enqueued' as const)
+const { enqueueMock, withdrawMock } = vi.hoisted(() => ({
+	enqueueMock: vi.fn(async () => 'enqueued' as const),
+	withdrawMock: vi.fn(async () => 'withdrawn' as const)
 }));
-vi.mock('$lib/server/notifications/outbox', () => ({ enqueueNotification: enqueueMock }));
+vi.mock('$lib/server/notifications/outbox', () => ({
+	enqueueNotification: enqueueMock,
+	withdrawCommentNotification: withdrawMock
+}));
 
 import {
 	assembleThreads,
 	deleteComment,
 	editComment,
+	loadDiscussion,
 	loadThreads,
 	resolveCommentPageTarget,
 	submitComment,
@@ -98,6 +103,7 @@ import {
 	THREAD_ROOT_LIMIT,
 	type CommentRow
 } from './comments';
+import { collectAnchorBlocks } from '$lib/server/comment-anchor';
 
 const TARGET = '11111111-1111-1111-1111-111111111111';
 const PARENT = '22222222-2222-2222-2222-222222222222';
@@ -198,12 +204,15 @@ beforeEach(() => {
 	updateMock.mockClear();
 	enqueueMock.mockClear();
 	enqueueMock.mockImplementation(async () => 'enqueued');
+	withdrawMock.mockClear();
+	withdrawMock.mockImplementation(async () => 'withdrawn');
 });
 
 function row(overrides: Partial<CommentRow> = {}): CommentRow {
 	return {
 		id: 'c-root-1',
 		text: 'hello',
+		lang: null,
 		author: 'Alice',
 		avatar: null,
 		state: 'approved',
@@ -485,6 +494,60 @@ describe('loadThreads', () => {
 		const repliesWhere = state.wheres[1]?.[0];
 		expect(render(repliesWhere).sql).toContain('"comments"."is_deleted" = ');
 	});
+
+	it('filters page roots and replies to the current language plus NULL (W5)', async () => {
+		state.selectQueue = [
+			[row({ id: 'r1', lang: 'ja' })],
+			[row({ id: 'p1', parentCommentId: 'r1', rootCommentId: 'r1', lang: 'ja' })]
+		];
+		await loadThreads({ targetType: 'page', targetId: TARGET, viewerId: null, lang: 'ja' });
+		for (const where of [state.wheres[0]?.[0], state.wheres[1]?.[0]]) {
+			const sql = render(where).sql;
+			// Current language OR unlabelled: old rows never disappear on a
+			// language switch, and a non-NULL language can never match another.
+			expect(sql).toContain('"comments"."lang" = ');
+			expect(sql).toContain('"comments"."lang" is null');
+		}
+	});
+
+	it('leaves the thread query language-free when no lang is passed', async () => {
+		state.selectQueue = [[row({ id: 'r1' })]];
+		await loadThreads({ targetType: 'post', targetId: TARGET, viewerId: null });
+		expect(render(state.wheres[0]?.[0]).sql).not.toContain('"comments"."lang"');
+	});
+
+	it('forwards the page language into anchor resolution (W5 wiring)', async () => {
+		const blocks = collectAnchorBlocks({
+			type: 'root',
+			children: [
+				{
+					type: 'element',
+					tagName: 'p',
+					properties: {},
+					children: [{ type: 'text', value: 'Hello world' }]
+				}
+			]
+		});
+		const anchor = {
+			v: 1 as const,
+			lang: 'ja',
+			block: { hash: '0000000000', occ: 0, ord: 0 },
+			range: { start: 0, end: 5 },
+			quote: { exact: 'Hello', prefix: '', suffix: '' }
+		};
+		state.selectQueue = [[row({ id: 'r1', lang: null, anchor })], []];
+		const read = await loadDiscussion({
+			targetType: 'page',
+			targetId: TARGET,
+			viewerId: null,
+			lang: 'en',
+			blocks
+		});
+		// The plumbing bug this covers: loadDiscussion built the assembly options
+		// without `lang`, so every cross-language anchor looked like a plain
+		// "text changed" fold.
+		expect(read.threads.orphans?.[0].anchor?.orphanReason).toBe('cross-language');
+	});
 });
 
 describe('submitComment', () => {
@@ -622,6 +685,9 @@ describe('submitComment', () => {
 			avatar: 'https://cdn.example/a.png',
 			text: 'hello world',
 			state: 'pending',
+			// Post/note threads stay unlabelled: only page comments carry
+			// a language.
+			lang: null,
 			isOwnerReply: false,
 			parentCommentId: null,
 			rootCommentId: null,
@@ -1083,9 +1149,124 @@ describe('submitComment page targets (P4 mount)', () => {
 		expect(result).toEqual({ kind: 'created', id: 'pg-1', state: 'pending' });
 		const values = state.inserts[0].values;
 		expect(values).toMatchObject({ pageId: TARGET, readerId: VIEWER });
+		// Page comments carry the language they were written on.
+		expect(values.lang).toBe('en');
 		// Exclusive arc: the other two columns must stay untouched.
 		expect(values).not.toHaveProperty('postId');
 		expect(values).not.toHaveProperty('noteId');
+	});
+
+	it('stamps a page reply with the current page language', async () => {
+		state.selectQueue = [
+			[{ id: TARGET, content: { ja: 'body' }, externalUrl: null }],
+			[
+				{
+					id: PARENT,
+					postId: null,
+					noteId: null,
+					pageId: TARGET,
+					lang: 'ja',
+					state: 'approved',
+					isDeleted: false,
+					rootCommentId: null
+				}
+			]
+		];
+		state.insertResults = [[{ id: 'pg-3', state: 'pending' }]];
+		await submitComment(pageInput({ lang: 'ja', parentId: PARENT }));
+		expect(state.inserts[0].values).toMatchObject({
+			pageId: TARGET,
+			lang: 'ja',
+			parentCommentId: PARENT,
+			rootCommentId: PARENT
+		});
+	});
+
+	it('refuses a reply to a page thread rendered in another language', async () => {
+		state.selectQueue = [
+			[{ id: TARGET, content: { en: 'body' }, externalUrl: null }],
+			[
+				{
+					id: PARENT,
+					postId: null,
+					noteId: null,
+					pageId: TARGET,
+					lang: 'ja',
+					state: 'approved',
+					isDeleted: false,
+					rootCommentId: null
+				}
+			]
+		];
+		expect(await submitComment(pageInput({ parentId: PARENT }))).toEqual({
+			kind: 'parent-unavailable'
+		});
+		expect(state.inserts).toHaveLength(0);
+	});
+
+	it('refuses a reply when the root thread belongs to another language', async () => {
+		state.selectQueue = [
+			[{ id: TARGET, content: { en: 'body' }, externalUrl: null }],
+			[
+				{
+					id: PARENT,
+					postId: null,
+					noteId: null,
+					pageId: TARGET,
+					lang: 'en',
+					state: 'approved',
+					isDeleted: false,
+					rootCommentId: PARENT
+				}
+			],
+			[{ lang: 'ja' }]
+		];
+		expect(await submitComment(pageInput({ parentId: PARENT }))).toEqual({
+			kind: 'parent-unavailable'
+		});
+		expect(state.inserts).toHaveLength(0);
+	});
+
+	it('resolves a page anchor against the current-language body', async () => {
+		state.selectQueue = [
+			[
+				{
+					id: TARGET,
+					content: { en: 'Hello anchored world.', ja: '別の本文' },
+					externalUrl: null
+				}
+			],
+			[
+				{
+					id: TARGET,
+					content: { en: 'Hello anchored world.', ja: '別の本文' },
+					externalUrl: null
+				}
+			]
+		];
+		state.insertResults = [[{ id: 'pg-anchored', state: 'pending' }]];
+		const result = await submitComment(
+			pageInput({ anchor: { ord: 0, start: 6, end: 14, exact: 'anchored', blockLength: 21 } })
+		);
+		expect(result).toEqual({ kind: 'created', id: 'pg-anchored', state: 'pending' });
+		const value = state.inserts[0].values.anchor as { lang: string; quote: { exact: string } };
+		expect(value.lang).toBe('en');
+		expect(value.quote.exact).toBe('anchored');
+		expect(state.inserts[0].values.lang).toBe('en');
+	});
+
+	it('refuses a page anchor whose text lives only in another language version', async () => {
+		// The draft is quoted from the ja body while the request is on en: the
+		// authoritative re-derivation must not bind it to the en body.
+		state.selectQueue = [
+			[{ id: TARGET, content: { en: 'Hello world.', ja: '別の本文' }, externalUrl: null }],
+			[{ content: { en: 'Hello world.', ja: '別の本文' }, externalUrl: null }]
+		];
+		const result = await submitComment(
+			pageInput({ anchor: { ord: 0, start: 0, end: 2, exact: '別の' } })
+		);
+		expect(result).toEqual({ kind: 'stale-anchor' });
+		expect(state.inserts).toHaveLength(0);
 	});
 
 	it('refuses rows the universal route cannot serve (empty content or external)', async () => {
@@ -1216,6 +1397,16 @@ describe('editComment', () => {
 		expect(state.updates[0].values).not.toHaveProperty('pin');
 		// The shared 60s<=2 window key: one bucket per reader.
 		expect(incr).toHaveBeenCalledWith('limits:comment:' + VIEWER, 60);
+
+		// The pending alert embeds the old text: an edit must replace it.
+		expect(withdrawMock).toHaveBeenCalledWith(expect.anything(), ROW_ID);
+		expect(enqueueMock).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				eventKey: `comment:${ROW_ID}`,
+				body: expect.stringContaining('new text')
+			})
+		);
 	});
 
 	it('charges the shared window only after validation', async () => {
@@ -1379,6 +1570,18 @@ describe('deleteComment', () => {
 		state.updateResults = [[{ id: ROW_ID }]];
 		await deleteComment({ commentId: ROW_ID, user: { id: VIEWER, emailVerified: true }, now: NOW });
 		expect(state.updates[0].values).not.toHaveProperty('state');
+	});
+
+	it('withdraws the pending-review alert once the comment is retracted (M6-07)', async () => {
+		state.updateResults = [[{ id: ROW_ID }]];
+		await deleteComment({ commentId: ROW_ID, user: { id: VIEWER, emailVerified: true }, now: NOW });
+		expect(withdrawMock).toHaveBeenCalledWith(expect.anything(), ROW_ID);
+	});
+
+	it('does not touch the outbox when the delete loses its race', async () => {
+		state.updateResults = [[]];
+		await deleteComment({ commentId: ROW_ID, user: { id: VIEWER, emailVerified: true }, now: NOW });
+		expect(withdrawMock).not.toHaveBeenCalled();
 	});
 
 	it('fails closed for unverified deleters before any db work', async () => {

@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"footer_about": "About",
+	"footer_aria_label": "Site footer",
+	"footer_bottom_aria": "Footer bottom",
+	"footer_contact": "Contact",
+	"footer_copyright": "© {year} Powered by SvelteKit",
+	"footer_email": "Send Email",
+	"footer_gallery": "Gallery",
+	"footer_guestbook": "Guestbook",
+	"footer_monitor": "Monitor",
+	"footer_more": "More",
+	"footer_online_visitors": "{count} online",
+	"footer_rss": "RSS Feed",
+	"footer_sitemap": "Sitemap",
+	"footer_subscribe": "Subscribe",
+	"footer_tagline": "Stay hungry. Stay foolish."
+}

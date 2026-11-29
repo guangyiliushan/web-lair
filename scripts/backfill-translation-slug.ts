@@ -1,7 +1,6 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, sql } from 'drizzle-orm';
-import * as schema from '../src/lib/server/db/schema';
 import { notes, posts } from '../src/lib/server/db/content';
 import { slugTrackers } from '../src/lib/server/db/system';
 
@@ -40,7 +39,7 @@ console.log(
 );
 
 const sqlClient = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sqlClient, { schema });
+const db = drizzle({ client: sqlClient });
 
 /** Same rule as the services' placeholder marker (inlined to avoid importing the app db). */
 const PLACEHOLDER_PREFIX = 'draft-';

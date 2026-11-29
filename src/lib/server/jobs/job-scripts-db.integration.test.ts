@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '$lib/server/db/schema';
 import { repoRoot } from './data-dir';
 import { createJobScriptsStore } from './job-scripts';
 import { jobScriptContentHash } from './script-loader';
@@ -54,7 +53,7 @@ const CODE_B = script('b');
 const CODE_C = script('c');
 
 type Sql = ReturnType<typeof postgres>;
-type Db = ReturnType<typeof drizzle<typeof schema>>;
+type Db = ReturnType<typeof drizzle>;
 
 interface ForkBackup {
 	name: string;
@@ -93,7 +92,7 @@ describe.skipIf(!url)('job_scripts repository on the dev database', () => {
 
 	beforeAll(async () => {
 		sql = postgres(url as string, { max: 4 });
-		db = drizzle(sql, { schema });
+		db = drizzle({ client: sql });
 		store = createJobScriptsStore(db);
 
 		const [existing] = await sql<ForkBackup[]>`
@@ -454,7 +453,7 @@ describe.skipIf(!url)('job_scripts repository on the dev database', () => {
 	it('lets exactly one of two concurrent writers win the optimistic lock', async () => {
 		const storeA = store;
 		const sqlB = postgres(url as string, { max: 1 });
-		const storeB = createJobScriptsStore(drizzle(sqlB, { schema }));
+		const storeB = createJobScriptsStore(drizzle({ client: sqlB }));
 
 		try {
 			const created = await storeA.save(CONCURRENT_JOB, CODE_A, {

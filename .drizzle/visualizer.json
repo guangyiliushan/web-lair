@@ -105,13 +105,6 @@
 		}
 	},
 	{
-		"id": "enrichment_captures",
-		"position": {
-			"x": 490,
-			"y": 11260
-		}
-	},
-	{
 		"id": "file_references",
 		"position": {
 			"x": 930,
@@ -207,6 +200,13 @@
 		"position": {
 			"x": 2400,
 			"y": 19590
+		}
+	},
+	{
+		"id": "notification_secrets",
+		"position": {
+			"x": 2400,
+			"y": 20250
 		}
 	},
 	{

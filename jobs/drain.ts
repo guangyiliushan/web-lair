@@ -48,7 +48,7 @@ if (
 }
 
 const client = postgres(databaseUrl, { max: 5, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 // Install the outbox sink for the `notify()` seam. Without it every
 // probe alert degrades to a log line; with it, alerts land in

@@ -77,7 +77,8 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	// Header actions for a selected record. Destructive work is never primary
 	// (Apple HIG, Buttons), and nothing here is "Save": edits autosave. The
-	// fallback category is not deletable, so it gets no delete action at all.
+	// fallback category cannot be deleted or promoted again, so it gets neither
+	// of those actions.
 	return {
 		headerActions: [
 			{
@@ -89,6 +90,12 @@ export const load: PageServerLoad = async ({ params }) => {
 			...(category.isDefault
 				? []
 				: [
+						{
+							label: m.admin_categories_set_default(),
+							iconName: 'star',
+							variant: 'outline',
+							actionId: 'categories:setDefault'
+						},
 						{
 							label: m.admin_common_delete(),
 							iconName: 'trash',
@@ -171,6 +178,44 @@ export const actions: Actions = {
 
 		await db.update(posts).set({ categoryId: target }).where(inArray(posts.id, postIds));
 		return { success: true, moved: postIds.length, to: target };
+	},
+
+	/**
+	 * Moves the fallback flag to this category. `categories_default_uniq` is a
+	 * partial unique index, so the old flag has to be cleared in the same
+	 * transaction: two statements, one visible state.
+	 */
+	setDefault: async ({ params }) => {
+		await requireAdminRole();
+		if (!isUuid(params.id)) return fail(400, { error: m.admin_categories_err_missing_id() });
+
+		let outcome: 'missing' | 'unchanged' | 'updated';
+		try {
+			outcome = await db.transaction(async (tx) => {
+				const [target] = await tx
+					.select({ isDefault: categories.isDefault })
+					.from(categories)
+					.where(eq(categories.id, params.id))
+					.limit(1)
+					.for('update');
+				if (!target) return 'missing' as const;
+				if (target.isDefault) return 'unchanged' as const;
+
+				await tx.update(categories).set({ isDefault: false }).where(eq(categories.isDefault, true));
+				await tx.update(categories).set({ isDefault: true }).where(eq(categories.id, params.id));
+				return 'updated' as const;
+			});
+		} catch (caught) {
+			// A concurrent promotion can beat this transaction to the unique
+			// index; its rollback leaves the previous default untouched.
+			if (pgErrorCode(caught) === '23505') {
+				return fail(409, { error: m.admin_categories_err_default_conflict() });
+			}
+			throw caught;
+		}
+
+		if (outcome === 'missing') return fail(404, { error: m.admin_categories_select() });
+		return { success: true };
 	},
 
 	delete: async ({ params }) => {

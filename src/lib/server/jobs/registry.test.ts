@@ -50,9 +50,10 @@ describe('isSafeJobName', () => {
 });
 
 describe('createBuiltinLoader', () => {
-	// 60s: the dynamic import goes through Vite's module runner, which is slow
-	// under full-suite load (the 5s default, and even 30s while other suites
-	// ran concurrently, turned this into a false red; solo it takes seconds).
+	// 60s, unchanged: the dynamic import goes through Vite's module runner, which
+	// is slow under load. This file runs in its own `jobs-isolated` Vitest project
+	// (vite.config.ts), so the budget is a per-test contract again instead of a
+	// band-aid for a worker shared with hundreds of other files.
 	it('loads each builtin and hashes the executing file', async () => {
 		const load = createBuiltinLoader();
 		for (const name of Object.keys(JOBS)) {

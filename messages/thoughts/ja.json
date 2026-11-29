@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"thoughts_back": "思考へ戻る",
+	"thoughts_empty": "まだ思考はありません。",
+	"thoughts_title": "思考"
+}

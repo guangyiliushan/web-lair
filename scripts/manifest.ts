@@ -54,11 +54,24 @@ export const GROUPS: { id: string; title: string }[] = [
 	{ id: 'maps', title: '地图：PMTiles 发布' },
 	{ id: 'contract', title: '契约：生成与校验' },
 	{ id: 'install', title: '安装：自检与交付验证' },
+	{ id: 'ops', title: '运维：日志对账' },
 	{ id: 'dev', title: '开发辅助：质量门、演示数据、e2e 夹具' }
 ];
 
 export const ENTRIES: Entry[] = [
 	// --- db -----------------------------------------------------------------
+	{
+		group: 'db',
+		name: 'rebuild-dev',
+		file: 'scripts/db-rebuild-dev.ts',
+		runtime: 'node',
+		env: 'required',
+		summary:
+			'删库重建到新基线：dump → drop/create → migrate → ledger stamp → verify（--yes 才执行）',
+		mutates: true,
+		dryRun: true,
+		danger: true
+	},
 	{
 		group: 'db',
 		name: 'migrate-prod',
@@ -470,6 +483,18 @@ export const ENTRIES: Entry[] = [
 		mutates: false
 	},
 
+	// --- ops ----------------------------------------------------------------
+	{
+		group: 'ops',
+		name: 'verify-request-log',
+		file: 'scripts/verify-request-log.ts',
+		runtime: 'node',
+		env: 'none',
+		summary:
+			'应用 [req] 与 Caddy access log 按 request id 对账 5xx（--app/--edge/--tolerance/--json）',
+		mutates: false
+	},
+
 	// --- dev ----------------------------------------------------------------
 	{
 		group: 'dev',
@@ -487,6 +512,15 @@ export const ENTRIES: Entry[] = [
 		runtime: 'node',
 		env: 'none',
 		summary: 'Tailwind canonical class 检查（--fix 改写）',
+		mutates: false
+	},
+	{
+		group: 'dev',
+		name: 'i18n-check-keys',
+		file: 'scripts/i18n-check-keys.ts',
+		runtime: 'node',
+		env: 'none',
+		summary: '消息目录守卫：跨 locale 键集相等、无重复/空值、无未声明文件',
 		mutates: false
 	},
 	{

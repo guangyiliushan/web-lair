@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"hero_avatar_alt": "头像",
+	"hero_description": "一个用热爱编码的独立开发者。",
+	"hero_subtitle_highlight": "<Developer />",
+	"hero_subtitle_prefix": "一名 SvelteKit 全栈",
+	"hero_title": "你好，我是 {name} 👋",
+	"hero_welcome": "当第一颗卫星飞向大气层外，我们便以为自己终有一日会征服宇宙。"
+}

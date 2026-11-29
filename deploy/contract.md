@@ -75,7 +75,7 @@ value is a credential or capability URL and must not reach logs or receipts.
 | `BACKREST_BUILD_PROXY`       | no       | no        | install         | optional    | -            | -              |
 | `BACKUP_DIR`                 | no       | no        | install+upgrade | optional    | -            | -              |
 
-#### app layer (62)
+#### app layer (63)
 
 | name                             | required | sensitive | lifecycle       | enforced by | derived from                                                                              | derived to |
 | -------------------------------- | -------- | --------- | --------------- | ----------- | ----------------------------------------------------------------------------------------- | ---------- |
@@ -86,7 +86,8 @@ value is a credential or capability URL and must not reach logs or receipts.
 | `PASSWORD_HASH_ALGO`             | no       | no        | runtime         | optional    | -                                                                                         | -          |
 | `ADMIN_LOGIN_SLUG`               | no       | no        | install         | optional    | -                                                                                         | -          |
 | `DEV_ADMIN_BYPASS`               | no       | no        | runtime         | optional    | -                                                                                         | -          |
-| `ADMIN_SETUP_TOKEN`              | yes      | yes       | install         | installer   | -                                                                                         | -          |
+| `ADMIN_SETUP_TOKEN`              | no       | yes       | install         | optional    | -                                                                                         | -          |
+| `ADMIN_SETUP_TOKEN_FILE`         | no       | no        | install         | optional    | -                                                                                         | -          |
 | `READY_TOKEN`                    | yes      | yes       | install+upgrade | installer   | -                                                                                         | -          |
 | `SECRETS_KEYS`                   | yes      | yes       | install+upgrade | installer   | -                                                                                         | -          |
 | `SECRETS_KEY_ACTIVE`             | yes      | no        | install+upgrade | installer   | -                                                                                         | -          |
@@ -201,6 +202,42 @@ value is a credential or capability URL and must not reach logs or receipts.
 
 <!-- END GENERATED: contract-tables -->
 
+## Admin setup token
+
+`/admin/setup` is the one-time first-owner bootstrap. Its token is read at
+request time, in this order:
+
+1. the file at `ADMIN_SETUP_TOKEN_FILE` when set, otherwise
+   `/run/secrets/admin-setup-token` (the compose/Docker `secrets:` mount);
+2. the `ADMIN_SETUP_TOKEN` environment variable.
+
+The file wins when both exist. A missing, unreadable or empty file falls through
+to the environment, and neither present means `/admin/setup` reports "not
+configured" instead of accepting an empty token. The file path is the preferred
+source because a mounted secret never becomes an environment variable: it does
+not appear in `docker inspect`, in `/proc/<pid>/environ` or in a child process.
+
+Production boot prints exactly one line with the source and never the value:
+
+```text
+{"evt":"boot","adminSetupTokenSource":"file"}
+```
+
+`file`, `env` or `none` are the only values. It is the audit trail for "did the
+mount actually work", not a health check.
+
+The token is consumed by the first successful setup. The durable
+`admin.setup_complete` audit row (with a token fingerprint, never the value) is
+checked **before** the token is read, so a leftover env value or an unmounted
+secret cannot reopen the page: any later attempt answers 403. Remove the
+source afterwards anyway — delete the env entry or unmount the secret and
+recreate the container — so the credential stops existing; see
+[`deploy/RUNBOOK.md`](RUNBOOK.md) §1.
+
+Note that `ADMIN_SETUP_TOKEN` is `required: false` and `ADMIN_SETUP_TOKEN_FILE`
+is optional in the table above: `install verify` reports on the installed
+stack, and a file-only or already-consumed token is not an install failure.
+
 ## Job scripts and backups
 
 `job_scripts` is code, not user data: each row is TypeScript materialized to a
@@ -249,11 +286,20 @@ stay optional in the document when their switch (`VALKEY_URL`, `MAIL_ENABLED`,
 did not enable. `READY_TOKEN` itself is required, and `config` reports its
 absence even though the `ready` probe can only skip.
 
-`ADMIN_SETUP_TOKEN` is in that set as well (`required: true`,
-`lifecycle: install`). `install verify` answers for the installation step, so it
-belongs before `/admin/setup` retires the token; running it afterwards reports
-the token missing. The contract has no way yet to say "required until setup",
-and this page records that gap instead of hiding it behind an exemption.
+`ADMIN_SETUP_TOKEN` is deliberately **not** in that set (`required: false`,
+`lifecycle: install`). It is a one-time bootstrap credential, not a property of
+a complete installation: the application boots and runs without it, `/admin/setup`
+reports "not configured" until a token is supplied, and the durable
+`admin.setup_complete` marker closes setup permanently after the first success.
+It is also allowed to arrive as a mounted file secret, which `install verify`
+cannot see; requiring the environment variable would report a false failure for
+a correctly hardened install and for every install after setup.
+
+An install that has not created its owner yet still needs a token. The
+bootstrap-secrets step generates one by default (see
+[`secret-inventory.json`](secret-inventory.json)), and `deploy/RUNBOOK.md` §1
+documents both delivery paths and their removal. `install verify` therefore
+answers for the installed stack, not for "setup is still pending".
 
 ### Failure codes
 

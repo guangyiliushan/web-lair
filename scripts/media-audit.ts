@@ -1,6 +1,5 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../src/lib/server/db/schema';
 import { activeStorage } from './lib/active-storage';
 import { runMediaAudit } from '../src/lib/server/services/files';
 
@@ -22,7 +21,7 @@ if (!DATABASE_URL) {
 const strict = process.argv.includes('--strict');
 
 const sql = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 // Audit the provider the app actually serves from.
 const storage = await activeStorage(db);
 

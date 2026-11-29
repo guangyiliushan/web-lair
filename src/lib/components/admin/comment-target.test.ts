@@ -20,6 +20,7 @@ function row(overrides: Partial<CommentTargetRow>): CommentTargetRow {
 		pageId: null,
 		pageTitle: null,
 		pageSlug: null,
+		lang: null,
 		...overrides
 	};
 }
@@ -77,6 +78,22 @@ describe('commentTargetDisplay', () => {
 			commentTargetDisplay(row({ pageId: 'g1', pageTitle: { en: 'About' }, pageSlug: 'about' }))
 				?.title
 		).toBe('About');
+	});
+
+	it('links a page comment to its own language version (W5 queue)', () => {
+		// The page row carries every locale; the comment's lang decides the
+		// front link, so the admin cookie locale cannot hijack the target.
+		expect(
+			commentTargetDisplay(
+				row({ pageId: 'g1', pageTitle: { en: 'About' }, pageSlug: 'about', lang: 'ja' })
+			)?.href
+		).toBe('/ja/about');
+		// Legacy NULL rows keep the plain path (cookie locale decides).
+		expect(
+			commentTargetDisplay(
+				row({ pageId: 'g1', pageTitle: { en: 'About' }, pageSlug: 'about', lang: null })
+			)?.href
+		).toBe('/about');
 	});
 
 	it('returns null when no arc column is set', () => {

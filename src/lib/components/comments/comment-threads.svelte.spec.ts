@@ -464,4 +464,41 @@ describe('CommentsSection segment anchors', () => {
 		await render(CommentsSection, { ...BASE, threads: threadsPage([root()]) });
 		expect(document.querySelector('[data-slot="comment-anchor"]')).toBeNull();
 	});
+
+	it('labels a cross-language fold with its own readable reason (W5)', async () => {
+		await render(CommentsSection, {
+			...BASE,
+			threads: threadsPage([], {
+				orphans: [
+					root({
+						id: 'orphan-x',
+						anchor: {
+							quote: '別の言語の引用',
+							orphaned: true,
+							orphanReason: 'cross-language',
+							targetId: null
+						}
+					})
+				],
+				orphanCount: 1
+			})
+		});
+
+		const fold = document.querySelector('[data-slot="comment-orphans"]');
+		expect(fold?.textContent).toContain('来自另一语言版本');
+		// The quote stays visible inside the fold; there is no dead jump link.
+		expect(fold?.textContent).toContain('別の言語の引用');
+		expect(fold?.querySelector('a[href^="#c-"]')).toBeNull();
+	});
+
+	it('gives every list row a #comment-<id> deep-link target', async () => {
+		await render(CommentsSection, {
+			...BASE,
+			threads: threadsPage([root({ id: 'root-9', replies: [reply({ id: 'reply-9' })] })])
+		});
+		expect(document.getElementById('comment-root-9')).not.toBeNull();
+		expect(document.getElementById('comment-reply-9')).not.toBeNull();
+		// tabindex -1 makes the deep-link focus land on the row, not the body.
+		expect(document.getElementById('comment-root-9')?.getAttribute('tabindex')).toBe('-1');
+	});
 });

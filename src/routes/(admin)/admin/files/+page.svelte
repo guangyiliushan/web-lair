@@ -114,6 +114,15 @@
 		attached: m.admin_files_status_attached(),
 		detached: m.admin_files_status_detached()
 	};
+
+	// Provenance badge (F-12): where the row came from. An unknown source
+	// falls through to its raw value rather than hiding the fact.
+	const PROVENANCE_LABELS: Record<string, string> = {
+		upload: m.admin_files_provenance_upload(),
+		import: m.admin_files_provenance_import(),
+		ai: m.admin_files_provenance_ai()
+	};
+	const provenanceLabel = (source: string): string => PROVENANCE_LABELS[source] ?? source;
 	const currentStatus = $derived(STATUS_LABELS[data.filters.status] ?? m.admin_media_filter_all());
 	const statusOptions = $derived([
 		{ value: '', label: m.admin_media_filter_all(), search: querySearch({ status: undefined }) },
@@ -221,6 +230,9 @@
 </svelte:head>
 
 <div class="flex flex-col gap-6">
+	<!-- The visible title is the sticky admin header's; the document still needs
+	     an h1 so the heading outline starts here instead of at the audit h2. -->
+	<h1 class="sr-only">{m.admin_nav_files()}</h1>
 	{#if flashDeleted}
 		<div
 			class="rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
@@ -337,7 +349,23 @@
 				{/if}
 			</Table.Cell>
 			<Table.Cell class={cn(listColumnClass(cols.file), 'max-w-0')}>
-				<p class="truncate font-medium">{file.fileName}</p>
+				<p class="flex items-center gap-1.5 font-medium">
+					<span class="truncate">{file.fileName}</span>
+					{#if file.provenance}
+						<Badge variant="outline" class="shrink-0 text-[10px]">
+							{provenanceLabel(file.provenance.source)}
+						</Badge>
+						{#if file.provenance.aiOrigin}
+							<Badge
+								variant="secondary"
+								class="shrink-0 text-[10px]"
+								title={m.admin_files_ai_origin_title()}
+							>
+								{m.admin_files_ai_origin()}
+							</Badge>
+						{/if}
+					{/if}
+				</p>
 				<p class="truncate text-xs text-muted-foreground">{file.mimeType}</p>
 			</Table.Cell>
 			<Table.Cell class={cn(listColumnClass(cols.dimensions), 'text-xs text-muted-foreground')}>

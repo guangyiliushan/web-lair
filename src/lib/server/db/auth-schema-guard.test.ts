@@ -1,6 +1,7 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readMigrationFolders } from '$lib/server/db/migration-folders';
 import { normalizeSchema, scanAuthTableMutations, schemaDrift } from './auth-schema-guard.ts';
 
 describe('auth schema migration scan (H1)', () => {
@@ -72,14 +73,14 @@ describe('the repository passes its own guard', () => {
 
 	it('no migration alters or drops a generated auth table (structural DDL only)', () => {
 		const dir = join(root, 'drizzle');
-		// The baseline IS the generated initial schema (it necessarily creates
-		// the tables and their foreign keys); every LATER migration is a hand
-		// change and must not touch them.
-		const offenders = readdirSync(dir)
-			.filter((file) => file.endsWith('.sql') && file !== '0000_baseline.sql')
-			.flatMap((file) =>
-				scanAuthTableMutations(readFileSync(join(dir, file), 'utf8')).map((entry) => ({
-					file,
+		// The first v1 folder IS the generated initial schema (it necessarily
+		// creates the tables and their foreign keys); every LATER folder is a
+		// hand change and must not touch them.
+		const offenders = readMigrationFolders(dir)
+			.slice(1)
+			.flatMap((folder) =>
+				scanAuthTableMutations(readFileSync(folder.sqlPath, 'utf8')).map((entry) => ({
+					file: folder.name,
 					...entry
 				}))
 			);

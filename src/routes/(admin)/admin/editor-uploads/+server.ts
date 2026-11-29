@@ -102,7 +102,8 @@ export const POST: RequestHandler = async ({ request, locals, getClientAddress }
 		const uploaded = await uploadFile({
 			fileName: file.name,
 			bytes,
-			uploadedBy: locals.user?.id ?? null
+			uploadedBy: locals.user?.id ?? null,
+			provenance: { source: 'upload', actorId: locals.user?.id ?? null }
 		});
 		return jsonPrivate({
 			id: uploaded.id,

@@ -25,6 +25,7 @@ interface EnvEntry {
 interface Contract {
 	env: { compose: EnvEntry[]; app: EnvEntry[] };
 	probes: { readiness: string; readyAuth: string; readyNoTokenStatus: number };
+	installer?: { pullCredential?: { env?: string } };
 }
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -81,7 +82,14 @@ describe('monitoring fragments', () => {
 
 describe('installer secret inventory', () => {
 	const inventory = JSON.parse(read('deploy/secret-inventory.json')) as {
-		secrets: Array<{ name: string; required: boolean; write: string; generate: string }>;
+		secrets: Array<{
+			name: string;
+			required: boolean;
+			write: string;
+			generate: string;
+			mirror?: string;
+		}>;
+		unmanagedSecrets: Array<{ name: string; target: string; note: string }>;
 	};
 
 	it('declares every generated secret as sensitive', () => {
@@ -111,6 +119,64 @@ describe('installer secret inventory', () => {
 		)) {
 			expect(byName.has(secret.name), `${secret.name} stays in backup.env`).toBe(false);
 		}
+	});
+
+	it('covers every sensitive contract variable: generated or explicitly unmanaged', () => {
+		// M6-15: the generated list alone left BARK_*, SMTP and healthchecks
+		// credentials silently outside the inventory. The contract's
+		// `sensitive` flag is the rule: a sensitive variable is either
+		// generated here or named in `unmanagedSecrets` - never neither.
+		const generated = new Set(inventory.secrets.map((secret) => secret.name));
+		// No duplicate names inside the list itself: a Set would silently
+		// absorb one and hide it from the coverage rule below.
+		const unmanagedNames = inventory.unmanagedSecrets.map((secret) => secret.name);
+		expect(unmanagedNames.length).toBe(new Set(unmanagedNames).size);
+		const unmanaged = new Set(unmanagedNames);
+		// Pinned count: the inventory currently carries exactly 35 unmanaged
+		// secrets; changing that list must move this number deliberately.
+		expect(unmanaged.size).toBe(35);
+		for (const name of unmanaged) {
+			expect(generated.has(name), `${name} is both generated and unmanaged`).toBe(false);
+		}
+
+		for (const entry of [...byName.values()]) {
+			if (!entry.sensitive) continue;
+			const covered = generated.has(entry.name) || unmanaged.has(entry.name);
+			expect(covered, `sensitive ${entry.name} is silently uncovered`).toBe(true);
+		}
+		// The registry pull credential is sensitive contract surface too.
+		const pullEnv = contract.installer?.pullCredential?.env;
+		if (pullEnv !== undefined) {
+			expect(generated.has(pullEnv) || unmanaged.has(pullEnv), `${pullEnv} uncovered`).toBe(true);
+		}
+
+		// The list must name real variables, not stale guesses: every entry
+		// resolves to a contract row, a deploy/backup.env.example key, or the
+		// pull credential, and says why it stays unmanaged.
+		const backupKeys = new Set(
+			[...read('deploy/backup.env.example').matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
+				(match) => match[1]
+			)
+		);
+		for (const secret of inventory.unmanagedSecrets) {
+			expect(secret.note.length, `${secret.name} explains why it is unmanaged`).toBeGreaterThan(10);
+			const known =
+				byName.has(secret.name) || backupKeys.has(secret.name) || secret.name === pullEnv;
+			expect(known, `${secret.name} is not declared anywhere`).toBe(true);
+		}
+	});
+
+	it('mirrors the generated database password into deploy/backup.env', () => {
+		// M6-17: the backrest hook runs pg_dump inside the container reading
+		// deploy/backup.env, and deploy/compose-prod.sh refuses to deploy when
+		// that copy differs from .env. The installer keeps the copies equal
+		// instead of leaving the operator to copy the value by hand (verified
+		// behaviorally: dry-run writes nothing, a re-run is byte-identical).
+		const dbPassword = inventory.secrets.find((secret) => secret.name === 'POSTGRES_PASSWORD');
+		expect(dbPassword?.mirror).toBe('deploy/backup.env');
+		const script = read('deploy/bootstrap-secrets.sh');
+		expect(script).toContain('"POSTGRES_PASSWORD|backup"');
+		expect(script).toContain('sync_mirror');
 	});
 });
 

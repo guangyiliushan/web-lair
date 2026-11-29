@@ -1,6 +1,5 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../src/lib/server/db/schema';
 import { activeStorage } from './lib/active-storage';
 import { purgeMedia } from '../src/lib/server/services/files';
 
@@ -20,7 +19,7 @@ if (!DATABASE_URL) {
 const execute = process.argv.includes('--yes');
 
 const sql = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 // Purge runs against the ACTIVE provider, never an assumed local one.
 const storage = await activeStorage(db);
 

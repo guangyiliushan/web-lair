@@ -17,12 +17,12 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, sql } from 'drizzle-orm';
-import { user } from '../src/lib/server/db/auth.schema';
+import { user } from '../src/lib/server/db/auth.schema.ts';
 import {
 	SITE_ORGANIZATION_NAME,
 	SITE_ORGANIZATION_SLUG,
 	siteMemberLock
-} from '../src/lib/server/auth/site-organization.shared';
+} from '../src/lib/server/auth/site-organization.shared.ts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -31,7 +31,7 @@ if (!databaseUrl) {
 }
 
 const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 try {
 	const owners = await db.select({ id: user.id }).from(user).where(eq(user.role, 'owner')).limit(1);

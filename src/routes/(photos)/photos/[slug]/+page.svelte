@@ -84,11 +84,7 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
-<SeoHead path={`/photos/${data.photo.slug}`} ogTitle={title} ogDescription={description} />
-
-<svelte:head>
-	<title>{title}</title>
-</svelte:head>
+<SeoHead path={`/photos/${data.photo.slug}`} {title} ogTitle={title} ogDescription={description} />
 
 <ViewerHeader
 	{title}

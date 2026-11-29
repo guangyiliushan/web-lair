@@ -1,5 +1,6 @@
 import { thumbHashToDataURL } from 'thumbhash';
 import { variantKeyFor } from '$lib/media/keys';
+import type { FileAiOrigin } from '../../media/provenance';
 
 /**
  * Client-facing shapes + helpers for the public gallery. Deliberately
@@ -45,6 +46,8 @@ export interface PhotoDetail extends PhotoTile {
 	altitudeM: string | null;
 	palette: unknown;
 	tags: { id: string; name: string; slug: string }[];
+	/** Declared AI origin, when the asset metadata carries one. */
+	aiOrigin?: FileAiOrigin | null;
 }
 
 /** First non-blank string: current locale → en → any other language. */

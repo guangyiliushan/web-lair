@@ -60,14 +60,41 @@ describe('embed card github enrichment', () => {
 
 			const card = document.querySelector('.embed-enriched') as HTMLElement;
 			expect(card.querySelector('.embed-desc')?.textContent).toContain('An example repository');
-			expect([...card.querySelectorAll('.embed-chip')].map((c) => c.textContent)).toContain(
-				'★ 82,000'
-			);
+			expect(card.querySelector('.embed-stars')?.textContent).toContain('82,000');
 			const dot = card.querySelector('.embed-lang-dot') as HTMLElement;
 			// browsers normalise the hex to rgb() in the style attribute
 			expect(dot.getAttribute('style')).toContain('rgb(241, 224, 90)');
 			expect(card.querySelector('.embed-tint')).toBeTruthy();
-			expect(card.querySelector('.embed-avatar')).toBeTruthy();
+			expect(card.querySelector('.embed-spotlight')).toBeTruthy();
+
+			const head = card.querySelector('.embed-card-head') as HTMLElement;
+			const avatar = card.querySelector('.embed-avatar') as HTMLElement;
+			const link = card.querySelector('a.embed-link') as HTMLAnchorElement;
+			const host = card.querySelector('.embed-host') as HTMLElement;
+			expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(576.5);
+			expect(card.getBoundingClientRect().height).toBeGreaterThanOrEqual(103.5);
+			expect(getComputedStyle(card).fontFamily.toLowerCase()).not.toContain('jetbrains');
+			expect(head.getBoundingClientRect().height).toBeLessThan(30);
+			expect(avatar.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+				head.getBoundingClientRect().right - 0.5
+			);
+			expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+			expect(host.textContent).toContain('github.com');
+			expect(host.textContent).not.toContain('/example-org/example-repo');
+			expect(link.textContent).toBe('');
+			expect(link.getAttribute('aria-label')).toBe('example-org/example-repo');
+			expect(link.getAttribute('href')).toBe('https://github.com/example-org/example-repo');
+			expect(link.classList.contains('embed-card-hit')).toBe(true);
+
+			await page.viewport(360, 720);
+			await new Promise<void>((resolve) => {
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+			});
+			const mobileHead = head.getBoundingClientRect();
+			const mobileAvatar = avatar.getBoundingClientRect();
+			expect(mobileAvatar.width).toBeCloseTo(44, 0);
+			expect(mobileAvatar.left).toBeGreaterThanOrEqual(mobileHead.right - 0.5);
+			expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
 			expect(fetchMock).toHaveBeenCalledOnce();
 		} finally {
 			renderer.destroy();

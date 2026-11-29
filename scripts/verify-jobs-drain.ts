@@ -119,7 +119,7 @@ const scratchUrl = withDatabase(scratchName);
 
 const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
 const client = postgres(scratchUrl, { max: 6, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 async function resetLedger(): Promise<void> {
 	// webhook_secrets references webhooks: every referencing table must be in

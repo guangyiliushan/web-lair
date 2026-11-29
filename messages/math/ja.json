@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"math_cancel": "キャンセル",
+	"math_dialog_description": "LaTeX ソースを修正するとプレビューが更新されます。",
+	"math_dialog_title": "数式を編集",
+	"math_latex_invalid": "LaTeX ソースに $ 記号は使えません",
+	"math_latex_label": "LaTeX ソース",
+	"math_save": "保存"
+}

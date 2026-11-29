@@ -23,8 +23,10 @@ vi.mock('$lib/paraglide/runtime', () => ({
 
 import { load } from './+page.server';
 
+/** Where calls across ALL select chains, in execution order. */
+let whereCallIndex = -1;
+
 function makeChain(result: unknown[]) {
-	let callIndex = -1;
 	const self: unknown = new Proxy(
 		{},
 		{
@@ -34,8 +36,8 @@ function makeChain(result: unknown[]) {
 				}
 				return (...args: unknown[]) => {
 					if (prop === 'where') {
-						callIndex += 1;
-						state.whereArgs[callIndex] = args[0];
+						whereCallIndex += 1;
+						state.whereArgs[whereCallIndex] = args[0];
 					}
 					return self;
 				};
@@ -50,17 +52,20 @@ const dialect = new PgDialect();
 describe('site category page', () => {
 	beforeEach(() => {
 		state.category = { id: 'cat-1', name: 'Svelte', slug: 'svelte' };
-		state.selectResults = [[], []];
+		// The first select is always the category lookup (drizzle v1 dropped
+		// `db.query.categories.findFirst`); then posts, then tags.
+		state.selectResults = [[state.category], [], []];
 		state.whereArgs = [];
+		whereCallIndex = -1;
 		Object.assign(dbMock, {
-			query: { categories: { findFirst: vi.fn(async () => state.category) } },
 			select: vi.fn(() => makeChain(state.selectResults.shift() ?? []))
 		});
 	});
 
 	it('filters posts to the visible set of the current locale', async () => {
 		await load({ params: { slug: 'svelte' } } as never);
-		const { sql, params } = dialect.sqlToQuery(state.whereArgs[0] as never);
+		// whereArgs[0] is the category lookup; the posts predicate is next.
+		const { sql, params } = dialect.sqlToQuery(state.whereArgs[1] as never);
 		expect(sql).toContain('"posts"."status"');
 		expect(sql).toContain('"posts"."lang"');
 		expect(params).toEqual(expect.arrayContaining(['en', 'published', 'scheduled']));
@@ -68,6 +73,7 @@ describe('site category page', () => {
 
 	it('groups by year and counts tags, using the stored tag slug for links', async () => {
 		state.selectResults = [
+			[state.category],
 			[
 				{ id: 'p1', title: 'One', slug: 'one', createdAt: new Date('2024-03-01T00:00:00Z') },
 				{ id: 'p2', title: 'Two', slug: 'two', createdAt: new Date('2024-05-01T00:00:00Z') },
@@ -101,6 +107,7 @@ describe('site category page', () => {
 
 	it('keeps same-name tags with different slugs as distinct chips', async () => {
 		state.selectResults = [
+			[state.category],
 			[{ id: 'p1', title: 'One', slug: 'one', createdAt: new Date('2024-03-01T00:00:00Z') }],
 			[
 				{ postId: 'p1', id: 'tag-a', name: 'Rust', slug: 'rust' },
@@ -118,7 +125,7 @@ describe('site category page', () => {
 	});
 
 	it('survives the empty category without touching the tag query', async () => {
-		state.selectResults = [[], []];
+		state.selectResults = [[state.category], [], []];
 		const data = (await load({ params: { slug: 'svelte' } } as never)) as {
 			years: unknown[];
 			tags: unknown[];

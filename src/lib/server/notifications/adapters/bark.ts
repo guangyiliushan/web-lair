@@ -4,12 +4,24 @@ import {
 	assertDeliveryTarget,
 	webhookGuardOptionsFromEnv
 } from '../../webhooks/url-guard.ts';
+import { isSecretError } from '../../secrets/errors.ts';
+import { resolveBarkDeviceKey } from '../../secrets/notification-secrets.ts';
+import type { SecretKeyring } from '../../secrets/keyring.ts';
+import type { SecretDb } from '../../secrets/resolver.ts';
 import type { AdapterResult } from './types.ts';
 
 /**
  * Bark push adapter: `POST <server>/push` with JSON `device_key`, `title`,
  * `body` and optional `url`, per Bark API V2. `device_key` goes in the BODY,
  * never the path: a key in a URL lands in access logs and screenshots.
+ * Device key resolution: with a `db` seam the key comes from the
+ * `notification_secrets` store at CALL time (no process cache), with the env
+ * `BARK_DEVICE_KEY` as the fallback for a missing row only - `decrypt_failed`
+ * and `unknown_key_version` are terminal (fail-closed,
+ * `secrets/resolver.ts` semantics), while `store_unavailable` is retryable
+ * (operator-fixable: missing SECRETS_KEYS, table pre-migration, a keyring
+ * being fixed). Nothing is ever sent with wrong or unverified credentials
+ * either way. Without the seam (pre-store callers) the key is env-only.
  * Safety rails: the server URL passes the same SSRF guard as webhook
  * endpoints (`webhooks/url-guard.ts`) - https only, no credentials, no
  * loopback / link-local / metadata / RFC1918 target unless the operator set
@@ -17,8 +29,7 @@ import type { AdapterResult } from './types.ts';
  * string or log line (failures record `HTTP <status>`, a numeric Bark `code`,
  * or a transport class only); the payload is re-shaped from the stored jsonb
  * (`format.ts`): <= 120 title / <= 200 body chars, one line, addresses
- * redacted. `BARK_SERVER_URL` + `BARK_DEVICE_KEY` come from the environment;
- * Node-strip-loadable.
+ * redacted. `BARK_SERVER_URL` handling is env-only; Node-strip-loadable.
  */
 export const BARK_DEFAULT_SERVER = 'https://api.day.app';
 export const BARK_GROUP = 'web-lair';
@@ -94,6 +105,19 @@ export interface BarkAdapterDeps {
 	getEnv?: (name: string) => string | undefined;
 	fetch?: typeof fetch;
 	timeoutMs?: number;
+	/**
+	 * Call-time secret store for the device key. When present the key is
+	 * resolved through `notification_secrets` (db row > env > missing, all
+	 * failures typed); without it the adapter reads the env only.
+	 */
+	db?: SecretDb;
+	/** Test seam for the secret keyring (production parses it from `getEnv`). */
+	keyring?: SecretKeyring;
+	/**
+	 * Test seam for the delivery-time DNS pre-flight. Production leaves it
+	 * unset (node:dns); a unit test must not depend on a real resolver.
+	 */
+	lookup?: (hostname: string) => Promise<string[]>;
 }
 
 /** Push one notification. Never throws; every failure is classified. */
@@ -103,11 +127,64 @@ export async function sendBarkNotification(
 ): Promise<AdapterResult> {
 	const getEnv = deps.getEnv ?? ((name: string) => process.env[name]);
 	const config = readBarkConfig(getEnv);
-	if (!config.configured || !config.deviceKey) {
+	if (config.reason === 'invalid-server') {
 		return {
 			ok: false,
 			permanent: true,
-			error: `bark is not configured (${config.reason ?? 'unknown'})`,
+			error: 'bark is not configured (invalid-server)',
+			responseCode: null
+		};
+	}
+	// Device key: with the store seam the key resolves at CALL time
+	// (`notification_secrets` row > env fallback > missing) and a bad envelope
+	// is terminal - never silently send with a stale env key. The error
+	// string carries the failure code only, never the key.
+	let deviceKey: string | null = config.deviceKey;
+	if (deps.db) {
+		try {
+			const resolved = await resolveBarkDeviceKey(deps.db, {
+				getEnv,
+				keyring: deps.keyring
+			});
+			deviceKey = resolved.value;
+		} catch (error) {
+			// Contract: never throws, every failure is classified. An
+			// unexpected non-SecretError is mapped to a classified permanent
+			// resolve failure (redacted) instead of escaping the adapter.
+			if (!isSecretError(error)) {
+				return {
+					ok: false,
+					permanent: true,
+					error: `bark key resolution failed (${redactNotificationError(error)})`,
+					responseCode: null
+				};
+			}
+			if (error.code === 'missing') {
+				return {
+					ok: false,
+					permanent: true,
+					error: 'bark is not configured (missing-key)',
+					responseCode: null
+				};
+			}
+			// `store_unavailable` is operator-fixable/transient (missing
+			// SECRETS_KEYS, table pre-migration, a keyring being fixed), so
+			// it retries; a bad envelope (`decrypt_failed`,
+			// `unknown_key_version`) is terminal. Nothing is sent with wrong
+			// credentials either way - fail-closed is preserved.
+			return {
+				ok: false,
+				permanent: error.code !== 'store_unavailable',
+				error: `bark key unavailable (${error.code})`,
+				responseCode: null
+			};
+		}
+	}
+	if (!deviceKey) {
+		return {
+			ok: false,
+			permanent: true,
+			error: `bark is not configured (${config.reason ?? 'missing-key'})`,
 			responseCode: null
 		};
 	}
@@ -117,7 +194,10 @@ export async function sendBarkNotification(
 	}
 
 	const doFetch = deps.fetch ?? fetch;
-	const guard = webhookGuardOptionsFromEnv(getEnv);
+	const guard = {
+		...webhookGuardOptionsFromEnv(getEnv),
+		...(deps.lookup ? { lookup: deps.lookup } : {})
+	};
 	// Delivery-time SSRF pre-flight: a stored/configured target that is (or now
 	// resolves) private must never receive a push. A blocked target is
 	// permanent - retrying cannot change the address.
@@ -140,7 +220,7 @@ export async function sendBarkNotification(
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify(
 				buildBarkBody({
-					deviceKey: config.deviceKey,
+					deviceKey,
 					title: shaped.title || 'web-lair',
 					body: shaped.body,
 					url: shaped.url

@@ -6,6 +6,7 @@ import { getCache } from '$lib/server/cache';
 import { rateLimit } from '$lib/server/cache/store';
 import { requestAddress } from '$lib/server/security/request-address';
 import { subscriptionConfirmMail } from '$lib/server/mail/templates';
+import { redactMailError } from '$lib/server/mail/smtp';
 import { sendMailOrDevLog } from '$lib/server/mail/transport';
 import {
 	CONSENT_VERSION,
@@ -76,7 +77,11 @@ export const actions: Actions = {
 			const configuredOrigin = (env.ORIGIN ?? '').trim().replace(/\/$/, '');
 			const origin = configuredOrigin || requestUrl.origin;
 			const confirmUrl = `${origin}/${lang}/subscribe/confirm?token=${outcome.token}`;
-			const optOutUrl = `${origin}/${lang}/unsubscribe?token=${outcome.token}`;
+			// The opt-out link prefers the stable token so it survives this
+			// address's next resend; a legacy row without one falls back to the
+			// confirmation token, which the unsubscribe route still accepts.
+			const optOutToken = outcome.unsubscribeToken ?? outcome.token;
+			const optOutUrl = `${origin}/${lang}/unsubscribe?token=${optOutToken}`;
 			try {
 				await sendMailOrDevLog({
 					to: email,
@@ -97,10 +102,10 @@ export const actions: Actions = {
 							await discardPendingToken(outcome.token);
 						}
 					} catch (rollbackError) {
-						console.error('[subscribe] pending rollback failed', rollbackError);
+						console.error('[subscribe] pending rollback failed', redactMailError(rollbackError));
 					}
 				}
-				console.error('[subscribe] confirmation mail failed', error);
+				console.error('[subscribe] confirmation mail failed', redactMailError(error));
 				return fail(503, { message: m.subscribe_err_mail() });
 			}
 		}

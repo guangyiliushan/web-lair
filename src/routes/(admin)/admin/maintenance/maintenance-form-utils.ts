@@ -101,11 +101,72 @@ export function maintenanceFlash(
 	return null;
 }
 
-/** Query suffix so schedule/run actions keep the active ledger filters
- * (a bare `?/action` POST would otherwise reset them). */
-export function buildFilterQuery(filters: { job: string; status: string }): string {
-	const parts: string[] = [];
-	if (filters.job) parts.push(`job=${encodeURIComponent(filters.job)}`);
-	if (filters.status) parts.push(`status=${encodeURIComponent(filters.status)}`);
-	return parts.length > 0 ? `&${parts.join('&')}` : '';
+/** Badge variant for a run status: shared by the ledger rows and the
+ * per-script "last run" badge so the two can never disagree. */
+export function runStatusVariant(
+	status: string
+): 'default' | 'secondary' | 'destructive' | 'outline' {
+	if (status === 'failed') return 'destructive';
+	if (status === 'succeeded') return 'default';
+	if (status === 'running') return 'secondary';
+	return 'outline';
+}
+
+/** Wall-clock duration of a finished run; an unfinished or clock-skewed row
+ * reads '—' instead of a negative number. */
+export function runDurationLabel(run: {
+	startedAt: Date | string | null;
+	finishedAt: Date | string | null;
+}): string {
+	if (!run.startedAt || !run.finishedAt) return '—';
+	const ms = new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime();
+	if (!Number.isFinite(ms) || ms < 0) return '—';
+	return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** The three surfaces under /admin/maintenance, in tab order. */
+export const MAINTENANCE_VIEWS = ['scripts', 'runs', 'audit'] as const;
+export type MaintenanceView = (typeof MAINTENANCE_VIEWS)[number];
+
+/**
+ * Header tab strip: the three surfaces render as admin-header actions instead
+ * of a page-level tab row, so the content gets that row's height back. Labels
+ * are the short header form (the header action bar holds one-word verbs; the
+ * page headings keep the long copy). `aria-current` marks the active surface,
+ * and its `default` variant is the filled "you are here" chip.
+ *
+ * The editor (`/admin/maintenance/[name]`) and the create page keep their own
+ * header actions - they are not tabs.
+ */
+export function maintenanceHeaderActions(
+	active: MaintenanceView
+): NonNullable<App.PageData['headerActions']> {
+	const tabs: Record<MaintenanceView, { label: () => string; iconName: string; href: string }> = {
+		scripts: {
+			label: m.admin_maintenance_tab_scripts,
+			iconName: 'tool',
+			href: '/admin/maintenance'
+		},
+		runs: {
+			label: m.admin_maintenance_tab_runs,
+			iconName: 'chart-bar',
+			href: '/admin/maintenance/runs'
+		},
+		audit: {
+			label: m.admin_maintenance_tab_audit,
+			iconName: 'file-text',
+			href: '/admin/maintenance/audit'
+		}
+	};
+	return MAINTENANCE_VIEWS.map((view) => {
+		const tab = tabs[view];
+		const current = view === active;
+		return {
+			label: tab.label(),
+			iconName: tab.iconName,
+			href: tab.href,
+			variant: current ? ('default' as const) : ('outline' as const),
+			ariaCurrent: current ? ('page' as const) : undefined
+		};
+	});
 }

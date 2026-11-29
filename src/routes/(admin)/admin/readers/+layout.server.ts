@@ -1,7 +1,9 @@
 import { db } from '$lib/server/db';
-import { requireAdminRole } from '$lib/server/authz';
-import { user, session } from '$lib/server/db/auth.schema';
-import { desc, max } from 'drizzle-orm';
+import { getUserRole, requireAdminRole } from '$lib/server/authz';
+import { getSiteOrganizationId } from '$lib/server/auth/site-organization';
+import { invitation, user, session } from '$lib/server/db/auth.schema';
+import { isMailDeliveryAvailable } from '$lib/server/mail/transport';
+import { and, desc, eq, max } from 'drizzle-orm';
 import type { LayoutServerLoad } from './$types';
 import { m } from '$lib/paraglide/messages';
 
@@ -12,11 +14,18 @@ import { m } from '$lib/paraglide/messages';
  *
  * `last_login` is the newest session the account has opened — there is no
  * dedicated column, and a session is the only durable trace of a sign-in.
+ *
+ * Pending invitations ride the same load: they are not users yet, so they
+ * cannot be list rows; the "pending" filter renders them from here. Inviting
+ * is owner-only (see the actions in `./+page.server.ts`), so the button and
+ * the per-row resend/revoke controls only render for the owner — the server
+ * guard is the authority, this flag is only about not showing dead buttons.
  */
-export const load: LayoutServerLoad = async () => {
+export const load: LayoutServerLoad = async ({ locals }) => {
 	await requireAdminRole();
 
-	const [rows, logins] = await Promise.all([
+	const organizationId = await getSiteOrganizationId();
+	const [rows, logins, pending] = await Promise.all([
 		db
 			.select({
 				id: user.id,
@@ -33,7 +42,23 @@ export const load: LayoutServerLoad = async () => {
 		db
 			.select({ userId: session.userId, lastLogin: max(session.updatedAt) })
 			.from(session)
-			.groupBy(session.userId)
+			.groupBy(session.userId),
+		organizationId
+			? db
+					.select({
+						id: invitation.id,
+						email: invitation.email,
+						role: invitation.role,
+						status: invitation.status,
+						expiresAt: invitation.expiresAt,
+						createdAt: invitation.createdAt
+					})
+					.from(invitation)
+					.where(
+						and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
+					)
+					.orderBy(desc(invitation.createdAt))
+			: Promise.resolve([])
 	]);
 
 	const lastLogin: Record<string, Date> = {};
@@ -60,9 +85,22 @@ export const load: LayoutServerLoad = async () => {
 		lastLogin: lastLogin[row.id] ?? null
 	}));
 
+	const now = Date.now();
+
 	return {
 		headerTitle: m.admin_readers(),
 		readers: mapped,
-		counts
+		counts,
+		invitations: pending.map((row) => ({
+			id: row.id,
+			email: row.email,
+			role: row.role ?? 'member',
+			expiresAt: row.expiresAt,
+			createdAt: row.createdAt,
+			expired: row.expiresAt.getTime() <= now
+		})),
+		// Owner-only actions; the role check is repeated inside every action.
+		canInvite: getUserRole(locals.user) === 'owner',
+		mailReady: isMailDeliveryAvailable()
 	};
 };

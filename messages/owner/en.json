@@ -1,0 +1,11 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"owner_status_idle": "Idle",
+	"owner_status_last_used": "Last used",
+	"owner_status_live_desk": "Live Desk",
+	"owner_status_no_activity": "No activity data",
+	"owner_status_offline": "Offline",
+	"owner_status_online": "Online",
+	"owner_status_unknown": "Status unavailable",
+	"owner_status_using": "Using"
+}

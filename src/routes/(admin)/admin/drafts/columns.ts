@@ -20,7 +20,7 @@ export const cols: Record<
 > = {
 	title: { id: 'title', label: m.admin_list_col_title(), width: 'min-w-32' },
 	kind: { id: 'kind', label: m.admin_common_type(), width: 'w-16', hideBelow: 'md' },
-	lang: { id: 'lang', label: m.admin_posts_edit_lang_label(), width: 'w-16', hideBelow: 'md' },
+	lang: { id: 'lang', label: m.admin_posts_edit_lang_label(), width: 'w-20', hideBelow: 'md' },
 	postStatus: {
 		id: 'postStatus',
 		label: m.admin_drafts_col_post_status(),

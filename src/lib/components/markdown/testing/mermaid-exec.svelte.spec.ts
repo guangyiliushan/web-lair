@@ -140,6 +140,21 @@ describe('mermaid execution (client)', () => {
 		expect(archived).toContain('\n');
 	});
 
+	it('centres the settled diagram inside its mount point', async () => {
+		const screen = await mountRenderer(MERMAID);
+		await waitForSettled(screen.container);
+		const mount = screen.container.querySelector<HTMLElement>('.mermaid')!;
+		const svg = settled(screen.container)!;
+		const mountBox = mount.getBoundingClientRect();
+		const svgBox = svg.getBoundingClientRect();
+		// Narrow diagrams keep their natural width; layout.css centres them in
+		// the panel instead of leaving them hugging its left edge.
+		expect(svgBox.width).toBeLessThan(mountBox.width);
+		expect(
+			Math.abs(svgBox.left + svgBox.width / 2 - (mountBox.left + mountBox.width / 2))
+		).toBeLessThan(1);
+	});
+
 	it('keeps hostile labels inert and ignores per-diagram directives', async () => {
 		const beacons = resourceCount(BEACON);
 		const hostile = await mountRenderer(HOSTILE);

@@ -31,6 +31,7 @@
 	import IconSearch from '@tabler/icons-svelte-runes/icons/search';
 	import IconSettings from '@tabler/icons-svelte-runes/icons/settings';
 	import IconSparkles from '@tabler/icons-svelte-runes/icons/sparkles';
+	import IconStar from '@tabler/icons-svelte-runes/icons/star';
 	import IconTag from '@tabler/icons-svelte-runes/icons/tag';
 	import IconTarget from '@tabler/icons-svelte-runes/icons/target';
 	import IconTool from '@tabler/icons-svelte-runes/icons/tool';
@@ -62,6 +63,7 @@
 		search: IconSearch,
 		settings: IconSettings,
 		sparkles: IconSparkles,
+		star: IconStar,
 		tag: IconTag,
 		target: IconTarget,
 		tool: IconTool,
@@ -78,6 +80,8 @@
 		variant: 'default' | 'outline' | 'ghost';
 		size: 'default' | 'sm' | 'lg' | 'icon';
 		href?: string;
+		/** Marks the action as the current surface, for header tab strips. */
+		ariaCurrent?: 'page';
 		/** Page-registered handler id (bound by the page via the action registry). */
 		actionId?: string;
 		/** When present the button opens this menu instead of acting directly. */
@@ -127,6 +131,7 @@
 			variant: a.variant ?? 'ghost',
 			size: a.size ?? 'sm',
 			href: a.href,
+			ariaCurrent: a.ariaCurrent,
 			actionId: a.actionId,
 			menu: a.menu
 		}));
@@ -150,7 +155,7 @@
 				{@const variant = action.variant ?? 'ghost'}
 				{@const size = action.size ?? 'sm'}
 				{#if action.href}
-					<Button {variant} {size} href={action.href}>
+					<Button {variant} {size} href={action.href} aria-current={action.ariaCurrent}>
 						<action.icon data-icon="inline-start" />
 						{action.label}
 					</Button>

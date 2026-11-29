@@ -7,6 +7,8 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { siteHref } from '$lib/utils/href';
 	import { photoText, type MapPhoto } from './photo-tile';
+	import { GLYPHS_URL } from './map-glyphs';
+	import { mapCamera } from './map-bounds';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 
 	/**
@@ -94,7 +96,7 @@
 
 	const style = $derived({
 		version: 8 as const,
-		glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
+		glyphs: GLYPHS_URL,
 		sources: {
 			protomaps: {
 				type: 'vector' as const,
@@ -106,19 +108,9 @@
 		layers: layers('protomaps', namedFlavor('light'), { lang: mapLang })
 	});
 
-	// `bounds` needs ≥2 points; a single photo gets an explicit center+zoom
-	// (a degenerate bounds box relied on maxZoom clamping).
-	// Antimeridian-crossing bounds remain registered as a known limit.
-	const single = $derived(photos.length === 1 ? photos[0]! : null);
-	const bounds = $derived.by(() => {
-		if (photos.length < 2) return undefined;
-		const lngs = photos.map((photo) => photo.longitude);
-		const lats = photos.map((photo) => photo.latitude);
-		return [
-			[Math.min(...lngs), Math.min(...lats)],
-			[Math.max(...lngs), Math.max(...lats)]
-		] as [[number, number], [number, number]];
-	});
+	// Camera rules (single point, normal box, date-line crossing) live in
+	// map-bounds.ts so the antimeridian shift is unit-tested.
+	const camera = $derived(mapCamera(photos));
 </script>
 
 <Protocol scheme="pmtiles" loadFn={pmProtocol.tile} />
@@ -149,9 +141,9 @@
 {:else if probe === 'ok'}
 	<MapLibre
 		{style}
-		center={single ? [single.longitude, single.latitude] : [0, 20]}
-		zoom={single ? 10 : 1}
-		{bounds}
+		center={camera.center}
+		zoom={camera.zoom}
+		bounds={camera.bounds}
 		fitBoundsOptions={{ padding: 64, maxZoom: 12 }}
 		class="h-[70vh] min-h-80 w-full overflow-hidden rounded-lg border"
 		autoloadGlobalCss={false}

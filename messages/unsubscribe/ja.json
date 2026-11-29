@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"unsubscribe_already": "すでに配信停止済みです。",
+	"unsubscribe_body": "{email} への配信を停止しますか？",
+	"unsubscribe_button": "配信停止する",
+	"unsubscribe_done": "配信を停止しました。",
+	"unsubscribe_invalid": "リンクが無効です。",
+	"unsubscribe_title": "配信停止"
+}

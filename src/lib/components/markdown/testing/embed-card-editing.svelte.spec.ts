@@ -35,6 +35,8 @@ const hostEl = () => document.querySelector('.rich-editor-embed-host') as HTMLEl
 describe('embed card editing', () => {
 	it('selects the card on click (data-selected) and blocks link navigation', async () => {
 		await mountHost();
+		expect(hostEl().querySelector('.embed-card-hit')).toBeNull();
+		expect(hostEl().querySelector('a.embed-title.embed-link')).not.toBeNull();
 		const link = hostEl().querySelector('a.embed-link') as HTMLAnchorElement;
 		link.addEventListener('click', (e) => {
 			e.preventDefault();

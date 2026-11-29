@@ -12,6 +12,13 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import { user } from '../auth.schema.ts';
+import type { FileProvenance } from '../../../media/provenance.ts';
+
+export type {
+	FileAiOrigin,
+	FileProvenance,
+	FileProvenanceSource
+} from '../../../media/provenance.ts';
 
 export type FileStatus = 'pending' | 'attached' | 'detached';
 
@@ -40,6 +47,8 @@ export const files = pgTable(
 		height: integer('height'),
 		thumbhash: text('thumbhash'),
 		palette: jsonb('palette').$type<Record<string, unknown>>(),
+		/** Write-path provenance; null on rows that predate the column. */
+		provenance: jsonb('provenance').$type<FileProvenance>(),
 		status: text('status').notNull().default('pending'),
 		detachedAt: timestamp('detached_at', { withTimezone: true }),
 		uploadedBy: text('uploaded_by').references(() => user.id, { onDelete: 'set null' })

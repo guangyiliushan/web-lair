@@ -4,7 +4,7 @@
 
 ## Verification
 
-<!-- Copy the commands and their real exit codes. "Ran the tests" is not a
+<!-- The commands and their real exit codes. "Ran the tests" is not a
      verification statement. -->
 
 | Command                                                                | Result |
@@ -20,8 +20,8 @@
 
 ## Residuals / registered items
 
-<!-- What is deliberately not done, why, and where it is registered. Never leave
-     this empty because "nothing" — a batch that changed nothing has no PR. -->
+<!-- What is deliberately not done, why, and where it is registered. A batch
+     that changed nothing has no pull request. -->
 
 - [ ]
 
@@ -31,5 +31,5 @@
 - [ ] Contract surface touched (`deploy/contract.*`, `deploy/host-requirements.md`,
       `deploy/secret-inventory.json`, `src/lib/server/config/env-contract.ts`, `.env.example`)
       → the generated tables are regenerated and both contract gates above are green.
-- [ ] No schema change without the coordination note (`notes/coordination/m6/`) approval.
+- [ ] No schema change without the coordination note's approval.
 - [ ] Destructive operations (delete/purge/reset) are called out above with their rollback.

@@ -9,7 +9,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<SeoHead path="/thoughts" />
+<SeoHead path="/thoughts" title={m.thoughts_title()} />
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<div class="min-w-0">

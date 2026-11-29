@@ -1,0 +1,14 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"moments_back": "Back to moments",
+	"moments_empty": "No moments yet.",
+	"moments_kind_all": "All",
+	"moments_kind_heading": "Type",
+	"moments_kind_life": "Life",
+	"moments_kind_media": "Books & films",
+	"moments_kind_other": "Other",
+	"moments_kind_tech": "Tech",
+	"moments_title": "Moments",
+	"moments_vote_down": "Downvote",
+	"moments_vote_up": "Upvote"
+}

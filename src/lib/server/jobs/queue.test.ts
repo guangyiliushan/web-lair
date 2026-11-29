@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { pgErrorCode } from '../db/pg-error';
-import { jobRuns } from '../db/system/job-run.schema.ts';
 import { JOBS } from './registry';
 import { enqueueJob } from './queue';
 
@@ -107,15 +106,6 @@ describe('enqueueJob', () => {
 		}
 	});
 });
-
-// Type-level bridge: the admin calls enqueueJob with `drizzle(client, { schema })`,
-// whose schema generic makes it NOT assignable to the schema-less QueueDb. The
-// generic parameter is what keeps that call site cast-free - this function is
-// never invoked, it only needs to compile.
-function typeBridge(schemaDb: PostgresJsDatabase<{ jobRuns: typeof jobRuns }>) {
-	return enqueueJob(schemaDb, 'system.resources');
-}
-void typeBridge;
 
 describe('pgErrorCode (shared db helper)', () => {
 	it('reads SQLSTATE from both driver shapes and walks the cause chain', () => {

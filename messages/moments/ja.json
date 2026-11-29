@@ -1,0 +1,14 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"moments_back": "つぶやきへ戻る",
+	"moments_empty": "まだつぶやきはありません。",
+	"moments_kind_all": "すべて",
+	"moments_kind_heading": "種類",
+	"moments_kind_life": "生活",
+	"moments_kind_media": "本と映画",
+	"moments_kind_other": "その他",
+	"moments_kind_tech": "技術",
+	"moments_title": "つぶやき",
+	"moments_vote_down": "反対",
+	"moments_vote_up": "賛成"
+}

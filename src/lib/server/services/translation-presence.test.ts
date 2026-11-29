@@ -86,7 +86,7 @@ describe('isUsable', () => {
 describe('hasUsableTranslation', () => {
 	it('counts a published row with empty content', async () => {
 		state.selectQueue.push([
-			{ postId: 'post-en', lang: 'en', status: 'published', content: '', draftContent: null }
+			{ targetId: 'post-en', lang: 'en', status: 'published', content: '', draftContent: null }
 		]);
 
 		await expect(hasUsableTranslation('post', GROUP, 'en')).resolves.toBe(true);
@@ -94,7 +94,7 @@ describe('hasUsableTranslation', () => {
 
 	it('counts a draft row whose own content is non-empty', async () => {
 		state.selectQueue.push([
-			{ postId: 'post-zh', lang: 'zh-cn', status: 'draft', content: '正文', draftContent: null }
+			{ targetId: 'post-zh', lang: 'zh-cn', status: 'draft', content: '正文', draftContent: null }
 		]);
 
 		await expect(hasUsableTranslation('post', GROUP, 'zh-cn')).resolves.toBe(true);
@@ -102,7 +102,7 @@ describe('hasUsableTranslation', () => {
 
 	it('counts a draft row whose working draft carries the content', async () => {
 		state.selectQueue.push([
-			{ postId: 'post-ja', lang: 'ja', status: 'draft', content: '', draftContent: 'x' }
+			{ targetId: 'post-ja', lang: 'ja', status: 'draft', content: '', draftContent: 'x' }
 		]);
 
 		await expect(hasUsableTranslation('post', GROUP, 'ja')).resolves.toBe(true);
@@ -110,7 +110,7 @@ describe('hasUsableTranslation', () => {
 
 	it('rejects a draft row with empty content and no working draft', async () => {
 		state.selectQueue.push([
-			{ postId: 'post-ja', lang: 'ja', status: 'draft', content: '   ', draftContent: null }
+			{ targetId: 'post-ja', lang: 'ja', status: 'draft', content: '   ', draftContent: null }
 		]);
 
 		await expect(hasUsableTranslation('post', GROUP, 'ja')).resolves.toBe(false);
@@ -126,15 +126,15 @@ describe('hasUsableTranslation', () => {
 describe('translationPresenceForGroup', () => {
 	it('keys the map by language and carries the row id and status', async () => {
 		state.selectQueue.push([
-			{ postId: 'post-en', lang: 'en', status: 'published', content: '', draftContent: null },
-			{ postId: 'post-zh', lang: 'zh-cn', status: 'draft', content: '正文', draftContent: null },
-			{ postId: 'post-ja', lang: 'ja', status: 'draft', content: '', draftContent: null }
+			{ targetId: 'post-en', lang: 'en', status: 'published', content: '', draftContent: null },
+			{ targetId: 'post-zh', lang: 'zh-cn', status: 'draft', content: '正文', draftContent: null },
+			{ targetId: 'post-ja', lang: 'ja', status: 'draft', content: '', draftContent: null }
 		]);
 
 		await expect(translationPresenceForGroup('post', GROUP)).resolves.toEqual({
-			en: { postId: 'post-en', status: 'published', hasContent: false },
-			'zh-cn': { postId: 'post-zh', status: 'draft', hasContent: true },
-			ja: { postId: 'post-ja', status: 'draft', hasContent: false }
+			en: { targetId: 'post-en', status: 'published', hasContent: false },
+			'zh-cn': { targetId: 'post-zh', status: 'draft', hasContent: true },
+			ja: { targetId: 'post-ja', status: 'draft', hasContent: false }
 		});
 		expect(state.selectCalls).toBe(1);
 		expect(state.fromTables).toEqual([posts]);
@@ -143,13 +143,13 @@ describe('translationPresenceForGroup', () => {
 
 	it('reads notes through their own draft rows', async () => {
 		state.selectQueue.push([
-			{ postId: 'note-en', lang: 'en', status: 'draft', content: '', draftContent: 'draft body' },
-			{ postId: 'note-zh', lang: 'zh-cn', status: 'draft', content: '', draftContent: null }
+			{ targetId: 'note-en', lang: 'en', status: 'draft', content: '', draftContent: 'draft body' },
+			{ targetId: 'note-zh', lang: 'zh-cn', status: 'draft', content: '', draftContent: null }
 		]);
 
 		await expect(translationPresenceForGroup('note', GROUP)).resolves.toEqual({
-			en: { postId: 'note-en', status: 'draft', hasContent: true },
-			'zh-cn': { postId: 'note-zh', status: 'draft', hasContent: false }
+			en: { targetId: 'note-en', status: 'draft', hasContent: true },
+			'zh-cn': { targetId: 'note-zh', status: 'draft', hasContent: false }
 		});
 		expect(state.selectCalls).toBe(1);
 		expect(state.fromTables).toEqual([notes]);

@@ -488,7 +488,14 @@
 				</div>
 			</SettingsForm>
 			{#if data.credentials.source === 'db'}
-				<form method="POST" action="?/clearCredentials">
+				<form
+					method="POST"
+					action="?/clearCredentials"
+					onsubmit={(event) => {
+						if (!confirm(m.admin_settings_storage_credentials_clear_confirm()))
+							event.preventDefault();
+					}}
+				>
 					<Button type="submit" size="sm" variant="outline">
 						{m.admin_settings_storage_credentials_clear()}
 					</Button>

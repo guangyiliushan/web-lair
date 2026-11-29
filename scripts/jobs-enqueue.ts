@@ -31,7 +31,7 @@ if (!databaseUrl) {
 }
 
 const client = postgres(databaseUrl, { max: 1, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 try {
 	const definition = await createJobScriptsSource({ db, dataDir: resolveDataDir() }).resolve(name);
 	if (!definition) throw new Error(`unknown job "${name}"`);

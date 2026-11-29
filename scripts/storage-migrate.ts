@@ -1,6 +1,5 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../src/lib/server/db/schema';
 import { getOption, setOption } from '../src/lib/server/config/options-registry';
 import { recordActivity } from '../src/lib/server/audit';
 import { storageConfigForProvider } from '../src/lib/server/storage/config';
@@ -63,7 +62,7 @@ const mode: Mode = args.has('--yes')
 const execute = mode !== 'dry-run' && mode !== 'status';
 
 const sql = postgres(DATABASE_URL, { max: 1 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 
 /**
  * Credentials come from the encrypted store first, the environment second

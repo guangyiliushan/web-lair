@@ -39,6 +39,7 @@ import {
 } from '$lib/server/services/note-gate';
 import { findSlugTargetId } from '$lib/server/services/slug-resolver';
 import { noteDateLabel } from '$lib/utils/note-date';
+import { firstImageFromMarkdown } from '$lib/utils/excerpt';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
@@ -130,7 +131,9 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 				weatherCode: note.weatherCode,
 				temperatureC: note.temperatureC,
 				coordinates: note.coordinates,
-				location: note.location
+				location: note.location,
+				coverImage: note.coverImage,
+				coverAlt: note.coverAlt
 			};
 	// hreflang set: every visible language of the translation group, in
 	// locale order - self included; x-default stays deferred.
@@ -140,6 +143,18 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 		.filter((sibling) => localeOrder.includes(sibling.lang))
 		.sort((a, b) => localeOrder.indexOf(a.lang) - localeOrder.indexOf(b.lang))
 		.map((sibling) => ({ lang: sibling.lang, path: `/notes/${sibling.slug}` }));
+	// The switcher needs the same list plus the group's source marker. A
+	// malformed group without a source simply carries no "original" badge.
+	const sourceRowId = siblings.find((sibling) => sibling.isSource)?.id ?? null;
+	const translations = siblings
+		.slice()
+		.sort((a, b) => localeOrder.indexOf(a.lang) - localeOrder.indexOf(b.lang))
+		.filter((sibling) => localeOrder.includes(sibling.lang))
+		.map((sibling) => ({
+			lang: sibling.lang,
+			path: `/notes/${sibling.slug}`,
+			isSource: sibling.id === sourceRowId
+		}));
 
 	// Viewer state for the comment section: guests get a login link with a return
 	// path; gated rows only render the section after an unlock. The site-wide switch
@@ -172,11 +187,24 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 		: null;
 	const html = rendered ? rendered.html : body ? await renderMarkdownToHtml(body) : '';
 
+	// Explicit cover only: an auto-promoted body image would render twice
+	// (hero + inline). When the author picked the body's own first image the
+	// body stays the single place it appears.
+	const cover = note.locked ? (unlockedMeta?.coverImage ?? null) : note.coverImage;
+	const coverAlt = note.locked ? (unlockedMeta?.coverAlt ?? null) : note.coverAlt;
+	const heroImage = cover && cover !== firstImageFromMarkdown(body) ? cover : null;
+
 	return {
-		seo: { path: `/notes/${note.slug}`, alternates },
+		seo: {
+			path: `/notes/${note.slug}`,
+			alternates,
+			image: heroImage,
+			imageAlt: heroImage ? coverAlt : null
+		},
 		note: {
 			id: note.id,
 			slug: note.slug,
+			lang: note.lang,
 			title: note.title,
 			date: noteDateLabel(note.publishedAt, meta?.tz ?? null, siteTz),
 			mood: meta?.mood ?? null,
@@ -184,10 +212,13 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 			weatherCode: meta?.weatherCode ?? null,
 			temperatureC: meta?.temperatureC ?? null,
 			location: meta?.location ?? null,
+			coverImage: heroImage,
+			coverAlt: heroImage ? coverAlt : null,
 			pinAt: note.pinAt,
 			topic: note.topic
 		},
 		html,
+		translations,
 		gate: { locked: note.locked, unlocked },
 		viewer: {
 			emailVerified,

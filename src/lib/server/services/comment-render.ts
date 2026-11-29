@@ -13,7 +13,7 @@ import { loadDiscussion } from './comments';
  * it anywhere else would either mark against a different tree than the reader
  * sees, or ship the stored anchors to the browser.
  *
- * The three hosts (posts, notes; pages deferred) call this instead of pairing
+ * The three hosts (posts, notes, pages) call this instead of pairing
  * `renderMarkdownToHtml` with `loadThreads`, so the pipeline, the reader and
  * the comment section can never disagree about what a block is.
  */
@@ -23,6 +23,11 @@ export interface RenderDiscussionInput {
 	targetId: string;
 	/** Signed-in reader id; drives own-pending visibility. */
 	viewerId: string | null;
+	/**
+	 * Page language the markdown belongs to (pages only). Drives the
+	 * per-language thread filter and the anchor-language fold.
+	 */
+	lang?: string | null;
 	/** Render the per-comment country label (site + commenter opt-in). */
 	showCountry?: boolean;
 }
@@ -42,6 +47,7 @@ export async function renderDiscussion(input: RenderDiscussionInput): Promise<Re
 			targetType: input.targetType,
 			targetId: input.targetId,
 			viewerId: input.viewerId,
+			lang: input.lang,
 			blocks,
 			showCountry: input.showCountry
 		});
@@ -73,6 +79,7 @@ export async function renderDiscussion(input: RenderDiscussionInput): Promise<Re
 				targetType: input.targetType,
 				targetId: input.targetId,
 				viewerId: input.viewerId,
+				lang: input.lang,
 				blocks: [],
 				showCountry: input.showCountry
 			})

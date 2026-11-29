@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createNotificationSink, enqueueNotification } from './outbox';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { createNotificationSink, enqueueNotification, withdrawCommentNotification } from './outbox';
 import type { NotificationOutboxDb } from './outbox';
 import type { NotificationPreferences } from './preferences';
 
@@ -368,5 +369,77 @@ describe('createNotificationSink', () => {
 				body: 'b'
 			})
 		).rejects.toThrow(/notification enqueue suppressed/);
+	});
+});
+
+describe('withdrawCommentNotification (M6-07)', () => {
+	const COMMENT_ID = '11111111-1111-4111-8111-111111111111';
+	const dialect = new PgDialect();
+	const render = (query: unknown) =>
+		dialect.sqlToQuery(query as Parameters<typeof dialect.sqlToQuery>[0]);
+
+	function recorder() {
+		const deletes: unknown[] = [];
+		const updates: { values: unknown; where: unknown }[] = [];
+		const executor = {
+			delete: () => ({
+				where: async (predicate: unknown) => {
+					deletes.push(predicate);
+				}
+			}),
+			update: () => ({
+				set: (values: unknown) => ({
+					where: async (predicate: unknown) => {
+						updates.push({ values, where: predicate });
+					}
+				})
+			})
+		};
+		return { executor: executor as unknown as NotificationOutboxDb, deletes, updates };
+	}
+
+	it('deletes unsent rows and strips the payload off the audit rows', async () => {
+		const { executor, deletes, updates } = recorder();
+		expect(await withdrawCommentNotification(executor, COMMENT_ID)).toBe('withdrawn');
+
+		// Unsent rows go: delivering one would surface a decided comment.
+		expect(deletes).toHaveLength(1);
+		const del = render(deletes[0]);
+		expect(del.params).toEqual(['comment.pending', `comment:${COMMENT_ID}`, 'queued']);
+
+		// Sent/failed rows keep their audit line but lose the excerpt.
+		expect(updates).toHaveLength(1);
+		expect(updates[0].values).toEqual({ payload: {} });
+		const upd = render(updates[0].where);
+		expect(upd.params).toEqual(['comment.pending', `comment:${COMMENT_ID}`, 'queued']);
+	});
+
+	it('batches a bulk review into two statements', async () => {
+		const { executor, deletes, updates } = recorder();
+		const ids = ['a'.repeat(8), 'b'.repeat(8), 'c'.repeat(8)];
+		expect(await withdrawCommentNotification(executor, ids)).toBe('withdrawn');
+		expect(deletes).toHaveLength(1);
+		expect(updates).toHaveLength(1);
+		// Every id is in the key set: the delete cannot miss a queued alert.
+		expect(render(deletes[0]).params).toEqual([
+			'comment.pending',
+			...ids.map((id) => `comment:${id}`),
+			'queued'
+		]);
+	});
+
+	it('reports a failure instead of throwing at the caller', async () => {
+		const log = vi.fn();
+		const executor = {
+			delete: () => ({
+				where: async () => {
+					throw new Error('connection terminated');
+				}
+			})
+		} as unknown as NotificationOutboxDb;
+
+		expect(await withdrawCommentNotification(executor, COMMENT_ID, { log })).toBe('failed');
+		expect(log).toHaveBeenCalledWith(expect.stringContaining('withdraw failed'));
+		expect(log.mock.calls[0][0]).toContain(`comment:${COMMENT_ID}`);
 	});
 });

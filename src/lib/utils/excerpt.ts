@@ -1,10 +1,12 @@
+import { stripFrontMatter } from '$lib/components/markdown/frontmatter';
+
 /**
- * Fallback excerpt for cards and lists when a post has no `summary` set. Strips the common Markdown
- * markers — fenced/inline code, images, links, block prefixes, emphasis —
+ * Fallback excerpt for cards and lists when a post has no `summary` set. Strips the common
+ * Markdown markers — fenced/inline code, images, links, block prefixes, emphasis —
  * so the card shows readable prose, then truncates on a word-ish boundary.
  */
 export function plainTextExcerpt(markdown: string, maxLength = 160): string {
-	const text = markdown
+	const text = stripFrontMatter(markdown)
 		.replace(/```[\s\S]*?```/g, ' ')
 		.replace(/`([^`]*)`/g, '$1')
 		.replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
@@ -18,11 +20,11 @@ export function plainTextExcerpt(markdown: string, maxLength = 160): string {
 }
 
 /**
- * First image URL in Markdown content - notes list cards derive their cover from
- * the body (diary entries have no cover column, by design). Fenced code blocks
- * are stripped first so a code sample cannot steal the cover; Markdown images and
- * raw `<img>` tags are both recognised and the earliest match wins. Returns null
- * when there is no image.
+ * First image URL in Markdown content - the notes list cover FALLBACK: an
+ * explicit `notes.cover_image` wins, and only rows without one derive the
+ * thumbnail from the body. Fenced code blocks are stripped first so a code
+ * sample cannot steal the cover; Markdown images and raw `<img>` tags are both
+ * recognised and the earliest match wins. Returns null when there is no image.
  */
 export function firstImageFromMarkdown(markdown: string): string | null {
 	const source = markdown.replace(/```[\s\S]*?```/g, ' ');

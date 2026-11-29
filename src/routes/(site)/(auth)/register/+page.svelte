@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { localizeHref } from '$lib/paraglide/runtime';
 	import * as Card from '$lib/components/ui/card';
 	import * as Field from '$lib/components/ui/field';
@@ -12,6 +13,8 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 </script>
+
+<SeoHead title={`${m.auth_register_title()} - Lair`} noindex />
 
 <div class="flex w-full flex-col items-center justify-center">
 	<Card.Root class="w-full max-w-md">

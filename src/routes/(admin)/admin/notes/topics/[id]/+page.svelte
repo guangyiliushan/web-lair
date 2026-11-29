@@ -3,6 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
@@ -150,6 +151,8 @@
 		fetch('?/move', { method: 'POST', body: fd }).then(() => invalidateAll());
 	}
 </script>
+
+<SeoHead title={`${data.topic.name} - Lair Admin`} noindex />
 
 <div class="@container/detail flex min-h-0 flex-1 flex-col">
 	<!-- Panel heading: focus lands here on open (a11y contract). -->

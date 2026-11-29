@@ -15,6 +15,7 @@ import {
 	findVisibleNote,
 	getNoteBody,
 	getNoteGateRecord,
+	getNoteMeta,
 	listNoteSummaries,
 	toNoteCard
 } from './notes';
@@ -57,8 +58,19 @@ describe('toNoteCard', () => {
 		expect(card!.locked).toBe(false);
 	});
 
+	it('prefers the explicit cover column and falls back to the body on unsafe URLs', () => {
+		expect(toNoteCard({ ...base, coverImage: '/i/cover.png' })!.image).toBe('/i/cover.png');
+		// Protocol-relative covers are rejected at read time too (stored rows
+		// from before the CHECK, or a future write bug).
+		expect(toNoteCard({ ...base, coverImage: '//evil.example/x.png' })!.image).toBe('/i/cat.png');
+	});
+
 	it('never ships derived content for locked rows', () => {
-		const card = toNoteCard({ ...base, passwordHash: '$argon2id$...' });
+		const card = toNoteCard({
+			...base,
+			coverImage: '/i/cover.png',
+			passwordHash: '$argon2id$...'
+		});
 		expect(card!.locked).toBe(true);
 		expect(card!.excerpt).toBeNull();
 		expect(card!.image).toBeNull();
@@ -83,6 +95,8 @@ const detailRow = {
 	lang: 'en',
 	tz: null,
 	mood: null,
+	coverImage: '/i/cover.png',
+	coverAlt: 'Cover',
 	weatherCode: null,
 	temperatureC: null,
 	coordinates: null,
@@ -136,6 +150,8 @@ describe('detail and summary reads (review round 1 teeth)', () => {
 		expect(row?.temperatureC).toBeNull();
 		expect(row?.coordinates).toBeNull();
 		expect(row?.location).toBeNull();
+		expect(row?.coverImage).toBeNull();
+		expect(row?.coverAlt).toBeNull();
 		expect(row !== null && 'passwordHash' in (row as unknown as Record<string, unknown>)).toBe(
 			false
 		);
@@ -148,6 +164,8 @@ describe('detail and summary reads (review round 1 teeth)', () => {
 
 		expect(row?.locked).toBe(false);
 		expect(row?.content).toBe('secret body');
+		expect(row?.coverImage).toBe('/i/cover.png');
+		expect(row?.coverAlt).toBe('Cover');
 	});
 
 	it('getNoteGateRecord and getNoteBody read the gate columns directly', async () => {
@@ -158,6 +176,29 @@ describe('detail and summary reads (review round 1 teeth)', () => {
 			passwordHash: '$argon2id$hash'
 		});
 		await expect(getNoteBody('n1')).resolves.toBe('body');
+	});
+
+	it('getNoteMeta re-reads the gated cover on unlock and rejects unsafe URLs', async () => {
+		const metaRow = {
+			tz: null,
+			mood: null,
+			meta: null,
+			weatherCode: null,
+			temperatureC: null,
+			coordinates: null,
+			location: null,
+			coverImage: '/i/cover.png',
+			coverAlt: 'Cover'
+		};
+		state.selectResults = [[metaRow], [{ ...metaRow, coverImage: '//evil.example/x.png' }]];
+
+		await expect(getNoteMeta('n1')).resolves.toMatchObject({
+			coverImage: '/i/cover.png',
+			coverAlt: 'Cover'
+		});
+		await expect(getNoteMeta('n1')).resolves.toMatchObject({
+			coverImage: null
+		});
 	});
 
 	it('listNoteSummaries derives the lock flag from the hash and honours the limit', async () => {

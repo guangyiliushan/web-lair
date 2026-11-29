@@ -5,7 +5,14 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
 import { pgErrorCode } from '$lib/server/db/pg-error';
-import { activities, webhookDeliveries, webhookSecrets, webhooks } from '$lib/server/db/system';
+import {
+	activities,
+	notificationSecrets,
+	webhookDeliveries,
+	webhookSecrets,
+	webhooks
+} from '$lib/server/db/system';
+import { BARK_SECRET_ID } from '$lib/server/db/system/notification-secret.schema';
 import { notificationDeliveries } from '$lib/server/db/system/notification-delivery.schema';
 import { readBarkConfig } from '$lib/server/notifications/adapters/bark';
 import { requireAdminRole } from '$lib/server/authz';
@@ -24,6 +31,13 @@ import {
 	readWebhookSecretStatuses,
 	WEBHOOK_SECRET_GRACE_MS
 } from '$lib/server/secrets/webhook-secrets';
+import {
+	BarkDeviceKeyError,
+	clearBarkDeviceKey,
+	normalizeBarkDeviceKeyInput,
+	readBarkDeviceKeyStatus,
+	saveBarkDeviceKey
+} from '$lib/server/secrets/notification-secrets';
 import { getOption, setOption } from '$lib/server/config/options-registry';
 import { isUuid } from '$lib/utils/uuid';
 import { formatDateTime } from '$lib/utils/i18n';
@@ -206,9 +220,13 @@ export const load: PageServerLoad = async (event) => {
 	});
 	const byId = new Map(webhookEndpoints.map((row) => [row.id, row]));
 	// Preferences, delivery log and the Bark channel status. The device
-	// key never leaves the server - `readBarkConfig` returns the origin only.
+	// key never leaves the server - `readBarkConfig` returns the origin only
+	// and the key status carries a hint mask at most.
 	const notificationPreferences = await getOption('notifications.preferences', db);
 	const bark = readBarkConfig((name) => env[name]);
+	const barkKey = await readBarkDeviceKeyStatus(db as unknown as SecretDb, {
+		getEnv: (name) => env[name]
+	});
 	// Delivery log DTO: only the columns the page renders. `payload` never leaves
 	// the server - it carries the notification body (a comment excerpt is reader
 	// content, not log material), which is why the log shows the title alone - a
@@ -238,8 +256,9 @@ export const load: PageServerLoad = async (event) => {
 		mailEditable: settingAccess(event.locals.admin?.role, 'notifications', 'notifications.mail')
 			.editable,
 		mail: readMailStatus((name) => env[name]),
-		// Preferences and the alert log are owner-only; Bark credentials stay
-		// env-only for now.
+		// Preferences and the alert log are owner-only; the Bark device key
+		// is owner-only too (`notifications.bark`), stored encrypted with the
+		// env as fallback.
 		notificationPreferences,
 		notificationPreferencesEditable: settingAccess(
 			event.locals.admin?.role,
@@ -251,7 +270,22 @@ export const load: PageServerLoad = async (event) => {
 			'notifications',
 			'notifications.deliveries'
 		).editable,
-		bark: { configured: bark.configured, serverUrl: bark.serverUrl, reason: bark.reason },
+		// Configured = a usable server URL AND a resolvable key (stored row or
+		// env fallback). The key itself never reaches page data - the hint
+		// mask is the only fragment.
+		bark: {
+			configured:
+				bark.reason !== 'invalid-server' && (barkKey.source === 'db' || barkKey.source === 'env'),
+			serverUrl: bark.serverUrl,
+			reason: bark.reason,
+			keySource: barkKey.source,
+			keyHint: barkKey.hint,
+			keyUpdatedLabel: barkKey.updatedAt
+				? formatDateTime(barkKey.updatedAt, { timeZone: siteTz })
+				: null
+		},
+		barkEditable: settingAccess(event.locals.admin?.role, 'notifications', 'notifications.bark')
+			.editable,
 		notifications: notificationRows.map((row) => ({
 			id: row.id,
 			eventType: row.eventType,
@@ -874,5 +908,110 @@ export const actions: Actions = {
 		}
 		// Same reveal rule as create: the new secret is shown exactly once.
 		return { op: 'rotate', rotated: true, secret };
+	},
+
+	/**
+	 * Write-only Bark device key (owner-only). Set and rotate share one
+	 * action (the `ai.key_*` precedent): the audit event is `notify.key_set`
+	 * when no row existed and `notify.key_rotate` when one did. The value is
+	 * write-only by construction - it is encrypted before it is stored, the
+	 * response and the audit payload carry the hint only, and secret metadata
+	 * never fans out (`deliver: false`, decision A2). Audit names are the
+	 * two-segment `notify.key_*` family the activities CHECK allows.
+	 */
+	saveBarkDeviceKey: async ({ request, locals }) => {
+		await requireAdminRole();
+		assertSettingWrite(locals.admin?.role, 'notifications', 'notifications.bark');
+		const form = await request.formData();
+		const raw = (form.get('deviceKey') ?? '').toString();
+		// Input contract first: a rejected value must not touch the store.
+		let value: string;
+		try {
+			value = normalizeBarkDeviceKeyInput(raw);
+		} catch (error) {
+			if (error instanceof BarkDeviceKeyError) {
+				return fail(400, {
+					op: 'saveBarkDeviceKey',
+					message:
+						error.reason === 'missing'
+							? m.admin_settings_notification_bark_key_err_required()
+							: m.admin_settings_notification_bark_key_err_invalid()
+				});
+			}
+			throw error;
+		}
+		const actorId = locals.user?.id ?? null;
+		try {
+			const rotated = await db.transaction(async (tx) => {
+				const existing = await tx
+					.select({ id: notificationSecrets.id })
+					.from(notificationSecrets)
+					.where(eq(notificationSecrets.id, BARK_SECRET_ID))
+					.limit(1);
+				const saved = await saveBarkDeviceKey(tx, value, {
+					actorId,
+					deps: { getEnv: (name) => env[name] }
+				});
+				const isRotation = existing.length > 0;
+				await recordActivity(tx, {
+					event: isRotation ? 'notify.key_rotate' : 'notify.key_set',
+					actorId,
+					// Hint + source only: the value never enters a payload.
+					payload: { channel: 'bark', hint: saved.hint, source: 'db' },
+					// Secret metadata stays local (decision A2).
+					deliver: false
+				});
+				return isRotation;
+			});
+			return {
+				op: 'saveBarkDeviceKey',
+				barkKeySaved: true,
+				message: rotated
+					? m.admin_settings_notification_bark_key_rotated()
+					: m.admin_settings_notification_bark_key_saved()
+			};
+		} catch (error) {
+			if (error instanceof SecretError) {
+				console.warn('[secrets] bark key write refused:', error.code);
+				return fail(503, {
+					op: 'saveBarkDeviceKey',
+					message: m.admin_settings_notification_bark_key_err_store()
+				});
+			}
+			throw error;
+		}
+	},
+
+	/**
+	 * Remove the stored device key; the `BARK_DEVICE_KEY` env fallback
+	 * becomes active again. A clear that removes nothing is a 404 - the
+	 * audit row records real changes only.
+	 */
+	clearBarkDeviceKey: async ({ locals }) => {
+		await requireAdminRole();
+		assertSettingWrite(locals.admin?.role, 'notifications', 'notifications.bark');
+		const actorId = locals.user?.id ?? null;
+		const removed = await db.transaction(async (tx) => {
+			const count = await clearBarkDeviceKey(tx);
+			if (count === 0) return 0;
+			await recordActivity(tx, {
+				event: 'notify.key_clear',
+				actorId,
+				payload: { channel: 'bark', source: 'db' },
+				deliver: false
+			});
+			return count;
+		});
+		if (removed === 0) {
+			return fail(404, {
+				op: 'clearBarkDeviceKey',
+				message: m.admin_settings_notification_bark_key_not_configured()
+			});
+		}
+		return {
+			op: 'clearBarkDeviceKey',
+			barkKeyCleared: true,
+			message: m.admin_settings_notification_bark_key_cleared()
+		};
 	}
 };

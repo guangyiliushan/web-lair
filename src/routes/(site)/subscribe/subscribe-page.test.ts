@@ -173,6 +173,19 @@ describe('subscribe action', () => {
 		expect(discardMock).not.toHaveBeenCalled();
 	});
 
+	it('mails the stable opt-out token when the service issues one (F-05)', async () => {
+		requestSubscriptionMock.mockResolvedValueOnce({
+			kind: 'pending',
+			token: 'tok_confirm',
+			unsubscribeToken: 'tok_optout',
+			send: true
+		});
+		await actions.default(event({ email: 'reader@example.com' }));
+		const text = sendMailMock.mock.calls[0]![0].text as string;
+		expect(text).toContain('https://lair.example/zh-cn/subscribe/confirm?token=tok_confirm');
+		expect(text).toContain('https://lair.example/zh-cn/unsubscribe?token=tok_optout');
+	});
+
 	it('falls back to English for a locale outside the supported set', async () => {
 		state.locale = 'de';
 		requestSubscriptionMock.mockResolvedValueOnce({ kind: 'pending', token: 'tok_2' });

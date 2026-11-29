@@ -261,4 +261,42 @@ describe('admin maintenance [name] actions', () => {
 		state.ignoreResult = { kind: 'no-update' };
 		expect((await callAction('ignoreUpdate')).result).toMatchObject({ status: 400 });
 	});
+
+	// M7-12: a storage fault is a page-level answer, not a thrown 500. The
+	// editor buffer and the optimistic-lock token survive, and the driver's
+	// text (statement, bound values) never reaches the page.
+	it('save: a storage fault answers a 500 banner instead of throwing', async () => {
+		mocks.saveScript.mockRejectedValueOnce(
+			new TypeError('Failed query: insert into job_scripts\nparams: secret-token')
+		);
+		const failed = await callAction('save', { code: 'x', baseHash: '' });
+
+		expect(failed.thrown).toBeUndefined();
+		expect(failed.result).toMatchObject({ status: 500 });
+		const { message } = (failed.result as { data: { message: string } }).data;
+		expect(message).toBeTruthy();
+		expect(message).not.toMatch(/params:|insert into|secret-token|job_scripts/);
+	});
+
+	it('saveRun: a save fault answers 500 and never queues or audits', async () => {
+		mocks.saveScript.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.1:5432'));
+		const failed = await callAction('saveRun', { code: 'x', baseHash: '' });
+
+		expect(failed.thrown).toBeUndefined();
+		expect(failed.result).toMatchObject({ status: 500 });
+		expect(state.enqueueCalls).toHaveLength(0);
+		expect(state.auditCalls).toHaveLength(0);
+	});
+
+	it('saveRun: a resolve fault answers 500 with the fresh hash so the lock advances', async () => {
+		mocks.resolveJobDefinition.mockRejectedValueOnce(
+			new Error('relation "job_scripts" does not exist')
+		);
+		const failed = await callAction('saveRun', { code: 'x', baseHash: '' });
+
+		expect(failed.thrown).toBeUndefined();
+		expect(failed.result).toMatchObject({ status: 500 });
+		expect((failed.result as { data: { hash?: string } }).data.hash).toBe('newhash');
+		expect(state.enqueueCalls).toHaveLength(0);
+	});
 });

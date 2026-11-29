@@ -53,6 +53,27 @@
 			messageEl?.focus();
 		}
 	});
+
+	// `#comment-<id>` deep links land on a list row. A folded orphan (stale or
+	// cross-language thread) lives inside a closed <details>: open the fold
+	// before scrolling, or the target the link promised would stay invisible.
+	$effect(() => {
+		const reveal = () => {
+			const hash = window.location.hash;
+			if (!hash.startsWith('#comment-')) return;
+			const id = hash.slice('#comment-'.length);
+			if (!/^[\w-]+$/.test(id)) return;
+			const target = document.getElementById(`comment-${id}`);
+			if (!target) return;
+			const fold = target.closest('[data-slot="comment-orphans"]');
+			if (fold instanceof HTMLDetailsElement) fold.open = true;
+			target.scrollIntoView({ block: 'center' });
+			target.focus({ preventScroll: true });
+		};
+		reveal();
+		window.addEventListener('hashchange', reveal);
+		return () => window.removeEventListener('hashchange', reveal);
+	});
 </script>
 
 <section

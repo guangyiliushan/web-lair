@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"footer_about": "关于",
+	"footer_aria_label": "页脚",
+	"footer_bottom_aria": "页脚底部",
+	"footer_contact": "联系",
+	"footer_copyright": "© {year} Powered by SvelteKit",
+	"footer_email": "发邮件",
+	"footer_gallery": "照片廊",
+	"footer_guestbook": "写留言",
+	"footer_monitor": "监控",
+	"footer_more": "更多",
+	"footer_online_visitors": "正被 {count} 人浏览",
+	"footer_rss": "RSS 订阅",
+	"footer_sitemap": "站点地图",
+	"footer_subscribe": "订阅",
+	"footer_tagline": "求知若饥，虚心若愚。"
+}

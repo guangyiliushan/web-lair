@@ -1,7 +1,6 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, and } from 'drizzle-orm';
-import * as schema from '../src/lib/server/db/schema';
 import { drafts, notes, pages, posts } from '../src/lib/server/db/content';
 import { files } from '../src/lib/server/db/content/file.schema';
 import { fileReferences } from '../src/lib/server/db/system';
@@ -43,7 +42,7 @@ console.log(
 );
 
 const sql = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 
 interface BackfillEntity {
 	refType: 'post' | 'note' | 'page' | 'draft';

@@ -91,6 +91,10 @@ export interface SerializedEmbedNode extends SerializedLexicalNode {
 	provider: EmbedProviderId | 'generic';
 	/** Raw tail-attribute text (spec 2 #7), re-emitted verbatim on export. */
 	tail: string;
+	/** Inline card inside a paragraph/list item rather than a block card. */
+	inline?: boolean;
+	/** A standalone bare URL (LinkCard semantics), not image/embed syntax. */
+	bare?: boolean;
 }
 
 /**
@@ -104,13 +108,23 @@ export class EmbedNode extends DecoratorNode<HTMLElement> {
 	__title: string;
 	__provider: EmbedProviderId | 'generic';
 	__tail: string;
+	__inline: boolean;
+	__bare: boolean;
 
 	static getType(): string {
 		return 'embed';
 	}
 
 	static clone(node: EmbedNode): EmbedNode {
-		return new EmbedNode(node.__url, node.__title, node.__provider, node.__tail, node.__key);
+		return new EmbedNode(
+			node.__url,
+			node.__title,
+			node.__provider,
+			node.__tail,
+			node.__key,
+			node.__inline,
+			node.__bare
+		);
 	}
 
 	constructor(
@@ -118,20 +132,25 @@ export class EmbedNode extends DecoratorNode<HTMLElement> {
 		title: string,
 		provider: EmbedProviderId | 'generic',
 		tail = '',
-		key?: NodeKey
+		key?: NodeKey,
+		inline = false,
+		bare = false
 	) {
 		super(key);
 		this.__url = url;
 		this.__title = title;
 		this.__provider = provider;
 		this.__tail = tail;
+		this.__inline = inline;
+		this.__bare = bare;
 	}
 
 	createDOM(): HTMLElement {
-		const div = document.createElement('div');
-		div.className = 'rich-editor-embed-host';
-		div.contentEditable = 'false';
-		return div;
+		const host = document.createElement(this.__inline ? 'span' : 'div');
+		host.className = 'rich-editor-embed-host';
+		if (this.__inline) host.classList.add('rich-editor-embed-inline');
+		host.contentEditable = 'false';
+		return host;
 	}
 
 	updateDOM(): boolean {
@@ -139,7 +158,7 @@ export class EmbedNode extends DecoratorNode<HTMLElement> {
 	}
 
 	isInline(): boolean {
-		return false;
+		return this.__inline;
 	}
 
 	isKeyboardSelectable(): boolean {
@@ -181,13 +200,27 @@ export class EmbedNode extends DecoratorNode<HTMLElement> {
 			url: this.__url,
 			title: this.__title,
 			provider: this.__provider,
-			tail: this.__tail
+			tail: this.__tail,
+			inline: this.__inline,
+			bare: this.__bare
 		};
 	}
 
 	static importJSON(serialized: SerializedLexicalNode & Record<string, unknown>): EmbedNode {
 		const s = serialized as unknown as SerializedEmbedNode;
-		return new EmbedNode(s.url, s.title, s.provider, s.tail ?? '');
+		return new EmbedNode(
+			s.url,
+			s.title,
+			s.provider,
+			s.tail ?? '',
+			undefined,
+			s.inline === true,
+			s.bare === true
+		);
+	}
+
+	getBare(): boolean {
+		return this.__bare;
 	}
 
 	decorate(editor: LexicalEditor, config: EditorConfig): HTMLElement {
@@ -234,9 +267,11 @@ export function $createEmbedNode(
 	url: string,
 	title: string,
 	provider: EmbedProviderId | 'generic',
-	tail = ''
+	tail = '',
+	inline = false,
+	bare = false
 ): EmbedNode {
-	return new EmbedNode(url, title, provider, tail);
+	return new EmbedNode(url, title, provider, tail, undefined, inline, bare);
 }
 
 export function $isEmbedNode(node: unknown): node is EmbedNode {

@@ -18,11 +18,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{data.topic.name} - {m.nav_notes()}</title>
-</svelte:head>
-
-<SeoHead path={`/notes/topics/${data.topic.slug}`} />
+<SeoHead
+	path={`/notes/topics/${data.topic.slug}`}
+	title={`${data.topic.name} - ${m.nav_notes()}`}
+/>
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
 	<header>

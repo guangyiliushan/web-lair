@@ -59,7 +59,8 @@ export const SETTING_FIELD_TIERS: Record<string, SettingTier> = {
 	'notifications.webhooks': 'owner',
 	// Delivery preferences and the alert log are owner-only: the log names
 	// comment/job ids, and a resend spends the owner's mail/Bark budget.
-	// Bark credentials stay env-only.
+	// Bark device key: owner-only write path (set/rotate/clear) for the
+	// encrypted DB key, with the env fallback only while no row is stored.
 	'notifications.preferences': 'owner',
 	'notifications.deliveries': 'owner',
 	'notifications.bark': 'owner',

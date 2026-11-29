@@ -6,7 +6,8 @@ import { overwriteGetLocale } from '$lib/paraglide/runtime';
  * Client-side tests for the SEO head: the canonical
  * is self-referencing and absolute, alternates default to the same path in
  * every locale, and the origin comes from the (site) layout's ORIGIN when
- * configured — falling back to the request origin otherwise.
+ * configured — falling back to the request origin otherwise. The title is
+ * required; noindex pages emit robots but no canonical/alternate pair.
  */
 const { pageState } = vi.hoisted(() => ({
 	pageState: { data: {} as Record<string, unknown> }
@@ -36,17 +37,28 @@ function headLinks(rel: string): { hreflang: string | null; href: string | null 
 	}));
 }
 
+function robots(): string[] {
+	return [...document.head.querySelectorAll('meta[name="robots"]')].map(
+		(element) => element.getAttribute('content') ?? ''
+	);
+}
+
+function documentTitle(): string {
+	return document.head.querySelector('title')?.textContent ?? '';
+}
+
 afterEach(() => {
 	document.head
-		.querySelectorAll('link[rel="canonical"], link[rel="alternate"]')
+		.querySelectorAll('link[rel="canonical"], link[rel="alternate"], meta[name="robots"], title')
 		.forEach((element) => element.remove());
 	for (const key of Object.keys(pageState.data)) delete pageState.data[key];
 });
 
 describe('SeoHead', () => {
-	it('renders a self-referencing canonical and per-locale alternates from the request origin', async () => {
-		await render(SeoHead, { props: { path: '/posts/hello' } });
+	it('renders the document title and a self-referencing canonical with per-locale alternates', async () => {
+		await render(SeoHead, { props: { title: 'Hello', path: '/posts/hello' } });
 
+		expect(documentTitle()).toBe('Hello');
 		expect(headLinks('canonical')).toEqual([
 			{ hreflang: null, href: 'http://localhost:4173/en/posts/hello' }
 		]);
@@ -61,6 +73,7 @@ describe('SeoHead', () => {
 		pageState.data.siteOrigin = 'https://public.example';
 		await render(SeoHead, {
 			props: {
+				title: 'Hello',
 				path: '/posts/a',
 				alternates: [
 					{ lang: 'en', path: '/posts/a' },
@@ -76,5 +89,31 @@ describe('SeoHead', () => {
 			{ hreflang: 'en', href: 'https://public.example/en/posts/a' },
 			{ hreflang: 'zh-cn', href: 'https://public.example/zh-cn/posts/a-zh' }
 		]);
+	});
+
+	it('keeps language-free surfaces bare: home canonical is "/" with no alternates', async () => {
+		await render(SeoHead, { props: { title: 'Home', path: '/' } });
+
+		expect(headLinks('canonical')).toEqual([{ hreflang: null, href: 'http://localhost:4173/' }]);
+		expect(headLinks('alternate')).toEqual([]);
+	});
+
+	it('emits robots noindex,nofollow and no canonical/alternates without a path', async () => {
+		await render(SeoHead, { props: { title: 'Sign in', noindex: true } });
+
+		expect(documentTitle()).toBe('Sign in');
+		expect(robots()).toEqual(['noindex,nofollow']);
+		expect(headLinks('canonical')).toEqual([]);
+		expect(headLinks('alternate')).toEqual([]);
+	});
+
+	it('suppresses alternates on a noindex page that still declares its path', async () => {
+		await render(SeoHead, { props: { title: 'Setup', path: '/admin/setup', noindex: true } });
+
+		expect(robots()).toEqual(['noindex,nofollow']);
+		expect(headLinks('canonical')).toEqual([
+			{ hreflang: null, href: 'http://localhost:4173/admin/setup' }
+		]);
+		expect(headLinks('alternate')).toEqual([]);
 	});
 });

@@ -123,11 +123,10 @@ describe('readDatabaseStatus', () => {
 	it('reads the real journal from the checkout', () => {
 		const journal = readJournal();
 		expect(journal).not.toBeNull();
-		// The single-baseline rebuild folded every historic migration into a single baseline, so the
-		// journal carries exactly one entry; the tag is the contract the
-		// verifier pins and the stamp row points at.
+		// The v1 single baseline ships exactly one migration folder; the folder
+		// name is the identity the verifier pins and the ledger points at.
 		expect(journal!.entries.length).toBeGreaterThanOrEqual(1);
-		expect(journal!.entries.at(-1)!.tag).toBe('0000_baseline');
+		expect(journal!.entries.at(-1)!.tag).toMatch(/^\d{14}_/);
 	});
 
 	it('returns null for a missing journal file', () => {

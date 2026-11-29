@@ -39,7 +39,7 @@ function verifySetupToken(formToken: string): string | null {
 	const config = getAdminConfig();
 
 	if (!config.setupToken) {
-		return 'ADMIN_SETUP_TOKEN is not configured on the server.';
+		return 'No setup token is configured on the server (ADMIN_SETUP_TOKEN or the mounted /run/secrets/admin-setup-token).';
 	}
 	if (!formToken) {
 		return 'Setup token is required.';
@@ -74,10 +74,14 @@ export const actions: Actions = {
 		if (await hasAnyAdminAccount()) {
 			return fail(403, { message: m.admin_setup_err_admin_exists() });
 		}
+		// The marker is checked before the token is read (getAdminConfig is the
+		// only reader, and it runs inside verifySetupToken below): a consumed
+		// bootstrap closes setup permanently, whatever token the caller
+		// presents - a stale env value or a leftover mounted secret included.
 		if (await setupAlreadyConsumed()) {
 			return fail(403, {
 				message:
-					'Setup has already been completed with this token. Remove ADMIN_SETUP_TOKEN from the environment and sign in with the existing owner account.'
+					'Setup has already been completed. Remove the setup token (ADMIN_SETUP_TOKEN or the mounted secret) and sign in with the existing owner account.'
 			});
 		}
 
@@ -159,7 +163,7 @@ export const actions: Actions = {
 			console.error('[setup] one-time marker failed:', caught);
 			return fail(500, {
 				message:
-					'Owner created, but the one-time setup marker could not be written. Remove ADMIN_SETUP_TOKEN from the environment, then sign in with the password you just set.'
+					'Owner created, but the one-time setup marker could not be written. Remove the setup token (ADMIN_SETUP_TOKEN or the mounted secret), then sign in with the password you just set.'
 			});
 		}
 

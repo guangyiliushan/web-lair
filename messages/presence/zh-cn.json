@@ -1,0 +1,5 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"presence_density_label": "阅读位置分布",
+	"presence_readers_now": "{count} 人正在读"
+}

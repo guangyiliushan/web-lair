@@ -1,0 +1,8 @@
+# actionlint does not yet understand the self-repository action syntax
+# (`uses: $/.github/actions/...`). The ignore pattern is narrow on purpose: it
+# only matches messages about `$/` references, so a missing ref on a normal
+# `owner/repo@ref` action still fails.
+paths:
+  '.github/workflows/**/*.yml':
+    ignore:
+      - 'specifying action "\$/'

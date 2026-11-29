@@ -36,6 +36,8 @@
 				<a class="text-sm underline underline-offset-2" href={localizeHref('/subscribe')}>
 					{m.subscribe_title()}
 				</a>
+			{:else if state === 'blocked'}
+				<p class="text-sm text-destructive" role="alert">{m.subscribe_confirm_blocked()}</p>
 			{:else if state === 'invalid'}
 				<p class="text-sm text-destructive" role="alert">{m.subscribe_confirm_invalid()}</p>
 				<a class="text-sm underline underline-offset-2" href={localizeHref('/subscribe')}>

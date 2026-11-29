@@ -130,10 +130,12 @@ export const load: PageServerLoad = async (event) => {
 	const userId = event.locals.user?.id ?? '';
 	const now = new Date();
 	const [row, siteTz, sessionRows, passkeyRows, credentialRows] = await Promise.all([
-		db.query.user.findFirst({
-			where: eq(user.id, userId),
-			columns: { twoFactorEnabled: true }
-		}),
+		db
+			.select({ twoFactorEnabled: user.twoFactorEnabled })
+			.from(user)
+			.where(eq(user.id, userId))
+			.limit(1)
+			.then(([row]) => row),
 		getOption('site.timezone'),
 		db
 			.select({

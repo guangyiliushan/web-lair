@@ -1,0 +1,7 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"markdown_frontmatter_duplicate_key": "Duplicate key \"{key}\" at line {line}; the later value wins (first declared at line {first}).",
+	"markdown_frontmatter_malformed_line": "Malformed front matter at line {line}: {reason}",
+	"markdown_frontmatter_syntax_invalid": "syntax must be \"l0\", \"l1\", or \"l2\" (case-sensitive); falling back to \"l1\".",
+	"markdown_frontmatter_syntax_unsupported": "syntax \"{level}\" exceeds the renderer maximum \"{max}\"; the content must degrade per spec 5."
+}

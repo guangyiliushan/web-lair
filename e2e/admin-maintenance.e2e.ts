@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { zhCnLocale } from './locale-fixture';
 import { psql } from './support';
 
@@ -56,6 +56,20 @@ function writeScriptRow(name: string, code: string): void {
 		`insert into job_scripts (name, code, content_hash) values ('${name}', '${code.replace(/'/g, "''")}', '${scriptHash(code)}') ` +
 			`on conflict (name) do update set code = excluded.code, content_hash = excluded.content_hash, updated_at = now()`
 	);
+}
+
+/**
+ * Open the card's "add schedule" disclosure only when it is closed. The form
+ * submits through `use:enhance`, so the page no longer reloads and the
+ * `<details>` stays open across a submit - an unconditional summary click
+ * would collapse it and hide the fields the next assertion needs.
+ */
+async function openAddSchedule(card: Locator): Promise<void> {
+	const cron = card.getByPlaceholder('0 4 * * *');
+	if (!(await cron.isVisible())) {
+		await card.locator('summary', { hasText: '添加调度…' }).click({ timeout: 5000 });
+	}
+	await expect(cron).toBeVisible({ timeout: 5000 });
 }
 
 function jobFilePath(): string {
@@ -127,7 +141,7 @@ test.afterAll(async () => {
 });
 
 test.describe('maintenance (admin)', () => {
-	test('list renders the platform overview with registry cards', async ({ page }) => {
+	test('the three surfaces are their own routes behind the header tabs', async ({ page }) => {
 		await page.goto('/admin/maintenance');
 		await expect(
 			page.locator('[data-slot="script-card"]').filter({ hasText: 'jobs.prune' })
@@ -137,8 +151,26 @@ test.describe('maintenance (admin)', () => {
 		await expect(
 			page.locator('[data-slot="script-card"]').filter({ hasText: 'system.resources' })
 		).toBeVisible();
+
+		// The tab strip lives in the admin header (it replaced the "visit site"
+		// action here), so no page-level row costs vertical space. Each tab is a
+		// real link and the active one carries aria-current.
+		const header = page.locator('header');
+		await expect(header.getByRole('link', { name: '脚本' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+		await header.getByRole('link', { name: '运行台账' }).click();
+		await expect(page).toHaveURL(/\/admin\/maintenance\/runs$/);
+		await expect(header.getByRole('link', { name: '运行台账' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
 		await expect(page.getByRole('heading', { name: '运行台账' })).toBeVisible();
-		await expect(page.getByRole('heading', { name: '审计（job / schedule 事件）' })).toBeVisible();
+
+		await header.getByRole('link', { name: '审计' }).click();
+		await expect(page).toHaveURL(/\/admin\/maintenance\/audit$/);
+		await expect(page.getByRole('heading', { name: '审计' })).toBeVisible();
 	});
 
 	test('create a user job, land on its editor, then find it in the list', async ({ page }) => {
@@ -198,7 +230,7 @@ test.describe('maintenance (admin)', () => {
 		await page.goto('/admin/maintenance');
 		const card = page.locator('[data-slot="script-card"]').filter({ hasText: JOB });
 		await expect(async () => {
-			await card.locator('summary', { hasText: '添加调度…' }).click({ timeout: 5000 });
+			await openAddSchedule(card);
 			await card.getByPlaceholder('0 4 * * *').fill(CRON);
 			await card.getByRole('button', { name: '添加' }).click({ timeout: 5000 });
 			await expect(card.locator('[data-slot="schedule-row"]')).toContainText(CRON, {
@@ -210,7 +242,7 @@ test.describe('maintenance (admin)', () => {
 		// A duplicate create answers 409 and the flash SHOWS it (failures
 		// must be visible, not just returned).
 		await expect(async () => {
-			await card.locator('summary', { hasText: '添加调度…' }).click({ timeout: 5000 });
+			await openAddSchedule(card);
 			await card.getByPlaceholder('0 4 * * *').fill(CRON);
 			await card.getByRole('button', { name: '添加' }).click({ timeout: 5000 });
 			await expect(page.locator('[data-slot="maintenance-flash"]')).toContainText(
@@ -249,7 +281,12 @@ test.describe('maintenance (admin)', () => {
 		expect(
 			psql(`select status from job_runs where job = '${JOB}' order by created_at desc limit 1`)
 		).toBe('queued');
-		await page.goto(`/admin/maintenance?job=${JOB}`);
+		// The card answers "did it queue" in place — no ledger trip needed.
+		const card = page.locator('[data-slot="script-card"]').filter({ hasText: JOB });
+		await expect(card.getByText('上次运行')).toBeVisible({ timeout: 20_000 });
+		await expect(card.getByText('排队中')).toBeVisible();
+		// And the ledger is one URL away.
+		await page.goto(`/admin/maintenance/runs?job=${JOB}`);
 		await expect(page.locator('[data-slot="run-row"]').first()).toContainText(JOB, {
 			timeout: 20_000
 		});

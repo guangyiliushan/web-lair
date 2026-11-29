@@ -47,8 +47,8 @@ describe.skipIf(!url)('translation lease on a scratch database', () => {
 	beforeAll(async () => {
 		sqlA = postgres(url as string, { max: 1 });
 		sqlB = postgres(url as string, { max: 1 });
-		dbA = drizzle(sqlA);
-		dbB = drizzle(sqlB);
+		dbA = drizzle({ client: sqlA });
+		dbB = drizzle({ client: sqlB });
 
 		const [column] = await sqlA`
 			select 1 from information_schema.columns

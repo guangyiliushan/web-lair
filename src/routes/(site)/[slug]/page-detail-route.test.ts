@@ -8,24 +8,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * The db module is mocked with a queue of select results; the pages service
  * runs for real on top of it.
  */
-const { dbMock, state, service, renderMarkdownToHtml } = vi.hoisted(() => ({
+const { dbMock, state, service } = vi.hoisted(() => ({
 	dbMock: {} as Record<string, unknown>,
 	state: { selectResults: [] as unknown[][] },
 	service: {
-		loadThreads: vi.fn(),
+		renderDiscussion: vi.fn(),
 		resolveCommentPageTarget: vi.fn(),
 		submitComment: vi.fn(),
 		commentEditAction: vi.fn(),
 		commentDeleteAction: vi.fn(),
 		requireUser: vi.fn()
-	},
-	renderMarkdownToHtml: vi.fn(async (md: string) => `<rendered>${md}</rendered>`)
+	}
 }));
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
-vi.mock('$lib/server/markdown', () => ({ renderMarkdownToHtml }));
+vi.mock('$lib/server/services/comment-render', () => ({
+	renderDiscussion: service.renderDiscussion
+}));
 vi.mock('$lib/server/services/comments', () => ({
-	loadThreads: service.loadThreads,
 	resolveCommentPageTarget: service.resolveCommentPageTarget,
 	submitComment: service.submitComment,
 	// Imported by the real comments-actions adapter below; never called here
@@ -40,7 +40,8 @@ vi.mock('$lib/server/services/comments-actions', async (importOriginal) => {
 		commentDeleteAction: service.commentDeleteAction,
 		// The real mapping: the route's submit path rides on it, so the mock must
 		// not fake it away.
-		commentSubmitResponse: actual.commentSubmitResponse
+		commentSubmitResponse: actual.commentSubmitResponse,
+		readCommentAnchorDraft: actual.readCommentAnchorDraft
 	};
 });
 vi.mock('$lib/server/authz', () => ({ requireUser: service.requireUser }));
@@ -97,9 +98,11 @@ function makeEvent(slug = 'about', overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
 	state.selectResults = [];
-	renderMarkdownToHtml.mockClear();
 	for (const fn of Object.values(service)) fn.mockReset?.();
-	service.loadThreads.mockResolvedValue(threads);
+	service.renderDiscussion.mockResolvedValue({
+		html: '<rendered># About\n\nBody</rendered>',
+		discussion: threads
+	});
 	service.resolveCommentPageTarget.mockResolvedValue(null);
 	service.submitComment.mockResolvedValue({ kind: 'created', id: 'c-1', state: 'pending' });
 	service.requireUser.mockReturnValue({ id: 'u-1', name: 'Reader', emailVerified: true });
@@ -120,7 +123,14 @@ describe('(site)/[slug] load — universal md page', () => {
 			discussion: unknown;
 		};
 
-		expect(renderMarkdownToHtml).toHaveBeenCalledWith('# About\n\nBody');
+		expect(service.renderDiscussion).toHaveBeenCalledWith({
+			markdown: '# About\n\nBody',
+			targetType: 'page',
+			targetId: 'p-1',
+			viewerId: null,
+			lang: 'en',
+			showCountry: false
+		});
 		expect(data.html).toContain('rendered');
 		expect(data.seo.path).toBe('/about');
 		expect(data.seo.alternates).toEqual([
@@ -138,12 +148,6 @@ describe('(site)/[slug] load — universal md page', () => {
 			countryOptIn: false
 		});
 		expect(data.discussion).toEqual(threads);
-		expect(service.loadThreads).toHaveBeenCalledWith({
-			targetType: 'page',
-			targetId: 'p-1',
-			viewerId: null,
-			showCountry: false
-		});
 	});
 
 	it('404s with an ordered language hint when the body lacks the locale (strict serving)', async () => {
@@ -159,7 +163,7 @@ describe('(site)/[slug] load — universal md page', () => {
 				]
 			}
 		});
-		expect(renderMarkdownToHtml).not.toHaveBeenCalled();
+		expect(service.renderDiscussion).not.toHaveBeenCalled();
 	});
 
 	it('404s for unknown slugs, external rows and rows without content', async () => {
@@ -238,12 +242,9 @@ describe('(site)/[slug] load — universal md page', () => {
 			commentsClosed: false,
 			countryOptIn: false
 		});
-		expect(service.loadThreads).toHaveBeenCalledWith({
-			targetType: 'page',
-			targetId: 'p-1',
-			viewerId: 'u-9',
-			showCountry: false
-		});
+		expect(service.renderDiscussion).toHaveBeenCalledWith(
+			expect.objectContaining({ viewerId: 'u-9', lang: 'en', targetType: 'page' })
+		);
 	});
 });
 
@@ -264,6 +265,7 @@ describe('(site)/[slug] comment actions', () => {
 			targetId: 'p-1',
 			lang: 'en',
 			parentId: null,
+			anchor: null,
 			text: 'hello page',
 			user: { id: 'u-1', name: 'Reader', emailVerified: true },
 			author: 'Reader',
@@ -273,6 +275,47 @@ describe('(site)/[slug] comment actions', () => {
 			showCountry: false,
 			now: expect.any(Date)
 		});
+	});
+
+	it('forwards a segment anchor draft from the shared parser (W5.2)', async () => {
+		service.resolveCommentPageTarget.mockResolvedValue('p-1');
+		const fd = new FormData();
+		fd.set('text', 'anchored');
+		fd.set('anchorOrd', '1');
+		fd.set('anchorStart', '0');
+		fd.set('anchorEnd', '4');
+		fd.set('anchorExact', 'text');
+		fd.set('anchorLength', '100');
+		fd.set('anchorFingerprint', 'deadbeef');
+
+		await actions.comment(makeEvent('about', { request: { formData: vi.fn(async () => fd) } }));
+
+		expect(service.submitComment).toHaveBeenCalledWith(
+			expect.objectContaining({
+				anchor: {
+					ord: 1,
+					start: 0,
+					end: 4,
+					exact: 'text',
+					blockLength: 100,
+					blockFingerprint: 'deadbeef'
+				}
+			})
+		);
+	});
+
+	it('rejects a partial anchor payload instead of degrading to an article comment', async () => {
+		service.resolveCommentPageTarget.mockResolvedValue('p-1');
+		const fd = new FormData();
+		fd.set('text', 'anchored');
+		fd.set('anchorOrd', '1');
+
+		const result = await actions.comment(
+			makeEvent('about', { request: { formData: vi.fn(async () => fd) } })
+		);
+
+		expect(result).toMatchObject({ status: 400, data: { message: 'comment_error_generic' } });
+		expect(service.submitComment).not.toHaveBeenCalled();
 	});
 
 	it('maps the service failures onto the localized responses', async () => {

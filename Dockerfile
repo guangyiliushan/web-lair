@@ -106,10 +106,26 @@ COPY --from=build /app/.drizzle ./.drizzle
 # The tree is ~250 KB of text; tsx-only entries are inert in this stage.
 COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/bin ./bin
-# Drain executes `node jobs/drain.ts`; that graph uses only relative .ts imports,
-# so ship the jobs tree and the server modules it pulls in.
+# Drain executes `node jobs/drain.ts`, and the ops commands run
+# `scripts/*.ts` under plain Node, so both import src/ by relative `.ts` path -
+# a bundler never sees them, and src/ cannot be dropped outright. It ships the
+# trees that closure actually reaches:
+#   - src/lib/server (+ config/media/utils): drain and the ops entries import it;
+#   - src/lib/paraglide: `options-registry.ts` imports the message catalog (`m`)
+#     at module load, and the jobs SDK pulls that registry in - the catalog is a
+#     runtime dependency, not a build artifact;
+# and leaves out the build-only trees: `routes/` (compiled into `build/`) and
+# `components/` (reached only by a tsx entry, inert in this stage).
+# These COPY lines are the contract: `scripts/check-entries.ts` walks every
+# runtime=node closure (static + literal dynamic imports, generated `.js`,
+# `#jobs-sdk` and the builtin job modules) and fails when a file lands outside
+# them, so a new import cannot silently depend on a tree the image dropped.
 COPY --from=build /app/jobs ./jobs
-COPY --from=build /app/src ./src
+COPY --from=build /app/src/lib/server ./src/lib/server
+COPY --from=build /app/src/lib/config ./src/lib/config
+COPY --from=build /app/src/lib/media ./src/lib/media
+COPY --from=build /app/src/lib/utils ./src/lib/utils
+COPY --from=build /app/src/lib/paraglide ./src/lib/paraglide
 COPY package.json ./
 # uid/gid 1000 matches a standard Ubuntu deploy user so bind-mounted DATA_DIR
 # works without chown gymnastics.

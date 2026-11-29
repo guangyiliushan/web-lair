@@ -59,7 +59,7 @@ if (!parsed.ok) {
 const { dryRun, keep } = parsed.args;
 
 const client = postgres(DATABASE_URL, { max: 2, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 try {
 	const result = await pruneRevisions({ keep, dryRun }, { db: db as never });

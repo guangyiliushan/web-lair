@@ -1,0 +1,12 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"code_block_description": "Search and pick a language (any identifier works).",
+	"code_block_empty": "No matching language.",
+	"code_block_group_custom": "Custom",
+	"code_block_group_languages": "Languages",
+	"code_block_group_plaintext": "Text",
+	"code_block_plaintext": "Plain text (no language)",
+	"code_block_search": "Search languages…",
+	"code_block_title": "Insert code block",
+	"code_block_use_custom": "Use “{language}” as the language"
+}

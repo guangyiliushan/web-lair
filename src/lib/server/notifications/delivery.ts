@@ -2,6 +2,7 @@ import { and, asc, eq, lte } from 'drizzle-orm';
 import { user } from '../db/auth.schema.ts';
 import { notificationDeliveries } from '../db/system/notification-delivery.schema.ts';
 import type { JobsDb } from '../jobs/types.ts';
+import type { SecretDb } from '../secrets/resolver.ts';
 import { redactNotificationError } from './format.ts';
 import { planNotificationRetry } from './retry.ts';
 import { sendBarkNotification, type BarkAdapterDeps } from './adapters/bark.ts';
@@ -42,6 +43,52 @@ export interface NotificationDeliveryDeps {
 type NotificationTx = Parameters<Parameters<JobsDb['transaction']>[0]>[0];
 /** Read-only surface the owner lookup needs (a savepoint handle satisfies it). */
 type OwnerQueryable = Pick<NotificationTx, 'select'>;
+
+/**
+ * Secret-store handle for the Bark adapter. Same hazard, same cure as
+ * `resolveOwnerWithSavepoint` below: the store read must not run directly on
+ * the claim transaction, because a failed statement in PostgreSQL aborts the
+ * WHOLE transaction (25P02 on every later statement). A missing relation
+ * (pre-migration) or a permission error on `notification_secrets` would then
+ * make finalize's UPDATE throw, the drain would record a segment error, and
+ * the row would stay `queued` - re-claimed first every tick, wedging the
+ * whole notification segment. Every read therefore runs inside its own
+ * SAVEPOINT (`tx.transaction`): a failing read rolls its savepoint back and
+ * rethrows, so `notification-secrets.readRow` can classify it
+ * (`store_unavailable`) on a healthy outer transaction and the adapter can
+ * return a classified attempt result instead of poisoning the row lock.
+ */
+function secretStoreWithSavepoint(tx: NotificationTx): SecretDb {
+	const read = (run: (store: SecretDb) => Promise<unknown[]>): Promise<unknown[]> =>
+		tx.transaction(async (savepoint) => run(savepoint as unknown as SecretDb));
+	return {
+		select: (fields?: Record<string, unknown>) => ({
+			from: (table: unknown) => ({
+				where: (condition: unknown) => {
+					const exec = (limit?: number) =>
+						read((store) => {
+							const scope = store.select(fields).from(table).where(condition);
+							return limit === undefined ? scope : scope.limit(limit);
+						});
+					// Lazy like the drizzle builder: awaiting runs the read,
+					// `.limit(n)` runs it with a limit - never both.
+					return {
+						then: (
+							onfulfilled: ((value: unknown[]) => unknown) | null,
+							onrejected: ((reason: unknown) => unknown) | null
+						) => exec().then(onfulfilled, onrejected),
+						limit: (count: number) => ({
+							then: (
+								onfulfilled: ((value: unknown[]) => unknown) | null,
+								onrejected: ((reason: unknown) => unknown) | null
+							) => exec(count).then(onfulfilled, onrejected)
+						})
+					};
+				}
+			})
+		})
+	} as unknown as SecretDb;
+}
 
 /** Owner inbox for admin notifications; null when no owner row is present. */
 async function ownerEmail(db: OwnerQueryable): Promise<string | null> {
@@ -126,7 +173,15 @@ export async function deliverNotification(
 			} else if (row.channel === 'bark') {
 				result = await (deps.sendBark ?? sendBarkNotification)(row.payload, {
 					getEnv: deps.getEnv,
-					fetch: deps.fetch
+					fetch: deps.fetch,
+					// The claim transaction is the call-time secret store handle:
+					// the Bark device key resolves from `notification_secrets` on
+					// every send (row > env fallback > missing), never cached.
+					// Each store read runs in its own SAVEPOINT (see
+					// `secretStoreWithSavepoint`): a failing read degrades to a
+					// classified attempt on a healthy outer transaction instead
+					// of aborting finalize's UPDATE and wedging the segment.
+					db: secretStoreWithSavepoint(tx)
 				});
 			} else {
 				// Unreachable: the channel CHECK allows email|bark only. Keep it

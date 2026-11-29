@@ -109,8 +109,11 @@ function strongestReason(reasons: string[]): SuppressionReason | null {
 	return best;
 }
 
-export async function suppressionReason(email: string): Promise<SuppressionReason | null> {
-	const rows = await db
+export async function suppressionReason(
+	email: string,
+	executor: SuppressionExecutor = db
+): Promise<SuppressionReason | null> {
+	const rows = await executor
 		.select({ reason: emailSuppressions.reason })
 		.from(emailSuppressions)
 		.where(
@@ -152,16 +155,27 @@ export async function suppress(
 
 	let mergedReason: SuppressionReason = reason;
 	let mergedSource = source;
+	// A folded stale-version row already carried this reason: the instant it
+	// took effect travels with it instead of restarting at the fold.
+	let mergedReasonChangedAt: Date | null = null;
 	if (staleHashes.length > 0) {
 		const staleRows = await executor
-			.select({ reason: emailSuppressions.reason, source: emailSuppressions.source })
+			.select({
+				reason: emailSuppressions.reason,
+				source: emailSuppressions.source,
+				reasonChangedAt: emailSuppressions.reasonChangedAt,
+				createdAt: emailSuppressions.createdAt
+			})
 			.from(emailSuppressions)
 			.where(inArray(emailSuppressions.emailHash, staleHashes));
 		const strongest = strongestReason([...staleRows.map((row) => row.reason), reason]);
 		if (strongest !== null && REASON_RANK[strongest] > REASON_RANK[reason]) {
 			mergedReason = strongest;
 			const winner = staleRows.find((row) => row.reason === strongest);
-			if (winner) mergedSource = winner.source;
+			if (winner) {
+				mergedSource = winner.source;
+				mergedReasonChangedAt = winner.reasonChangedAt ?? winner.createdAt ?? null;
+			}
 		}
 	}
 
@@ -171,7 +185,8 @@ export async function suppress(
 			emailHash: activeHash,
 			reason: mergedReason,
 			source: mergedSource,
-			keyVersion: active
+			keyVersion: active,
+			...(mergedReasonChangedAt ? { reasonChangedAt: mergedReasonChangedAt } : {})
 		})
 		.onConflictDoUpdate({
 			target: emailSuppressions.emailHash,
@@ -181,6 +196,15 @@ export async function suppress(
 					when excluded.reason = 'complained' and ${emailSuppressions.reason} <> 'complained' then excluded.source
 					when excluded.reason = 'bounced' and ${emailSuppressions.reason} = 'unsubscribed' then excluded.source
 					else ${emailSuppressions.source}
+				end`,
+				// Every write touches the row; only a real reason change moves
+				// `reason_changed_at` (history: when did this address start
+				// bouncing / complaining, not when did we last see the event).
+				updatedAt: sql`now()`,
+				reasonChangedAt: sql`case
+					when (${REASON_RANK_SQL}) = ${emailSuppressions.reason}
+						then coalesce(${emailSuppressions.reasonChangedAt}, ${emailSuppressions.createdAt})
+					else now()
 				end`
 			}
 		});

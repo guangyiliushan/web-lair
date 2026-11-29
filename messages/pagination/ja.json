@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"pagination_next": "次のページ",
+	"pagination_page": "{page} / {total} ページ",
+	"pagination_previous": "前のページ"
+}

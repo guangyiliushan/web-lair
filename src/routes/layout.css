@@ -51,11 +51,27 @@
 
 	--destructive: oklch(0.577 0.245 27.325);
 
+	/* Positive status (saved indicator, flash pill): 5.16:1 on white and
+	   4.75:1 on its own /10 tint, so it is safe for 12px text. */
+	--success: oklch(0.52 0.13 155);
+
 	--border: oklch(0.925 0.005 214.3);
 
 	--input: oklch(0.925 0.005 214.3);
 
-	--ring: oklch(0.723 0.014 214.4);
+	/* 4.61:1 on white: required for focus rings and other non-text cues. */
+	--ring: oklch(0.56 0.021 213.5);
+
+	/* Markdown prose tokens. --foreground is too bright for long-form light-on-dark
+	   text (APCA ~105; halation risk), so prose gets its own off-white. */
+	--prose-fg: oklch(0.34 0.008 228.8);
+	--prose-muted: oklch(0.45 0.02 213.5);
+	--prose-link: oklch(0.4 0.085 169.696);
+	--prose-mark-bg: oklch(0.9 0.13 95);
+	--prose-mark-fg: oklch(0.2 0.04 80);
+
+	/* Boundaries that carry meaning (tables, hr, quotes, cards) need 3:1. */
+	--border-strong: oklch(0.65 0.015 214.4);
 
 	/* Chart series: validated categorical order (adjacent CVD dE >= 8, normal >= 15). */
 
@@ -131,11 +147,22 @@
 
 	--destructive: oklch(0.704 0.191 22.216);
 
+	/* 7.84:1 on the dark page surface, 4.65:1 on its own /10 tint. */
+	--success: oklch(0.7 0.14 155);
+
 	--border: oklch(1 0 0 / 10%);
 
 	--input: oklch(1 0 0 / 15%);
 
-	--ring: oklch(0.56 0.021 213.5);
+	/* 4.64:1 on the dark page background. */
+	--ring: oklch(0.58 0.014 214.4);
+
+	--prose-fg: oklch(0.925 0.005 197.1);
+	--prose-muted: oklch(0.88 0.01 214.4);
+	--prose-link: oklch(0.84 0.065 169.696);
+	--prose-mark-bg: oklch(0.48 0.09 85);
+	--prose-mark-fg: oklch(0.96 0.02 90);
+	--border-strong: oklch(0.5 0.014 214.4);
 
 	/* Dark steps of the same eight hues, re-validated on the dark surface (not a flip). */
 
@@ -218,6 +245,8 @@
 
 	--color-destructive: var(--destructive);
 
+	--color-success: var(--success);
+
 	--color-accent-foreground: var(--accent-foreground);
 
 	--color-accent: var(--accent);
@@ -269,7 +298,7 @@
 @layer base {
 	* {
 		border-color: var(--border);
-		outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+		outline-color: var(--ring);
 	}
 	body {
 		background-color: var(--background);
@@ -281,6 +310,11 @@
 		scrollbar-width: thin;
 		scrollbar-color: var(--scrollbar-thumb) transparent;
 		scrollbar-gutter: stable;
+	}
+	/* The viewer is a full-viewport media surface. A reserved scrollbar gutter
+	   would leave a 10px unpainted strip on the right while its dialog is open. */
+	html:has([data-photos-viewer-stage]) {
+		scrollbar-gutter: auto;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		/* Jump links and comment scrollIntoView must not animate (WCAG 2.3.3). */
@@ -323,7 +357,8 @@
 			color 0.5s;
 	}
 	.spoiler:hover,
-	.spoiler:focus {
+	.spoiler:focus,
+	.spoiler:focus-within {
 		background-color: transparent;
 		color: inherit;
 	}
@@ -565,6 +600,7 @@
 	}
 	.md-grid[data-layout='carousel'] {
 		display: flex;
+		align-items: flex-start;
 		gap: var(--md-gap, 1rem);
 		overflow-x: auto;
 		overscroll-behavior-x: contain;
@@ -572,8 +608,121 @@
 	}
 	.md-grid[data-layout='carousel'] > * {
 		flex: 0 0 auto;
+		min-inline-size: 0;
 		scroll-snap-align: start;
+		scroll-snap-stop: always;
 		width: calc((100% - (var(--md-cols, 3) - 1) * var(--md-gap, 1rem)) / var(--md-cols, 3));
+	}
+	.md-carousel {
+		position: relative;
+		margin-block: 1rem;
+	}
+	.md-carousel .md-grid[data-layout='carousel'] {
+		margin-block: 0;
+		scrollbar-width: none;
+	}
+	.md-carousel .md-grid[data-layout='carousel']::-webkit-scrollbar {
+		display: none;
+	}
+	.md-carousel-stage {
+		position: relative;
+	}
+	.md-carousel-control {
+		position: absolute;
+		z-index: 2;
+		top: 50%;
+		display: grid;
+		place-items: center;
+		inline-size: 2.25rem;
+		block-size: 2.25rem;
+		padding: 0;
+		border: 1px solid var(--border-strong);
+		border-radius: 9999px;
+		background: color-mix(in oklab, var(--background) 88%, transparent);
+		color: var(--prose-fg);
+		box-shadow: 0 1px 4px color-mix(in oklab, var(--prose-fg) 10%, transparent);
+		backdrop-filter: blur(8px);
+		cursor: pointer;
+		transform: translateY(-50%);
+		transition:
+			background-color 0.2s ease,
+			border-color 0.2s ease,
+			opacity 0.2s ease;
+	}
+	.md-carousel-control:hover {
+		border-color: var(--ring);
+		background: var(--card);
+	}
+	.md-carousel-control:focus-visible,
+	.md-carousel-dot:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+	.md-carousel-control[disabled] {
+		opacity: 0.35;
+		cursor: default;
+	}
+	.md-carousel-control[hidden],
+	.md-carousel-dots[hidden] {
+		display: none;
+	}
+	.md-carousel-prev {
+		inset-inline-start: 0.5rem;
+	}
+	.md-carousel-next {
+		inset-inline-end: 0.5rem;
+	}
+	.md-carousel-dots {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		margin-block-start: 0.5rem;
+	}
+	.md-carousel-dot {
+		display: grid;
+		place-items: center;
+		inline-size: 1.5rem;
+		block-size: 1.5rem;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+	.md-carousel-dot::before {
+		content: '';
+		inline-size: 0.375rem;
+		block-size: 0.375rem;
+		border-radius: 9999px;
+		background: var(--border-strong);
+		transition:
+			inline-size 0.2s ease,
+			background-color 0.2s ease;
+	}
+	.md-carousel-dot:hover::before {
+		background: var(--prose-muted);
+	}
+	.md-carousel-dot[aria-current='true']::before {
+		inline-size: 1rem;
+		background: var(--primary-text);
+	}
+	@media (max-width: 30rem) {
+		.md-carousel-control {
+			inline-size: 2rem;
+			block-size: 2rem;
+		}
+		.md-carousel-prev {
+			inset-inline-start: 0.375rem;
+		}
+		.md-carousel-next {
+			inset-inline-end: 0.375rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.md-carousel-control,
+		.md-carousel-dot::before {
+			transition: none;
+		}
 	}
 	.md-grid[data-type='images'] img {
 		display: block;
@@ -638,7 +787,7 @@
 		margin: 0;
 	}
 	.md-code-title {
-		color: var(--muted-foreground);
+		color: var(--prose-muted);
 		font-size: 0.875rem;
 		margin-block: 0.25rem 0;
 	}
@@ -659,7 +808,7 @@
 		width: 2.5em;
 		margin-inline-end: 1em;
 		text-align: end;
-		color: var(--muted-foreground);
+		color: var(--prose-muted);
 		user-select: none;
 	}
 	/* collapsed=N previews its first N lines: the closed details' content is hidden
@@ -692,7 +841,8 @@
 
 	/* ── Heading anchors ── */
 	.md-anchor {
-		margin-inline-end: 0.35em;
+		margin-inline-start: 0.35em;
+		margin-inline-end: 0;
 		color: var(--muted-foreground);
 		opacity: 0;
 		text-decoration: none;
@@ -743,7 +893,7 @@
 	}
 	/* A focused mark is the keyboard entry point: same cue as :target. */
 	.wl-cm:focus-visible {
-		/* --ring is 2.44:1 on white; the mark's focus cue needs 3:1 (1.4.11). */
+		/* The mark can sit on accent backgrounds, so use the page foreground here. */
 		outline: 2px solid var(--foreground);
 		outline-offset: 2px;
 		border-radius: 2px;
@@ -754,6 +904,15 @@
 		border-radius: var(--radius-lg);
 		padding: 1rem;
 		overflow-x: auto;
+		/* The mount point carries the raw diagram source until the client
+		   replaces it (and again when a render fails); keep its line breaks
+		   in the editor and in rendered markdown alike. */
+		white-space: pre;
+	}
+	/* mermaid emits width:100% with max-width:<diagram width>; the auto margin
+	   is what centres the diagrams narrower than the container. */
+	.mermaid > svg {
+		margin-inline: auto;
 	}
 
 	/* Shiki dual-theme output: one block per scheme, toggled by the .dark class. */
@@ -769,4 +928,139 @@
 	.dark [data-theme='dark'] {
 		display: block;
 	}
+}
+
+@layer utilities {
+	/* Carousel children are prose content: Typography's p/img margins are
+	   utilities, so the base-layer reset cannot win. Keep this scoped reset in
+	   the utilities layer so masonry's own block spacing stays untouched. */
+	.md-grid[data-layout='carousel'] > * {
+		margin-block: 0;
+	}
+	.md-grid[data-layout='carousel'] img {
+		display: block;
+		inline-size: 100%;
+		block-size: auto;
+		margin-block: 0;
+		border-radius: var(--radius-lg);
+	}
+
+	.markdown-body.prose {
+		--tw-prose-body: var(--prose-fg);
+		--tw-prose-headings: var(--prose-fg);
+		--tw-prose-lead: var(--prose-muted);
+		--tw-prose-links: var(--prose-link);
+		--tw-prose-bold: var(--prose-fg);
+		--tw-prose-counters: var(--prose-muted);
+		--tw-prose-bullets: var(--prose-muted);
+		--tw-prose-hr: var(--border-strong);
+		--tw-prose-quotes: var(--prose-muted);
+		--tw-prose-quote-borders: var(--border-strong);
+		--tw-prose-captions: var(--prose-muted);
+		--tw-prose-code: var(--prose-fg);
+		--tw-prose-pre-code: var(--prose-fg);
+		--tw-prose-pre-bg: var(--muted);
+		--tw-prose-th-borders: var(--border-strong);
+		--tw-prose-td-borders: var(--border-strong);
+		--tw-prose-kbd: var(--prose-fg);
+		--tw-prose-kbd-shadows: color-mix(in oklab, var(--prose-fg) 10%, transparent);
+	}
+
+	/* APCA: 14px body/fence text needs a little more size at these Lc values. */
+	.markdown-body.prose table {
+		font-size: 1rem;
+	}
+	.markdown-body.prose code {
+		font-size: 0.9375rem;
+	}
+
+	/* MarkdownRenderer's `[&_blockquote]` utilities are equal-specificity utilities. */
+	article.markdown-body blockquote {
+		color: var(--prose-muted);
+		border-inline-start-color: var(--border-strong);
+	}
+	.markdown-body blockquote code {
+		color: var(--prose-fg);
+	}
+
+	/* A linked image must shrink-wrap its anchor wherever markdown puts it:
+	   paragraph, tight list item, table cell, heading, etc. Parent-specific
+	   selectors (p > a) miss tight-list output, which is <li><a><img></a></li>
+	   with no <p>. Typography makes <img> a block with 2em margins, so the
+	   inline anchor otherwise spans the whole line box and the image adds
+	   vertical gaps. Keep this context-neutral; add no parent tag list. */
+	article.markdown-body a:has(> img) {
+		display: inline-block;
+		max-width: 100%;
+		vertical-align: top;
+	}
+	article.markdown-body a > img {
+		display: block;
+		margin-block: 0;
+	}
+
+	/* rehype-pretty-code emits --shiki-light/--shiki-dark but no colour rule. */
+	.markdown-body code[data-theme] span {
+		color: var(--shiki-light);
+	}
+	.dark .markdown-body code[data-theme] span {
+		color: var(--shiki-dark);
+	}
+
+	.markdown-body mark {
+		background-color: var(--prose-mark-bg);
+		color: var(--prose-mark-fg);
+		font-weight: 600;
+	}
+
+	/* Must live in utilities: prose's strong/code/link rules are utilities too. */
+	.markdown-body .spoiler:not(:hover):not(:focus):not(:focus-within) * {
+		color: inherit;
+		background-color: transparent;
+		text-decoration-color: transparent;
+	}
+
+	.markdown-body .mention {
+		color: var(--prose-fg);
+		font-size: 1em;
+	}
+
+	.markdown-body a:focus-visible,
+	.markdown-body input:focus-visible,
+	.markdown-body [tabindex]:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+
+	.markdown-body table thead,
+	.markdown-body table tbody tr {
+		border-bottom-color: var(--border-strong);
+	}
+
+	/* Forms' stock checkbox is white in both themes; make it follow the surface. */
+	.markdown-body input[type='checkbox'] {
+		background-color: transparent;
+		border-color: var(--border-strong);
+	}
+	.markdown-body input[type='checkbox']:checked {
+		background-color: #155dfc;
+		border-color: #155dfc;
+	}
+}
+
+/* LinkCard's scoped component styles are unlayered. Keep colour overrides at the
+   same level with higher specificity; a cleaner follow-up is to tokenise the
+   component itself. */
+article.markdown-body .link-card {
+	border-color: var(--border-strong);
+	color: var(--prose-fg);
+}
+article.markdown-body .link-card:hover {
+	border-color: var(--ring);
+}
+article.markdown-body .link-card .link-card-site,
+article.markdown-body .link-card .link-card-url,
+article.markdown-body .link-card .link-card-description {
+	color: var(--prose-fg);
+	font-weight: 400;
 }

@@ -12,6 +12,11 @@ export interface SerializedMermaidNode extends SerializedLexicalNode {
 	source: string;
 }
 
+export const MERMAID_EDIT_EVENT = 'lexical-mermaid-edit';
+export interface MermaidEditEventDetail {
+	key: string;
+}
+
 /**
  * MermaidNode - a block-level ```mermaid fence (spec 3.3) rendered to SVG in
  * the editor through the same execution client the published page uses
@@ -57,6 +62,11 @@ export class MermaidNode extends DecoratorNode<HTMLElement> {
 		return this.__source;
 	}
 
+	setSource(source: string): void {
+		const writable = this.getWritable();
+		writable.__source = source;
+	}
+
 	exportJSON(): SerializedMermaidNode {
 		return {
 			...super.exportJSON(),
@@ -86,6 +96,23 @@ export class MermaidNode extends DecoratorNode<HTMLElement> {
 		if (hostEl) {
 			hostEl.textContent = '';
 			hostEl.appendChild(container);
+
+			const editButton = document.createElement('button');
+			editButton.type = 'button';
+			editButton.className = 'rich-editor-mermaid-edit';
+			editButton.textContent = 'Edit';
+			editButton.setAttribute('aria-label', 'Edit Mermaid source');
+			editButton.addEventListener('click', (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				hostEl.dispatchEvent(
+					new CustomEvent<MermaidEditEventDetail>(MERMAID_EDIT_EVENT, {
+						bubbles: true,
+						detail: { key: this.__key }
+					})
+				);
+			});
+			hostEl.appendChild(editButton);
 		}
 		return container;
 	}

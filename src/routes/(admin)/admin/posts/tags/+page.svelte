@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { Empty } from '$lib/components/ui/empty';
 	import IconTag from '@tabler/icons-svelte-runes/icons/tag';
 </script>
+
+<SeoHead title={`${m.admin_tags_title()} - Lair Admin`} noindex />
 
 <div class="flex h-full items-center justify-center">
 	<Empty>

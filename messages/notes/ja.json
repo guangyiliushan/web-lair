@@ -1,0 +1,20 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"notes_back_to_all": "手記一覧へ戻る",
+	"notes_count": "{count} 件の手記",
+	"notes_empty": "手記はまだありません。",
+	"notes_filter_all": "すべて",
+	"notes_filter_empty": "条件に合う手記はありません。",
+	"notes_filter_years": "年",
+	"notes_locked": "ロック中",
+	"notes_locked_hint": "この手記はロックされています。パスワードを入力してください。",
+	"notes_pinned": "ピン留め",
+	"notes_title": "手記",
+	"notes_topic_empty": "このトピックにはまだ手記がありません。",
+	"notes_topic_heading": "トピック",
+	"notes_unlock_limited": "試行回数が多すぎます。しばらくしてからお試しください。",
+	"notes_unlock_prompt": "パスワード",
+	"notes_unlock_submit": "ロック解除",
+	"notes_unlock_unavailable": "この手記はロック解除できません。",
+	"notes_unlock_wrong": "パスワードが違います。"
+}

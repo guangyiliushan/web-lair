@@ -4,14 +4,17 @@ import { visit } from 'unist-util-visit';
 import { classList } from './hast-class';
 
 /**
- * rehypeMermaid turns `language-mermaid` code blocks into `<pre class="mermaid">` mount
- * points.
+ * rehypeMermaid turns `language-mermaid` code blocks into `<div class="mermaid">` mount
+ * points — the same element the editor's mermaid node creates, so both paths paint one
+ * box. A `<pre>` here would inherit prose's code typography (smaller font, block
+ * margins, tinted background) and drift visibly from the editor.
  * It MUST run before rehype-pretty-code: pretty-code rebuilds the block and drops the
  * language class, so the pristine `pre > code.language-mermaid` shape this pass matches
  * only exists before it (order rationale lives in rehype-code-meta.ts). Both pipelines
  * register the pass at the same position (server/markdown.ts, markdown-config.ts).
  * The client execution side lives in editor/mermaid-client.ts and mermaid-exec.svelte.spec.ts
- * pins the behaviour; without javascript the mount point renders the raw diagram source.
+ * pins the behaviour; without javascript the mount point renders the raw diagram source
+ * (`.mermaid` keeps `white-space: pre` in layout.css).
  */
 export const rehypeMermaid: Plugin<[], Root> = () => {
 	return (tree) => {
@@ -34,7 +37,7 @@ export const rehypeMermaid: Plugin<[], Root> = () => {
 				.join('');
 
 			// Replace it with the mermaid mount point
-			node.tagName = 'pre';
+			node.tagName = 'div';
 			node.properties = { className: ['mermaid'] };
 			node.children = [{ type: 'text', value: codeContent }];
 		});

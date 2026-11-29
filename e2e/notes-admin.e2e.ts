@@ -74,19 +74,23 @@ test.afterAll(() => {
 	cleanup();
 });
 
-/** Open the editor settings sheet (idempotent across enhance reloads). */
-async function openSheet(page: Page) {
+/**
+ * Open the inline settings card (idempotent across enhance reloads). The card
+ * replaces the old right-hand sheet; its trigger stays at the top of the
+ * document column.
+ */
+async function openSettings(page: Page) {
 	await expect(async () => {
 		if (!(await page.locator('#settings-topic').isVisible())) {
-			await page.getByRole('button', { name: '手记设置' }).click();
+			await page.getByTestId('note-settings-toggle').click();
 		}
 		await expect(page.locator('#settings-topic')).toBeVisible({ timeout: 10000 });
 	}).toPass({ timeout: 20000 });
 }
 
-/** Pick the fixture topic inside the settings sheet (retry under load). */
+/** Pick the fixture topic inside the settings card (retry under load). */
 async function pickTopic(page: Page) {
-	await openSheet(page);
+	await openSettings(page);
 	await expect(async () => {
 		await page.locator('#settings-topic').click();
 		await page
@@ -136,8 +140,15 @@ function noteId(): string {
 	// Before publish the real slug lives on the DRAFT row (the notes row is a
 	// draft-xxxx placeholder); after publish the draft is gone and the slug is
 	// on the notes row. Read whichever side currently owns it.
+	//
+	// Scoped to the EN source: a translation inherits the same slug (one slug
+	// per family), so an unscoped lookup would start returning the zh-cn
+	// sibling's draft row once the translation spec has run.
 	return psql(
-		`select coalesce((select ref_id from drafts where slug = '${SLUG}'), (select id from notes where slug = '${SLUG}'))`
+		`select coalesce(
+			(select d.ref_id from drafts d join notes n on n.id = d.ref_id where d.slug = '${SLUG}' and n.lang = 'en'),
+			(select id from notes where slug = '${SLUG}' and lang = 'en')
+		)`
 	);
 }
 
@@ -261,8 +272,7 @@ test('topics CRUD: create, edit, reorder, attribution refusal, delete', async ({
 	// header action only OPENS the confirm dialog - the refusal comes back
 	// after that dialog's destructive submit.
 	await page.getByText(TOPIC_NAME, { exact: true }).filter({ visible: true }).first().click();
-	await page.getByRole('button', { name: '删除' }).filter({ visible: true }).first().click();
-	await page.getByRole('alertdialog').getByRole('button', { name: '删除' }).click();
+	await confirmTopicDelete(page);
 	// This submit has no auto-close (it is a plain button, not Alert.Action),
 	// so dismiss the dialog before asserting the message in the detail pane.
 	await page.keyboard.press('Escape');
@@ -271,33 +281,84 @@ test('topics CRUD: create, edit, reorder, attribution refusal, delete', async ({
 
 	// Delete the note-free topic.
 	await page.getByText(TOPIC2_NAME, { exact: true }).filter({ visible: true }).first().click();
-	await page.getByRole('button', { name: '删除' }).filter({ visible: true }).first().click();
-	await page.getByRole('alertdialog').getByRole('button', { name: '删除' }).click();
+	await confirmTopicDelete(page);
 	await expect
-		.poll(() => psql(`select count(*) from topics where slug = '${TOPIC2_SLUG}'`))
+		.poll(() => psql(`select count(*) from topics where slug = '${TOPIC2_SLUG}'`), {
+			timeout: 20000
+		})
 		.toBe('0');
 });
+
+/**
+ * Open the topic detail's delete confirmation and press its destructive
+ * action. The header click is a pre-hydration no-op under full-suite load
+ * (the same finding the new-topic and drawer steps already handle), so the
+ * open is retried instead of clicked once.
+ */
+async function confirmTopicDelete(page: Page) {
+	await expect(async () => {
+		if (await page.getByRole('alertdialog').isVisible()) return;
+		await page
+			.getByRole('button', { name: '删除' })
+			.filter({ visible: true })
+			.first()
+			.click({ timeout: 2000 });
+		await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30000 });
+	await page.getByRole('alertdialog').getByRole('button', { name: '删除' }).click();
+}
+
+/**
+ * Pre-hydration clicks are silent no-ops (the finding this spec already
+ * documents for the settings card and the drawer). Every menu/dialog entry
+ * point therefore retries until the surface it should open is visible.
+ */
+async function openNoteActions(page: Page) {
+	await expect(async () => {
+		if (await page.getByRole('menu').isVisible()) return;
+		await page.getByTestId('note-actions-menu').click({ timeout: 2000 });
+		await expect(page.getByRole('menu')).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30000 });
+}
+
+async function pickNoteAction(page: Page, name: string) {
+	await expect(async () => {
+		await openNoteActions(page);
+		await page.getByRole('menuitem', { name }).click({ timeout: 2000 });
+	}).toPass({ timeout: 30000 });
+}
 
 test('row-level settings: pin, password and emotions', async ({ page }) => {
 	const id = noteId();
 	await page.goto(`/admin/notes/edit?id=${id}`);
-	await openSheet(page);
 
-	// Pin.
-	await page.getByRole('button', { name: '置顶', exact: true }).click();
+	// Pin: a row-level action inside the actions menu.
+	await pickNoteAction(page, '置顶');
 	await expect
-		.poll(() => psql(`select pin_at is not null from notes where slug = '${SLUG}'`))
+		.poll(() => psql(`select pin_at is not null from notes where slug = '${SLUG}'`), {
+			timeout: 20000
+		})
 		.toBe('t');
-	await expect(byText(page, '取消置顶')).toBeVisible({ timeout: 10000 });
+	await openNoteActions(page);
+	await expect(page.getByRole('menuitem', { name: '取消置顶' })).toBeVisible({ timeout: 10000 });
+	await page.keyboard.press('Escape');
 
-	// Password gate arm.
+	// Password gate arm: the password editor is a dialog behind the menu.
+	await pickNoteAction(page, '设置密码');
+	await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10000 });
 	await page.locator('input[name="password"]').fill('e2e-pass-4567');
-	await page.getByRole('button', { name: '保存', exact: true }).click();
+	await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
 	await expect(byText(page, /已设置密码/)).toBeVisible({ timeout: 10000 });
 	expect(psql(`select password_hash is not null from notes where slug = '${SLUG}'`)).toBe('t');
 
-	// Emotions (one token is enough to prove the round trip).
+	// Emotions stay in the settings card (a popover over the metadata grid).
 	const emotionForm = page.locator('form[action="?/emotions"]');
+	await expect(async () => {
+		await openSettings(page);
+		if (await emotionForm.isVisible()) return;
+		await page.getByTestId('note-emotions-trigger').click({ timeout: 2000 });
+		await expect(emotionForm).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30000 });
 	await emotionForm.locator('input[type="checkbox"]').first().check();
 	await page.getByRole('button', { name: '保存情绪选择' }).click();
 	await expect
@@ -309,8 +370,58 @@ test('row-level settings: pin, password and emotions', async ({ page }) => {
 		.toBe('1');
 });
 
-/** Type a title until the input truly holds it (pre-hydration keystrokes are lost). */
-async function setTitle(page: Page, value: string) {
+test('creates a translation draft from the language ruler (copy prefill)', async ({ page }) => {
+	const id = noteId();
+	const group = psql(`select translation_group from notes where id = '${id}'`);
+	await page.goto(`/admin/notes/edit?id=${id}`);
+
+	// The missing-language chip opens the drawer; the copy verb lives there.
+	const chip = page.getByRole('button', { name: 'zh-cn\u00b7\u672a\u8bd1' });
+	await expect(chip).toBeVisible({ timeout: 10000 });
+	const drawer = page.getByRole('dialog');
+	// SSR chip is clickable before hydration; retry the click-pair.
+	await expect(async () => {
+		if (await drawer.isVisible()) return;
+		await chip.click({ timeout: 2000 });
+		await expect(drawer).toBeVisible({ timeout: 2000 });
+	}).toPass({ timeout: 30_000 });
+	await drawer.getByRole('button', { name: '\u590d\u5236\u6e90\u6587' }).click();
+
+	await page.waitForURL(/translation=1/, { timeout: 15000 });
+	await expect(byText(page, '\u7ffb\u8bd1\u8349\u7a3f\u5df2\u521b\u5efa')).toBeVisible();
+
+	const translatedId = psql(
+		`select id from notes where translated_from_note_id = '${id}' and lang = 'zh-cn'`
+	);
+	expect(translatedId).not.toBe('');
+	expect(
+		psql(`select translation_group = '${group}' from notes where id = '${translatedId}'`)
+	).toBe('t');
+	expect(psql(`select status from notes where id = '${translatedId}'`)).toBe('draft');
+	// One slug per family: the translation inherits the source's.
+	expect(psql(`select slug from drafts where ref_id = '${translatedId}'`)).toBe(
+		psql(`select slug from notes where id = '${id}'`)
+	);
+	// The working copy carries the body and the language-neutral cover.
+	expect(
+		psql(
+			`select (content like '%Hello notes body%')::text || '/' || coalesce(cover_image, 'none') from drafts where ref_id = '${translatedId}'`
+		)
+	).toBe(psql(`select 'true/' || coalesce(cover_image, 'none') from notes where id = '${id}'`));
+
+	// The editor opens on the pre-translated copy.
+	await expect(page.getByRole('textbox', { name: '\u8f93\u5165\u6b63\u6587...' })).toContainText(
+		'Hello notes body',
+		{
+			timeout: 15000
+		}
+	);
+});
+
+/** Type a title until the input truly holds it (pre-hydration keystrokes are lost). */ async function setTitle(
+	page: Page,
+	value: string
+) {
 	const titleInput = page.locator('input[name="title"]');
 	await expect(async () => {
 		await titleInput.click();
@@ -330,19 +441,35 @@ test('trash removes the note from the front; restore brings it back', async ({ p
 	const id = noteId();
 
 	await page.goto(`/admin/notes/edit?id=${id}`);
-	await openSheet(page);
-	await page.getByRole('button', { name: '移入回收站' }).click();
-	await expect.poll(() => psql(`select status from notes where slug = '${SLUG}'`)).toBe('trash');
+	await pickNoteAction(page, '移入回收站');
+	// Destructive row actions confirm in an alert dialog now that they live in
+	// the actions menu instead of the removed settings sheet. The confirm is
+	// retried against the DB: a landed click navigates away (the redirect), so
+	// the row status - not the dialog's visibility - is the durable signal.
+	await expect(async () => {
+		if (psql(`select status from notes where id = '${id}'`) === 'trash') return;
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: '移入回收站' })
+			.click({ timeout: 2000 });
+		await expect
+			.poll(() => psql(`select status from notes where id = '${id}'`), { timeout: 5000 })
+			.toBe('trash');
+	}).toPass({ timeout: 45000 });
+	// The status action posts from a dialog and redirects; under a production
+	// build with cold route compilation 5s is not always enough.
+	await expect
+		.poll(() => psql(`select status from notes where id = '${id}'`), { timeout: 30000 })
+		.toBe('trash');
 
 	const trashed = await page.goto(`/en/notes/${SLUG}`);
 	expect(trashed?.status()).toBe(404);
 
 	await reloadOnPinnedLocale(page, `/admin/notes/edit?id=${id}`);
-	await openSheet(page);
-	await page.getByRole('button', { name: '从回收站恢复' }).click();
+	await pickNoteAction(page, '从回收站恢复');
 	await expect(byText(page, '已从回收站恢复')).toBeVisible({ timeout: 15000 });
 	await expect
-		.poll(() => psql(`select status from notes where slug = '${SLUG}'`))
+		.poll(() => psql(`select status from notes where id = '${id}'`), { timeout: 30000 })
 		.toBe('published');
 
 	const live = await page.goto(`/en/notes/${SLUG}`);

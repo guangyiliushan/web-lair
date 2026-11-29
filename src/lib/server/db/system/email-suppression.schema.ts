@@ -22,7 +22,16 @@ export const emailSuppressions = pgTable(
 		reason: text('reason').notNull(),
 		source: text('source').notNull().default(''),
 		keyVersion: smallint('key_version').notNull().default(1),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		/** Written on every upsert, including a no-op re-write of the same reason. */
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+		/**
+		 * When the current `reason` took effect. A first insert starts at
+		 * `created_at`; a monotonic upgrade (unsubscribed → bounced → complained)
+		 * moves it, a re-write of the same reason must not. Nullable for rows
+		 * that predate the column (the migration backfills them to `created_at`).
+		 */
+		reasonChangedAt: timestamp('reason_changed_at', { withTimezone: true }).defaultNow()
 	},
 	(table) => [
 		check(

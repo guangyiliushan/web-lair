@@ -547,6 +547,8 @@ const createDraft: AgentTool = {
 					latitude: '',
 					longitude: '',
 					location: '',
+					coverImage: '',
+					coverAlt: '',
 					content
 				},
 				lang: draftLang(args),
@@ -633,6 +635,9 @@ const updateDraft: AgentTool = {
 					latitude: row.coordinates?.latitude?.toString() ?? '',
 					longitude: row.coordinates?.longitude?.toString() ?? '',
 					location: row.location ?? '',
+					// The AI edits text only: keep the staged cover untouched.
+					coverImage: row.coverImage ?? '',
+					coverAlt: row.coverAlt ?? '',
 					content: typeof args.content === 'string' ? args.content : (row.content ?? '')
 				},
 				author: ctx.actorId,

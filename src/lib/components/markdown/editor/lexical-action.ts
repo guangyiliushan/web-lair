@@ -4,6 +4,7 @@ import {
 	$getSelection,
 	$isRangeSelection,
 	$isNodeSelection,
+	$isElementNode,
 	$createParagraphNode,
 	$createTextNode,
 	SELECTION_CHANGE_COMMAND,
@@ -15,6 +16,7 @@ import {
 	type LexicalCommand,
 	type TextFormatType
 } from 'lexical';
+import { $isCodeNode } from '@lexical/code';
 import { registerRichText } from '@lexical/rich-text';
 import { $isDecoratorNode } from 'lexical';
 import { registerHistory, createEmptyHistoryState } from '@lexical/history';
@@ -33,6 +35,7 @@ import {
 	registerCheckList
 } from '@lexical/list';
 import { registerTablePlugin, registerTableSelectionObserver } from '@lexical/table';
+import { registerCodeHighlighting, ShikiTokenizer } from '@lexical/code-shiki';
 import { INSERT_HORIZONTAL_RULE_COMMAND, $createHorizontalRuleNode } from '@lexical/extension';
 import { $isAlertNode } from '$lib/components/markdown/alert/alert-node';
 import { EDITOR_NODES } from '$lib/components/markdown/editor/editor-nodes';
@@ -41,6 +44,7 @@ import {
 	registerEditorUploads,
 	type EditorUploadStatus
 } from '$lib/components/markdown/editor/upload-plugin';
+import { registerMarkdownPaste } from '$lib/components/markdown/editor/paste-markdown';
 import {
 	EDITOR_TRANSFORMERS,
 	$unescapeImportedText,
@@ -128,6 +132,45 @@ export function lexicalEditor(node: HTMLElement, initialOptions: LexicalActionOp
 	const unregisterTablePlugin = registerTablePlugin(editor);
 	const unregisterTableSelection = registerTableSelectionObserver(editor);
 
+	// Official Lexical Shiki highlighter. @lexical/code only models code blocks;
+	// syntax highlighting lives in @lexical/code-shiki. It also installs the
+	// code indentation handlers for Tab/Shift+Tab.
+	const unregisterCodeHighlight = registerCodeHighlighting(editor, {
+		...ShikiTokenizer,
+		// A fence without an info string must stay language-less; otherwise
+		// Shiki labels it javascript and changes its tokens.
+		defaultLanguage: null,
+		defaultTheme: 'github-light-default'
+	});
+
+	// Surface the Markdown info-string tail (title / collapsed / linenos) on
+	// the code element; the core keeps it in node state and the block menu's
+	// Code settings dialog edits it.
+	const unregisterCodeMeta = editor.registerUpdateListener(({ editorState }) => {
+		editorState.read(() => {
+			const visit = (node: import('lexical').LexicalNode): void => {
+				if ($isCodeNode(node)) {
+					const element = editor.getElementByKey(node.getKey());
+					if (!element) return;
+					const json = node.exportJSON() as unknown as {
+						$?: { mdCodeMeta?: string };
+					};
+					const meta = json.$?.mdCodeMeta?.trim() ?? '';
+					if (meta) {
+						element.setAttribute('data-code-meta', node.getLanguage() ? ` · ${meta}` : meta);
+					} else {
+						element.removeAttribute('data-code-meta');
+					}
+					return;
+				}
+				if ($isElementNode(node)) {
+					for (const child of node.getChildren()) visit(child);
+				}
+			};
+			visit($getRoot());
+		});
+	});
+
 	// Register the horizontal-rule command. Lexical 0.46 moved this listener into
 	// HorizontalRuleExtension, and the classic nodes mode (createEditor({nodes})) does not
 	// run extension.register, so register it by hand or the rule button is a no-op.
@@ -172,6 +215,10 @@ export function lexicalEditor(node: HTMLElement, initialOptions: LexicalActionOp
 	const unregisterUploads = registerEditorUploads(editor, (status) =>
 		optionsRef.current.onUploadStatus?.(status)
 	);
+
+	// Plain-text Markdown paste: recognised Markdown becomes real editor
+	// nodes in one undo unit; rich HTML, files and prose keep the native path.
+	const unregisterMarkdownPaste = registerMarkdownPaste(editor, transformers);
 
 	// Load the initial content
 	editor.update(
@@ -264,15 +311,47 @@ export function lexicalEditor(node: HTMLElement, initialOptions: LexicalActionOp
 			unregisterCheckList();
 			unregisterTableSelection();
 			unregisterTablePlugin();
+			unregisterCodeHighlight();
+			unregisterCodeMeta();
 			unregisterHorizontalRule();
 			unregisterSelectionVisual();
 			unregisterUploads();
+			unregisterMarkdownPaste();
 			markedSelectionEls = [];
 			node.removeEventListener('focus', focusListener, true);
 			node.removeEventListener('blur', blurListener, true);
 			editor.setRootElement(null);
 		}
 	};
+}
+
+/**
+ * Switch code-block tokens between the light and dark Shiki themes.
+ *
+ * @lexical/code-shiki uses a tokenizer-level default theme; the editor's
+ * visual theme is a DOM class, so update each CodeNode's own theme and mark it
+ * dirty. This keeps highlighted spans readable when the admin theme changes.
+ */
+export function applyCodeHighlightTheme(editor: LexicalEditor, mode: 'light' | 'dark'): void {
+	const theme = mode === 'dark' ? 'github-dark-default' : 'github-light-default';
+	editor.update(
+		() => {
+			const visit = (node: import('lexical').LexicalNode): void => {
+				if ($isCodeNode(node)) {
+					if (node.getTheme() !== theme) {
+						node.setTheme(theme);
+						node.markDirty();
+					}
+					return;
+				}
+				if ($isElementNode(node)) {
+					for (const child of node.getChildren()) visit(child);
+				}
+			};
+			for (const child of $getRoot().getChildren()) visit(child);
+		},
+		{ discrete: true }
+	);
 }
 
 // ── Re-exports for the toolbar ──

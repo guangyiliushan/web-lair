@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"hero_avatar_alt": "アバター",
+	"hero_description": "愛を込めてコーディングするインディペンデント開発者。",
+	"hero_subtitle_highlight": "<Developer />",
+	"hero_subtitle_prefix": "SvelteKit フルスタック開発者",
+	"hero_title": "こんにちは、{name} です 👋",
+	"hero_welcome": "最初の衛星が大気圏の外へ飛び立ったとき、私たちはいつか宇宙を征服すると信じていました。"
+}

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readMigrationFolders } from '../db/migration-folders';
 
 /**
  * Database status for the Storage page. READ-ONLY on purpose: an external database is an
@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
  * mode       - bundled Postgres or an external one?
  * host       - WHICH host, masked (admin-only page, but a host name is still
  *              infrastructure detail; the password never appears);
- * migrations - how many ledger rows are applied and whether the newest migration in
+ * migrations - how many ledger rows are applied and whether the newest v1 migration folder in
  *              `drizzle/` is among them.
  */
 
@@ -80,7 +80,7 @@ export interface DatabaseStatus {
 	migrations: {
 		applied: number;
 		latestAt: string | null;
-		/** null when the journal could not be read (built image without it). */
+		/** null when the migration folders could not be read (built image without them). */
 		upToDate: boolean | null;
 		expected: number | null;
 	};
@@ -89,12 +89,12 @@ export interface DatabaseStatus {
 export interface DatabaseStatusOptions {
 	url: string | null | undefined;
 	readLedger: () => Promise<MigrationLedgerRow>;
-	/** Journal entries (callers pass `readJournal()` or a test fixture). */
+	/** Migration entries (callers pass `readJournal()` or a test fixture). */
 	journal: { entries: { tag?: string; when: number }[] } | null;
 }
 
 /**
- * Reads the ledger and merges it with the journal. Never throws: a ledger read
+ * Reads the ledger and merges it with the migration folders. Never throws: a ledger read
  * failure shows `applied: 0` with `upToDate: null` instead of taking the page
  * down (the page's own queries already proved the DB is up).
  */
@@ -133,8 +133,8 @@ export async function readDatabaseStatus(
 		migrations: {
 			applied: ledger.applied,
 			latestAt: ledger.latestMs === null ? null : new Date(ledger.latestMs).toISOString(),
-			// Comparing the newest applied timestamp with the newest journal
-			// entry: a regenerated baseline leaves extra ledger rows, so the
+			// Comparing the newest applied timestamp with the newest migration
+			// folder: a regenerated baseline leaves extra ledger rows, so the
 			// COUNT is not a reliable comparison (7 rows vs 6 entries today).
 			upToDate:
 				journalNewest === null || ledger.latestMs === null
@@ -151,13 +151,15 @@ export async function readDatabaseStatus(
  * cannot see it degrades to `null` rather than failing the page.
  */
 export function readJournal(
-	path = `${process.cwd()}/drizzle/meta/_journal.json`
+	path = `${process.cwd()}/drizzle`
 ): { entries: { tag?: string; when: number }[] } | null {
 	try {
-		const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-			entries?: { tag?: string; when: number }[];
+		return {
+			entries: readMigrationFolders(path).map((folder) => ({
+				tag: folder.name,
+				when: folder.when ?? 0
+			}))
 		};
-		return Array.isArray(parsed.entries) ? { entries: parsed.entries } : null;
 	} catch {
 		return null;
 	}

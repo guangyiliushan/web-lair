@@ -7,7 +7,11 @@
 // like micromark's math text and stored as written, so `$ x $` round-trips
 // byte-stable; a literal `$` inside the content refuses conversion.
 import { $createParagraphNode } from 'lexical';
-import type { ElementTransformer, TextMatchTransformer } from '@lexical/markdown';
+import type {
+	ElementTransformer,
+	MultilineElementTransformer,
+	TextMatchTransformer
+} from '@lexical/markdown';
 import { InlineMathNode, $createInlineMathNode, $isInlineMathNode } from './inline-math-node';
 import { BlockMathNode, $createBlockMathNode, $isBlockMathNode } from './block-math-node';
 
@@ -63,4 +67,42 @@ export const mathBlockTransformer: ElementTransformer = {
 		}
 	},
 	type: 'element'
+};
+
+const MATH_BLOCK_FENCE = /^\$\$\s*$/;
+
+/**
+ * Multiline display math:
+ *
+ * $$
+ * \int ...
+ * $$
+ *
+ * The one-line `$$x$$` transformer above cannot see beyond a text node, so the
+ * block form needs its own multiline transformer. The node stays a regular
+ * BlockMathNode, which means the existing click-to-edit dialog and KaTeX
+ * renderer work unchanged.
+ */
+export const mathBlockMultilineTransformer: MultilineElementTransformer = {
+	dependencies: [BlockMathNode],
+	regExpStart: MATH_BLOCK_FENCE,
+	regExpEnd: { regExp: MATH_BLOCK_FENCE, optional: true },
+	handleImportAfterStartMatch({ lines, rootNode, startLineIndex }) {
+		const body: string[] = [];
+		let i = startLineIndex + 1;
+		while (i < lines.length && !MATH_BLOCK_FENCE.test(lines[i] ?? '')) {
+			body.push(lines[i] ?? '');
+			i++;
+		}
+		const latex = body.join('\n').trim();
+		if (!latex) return null;
+		rootNode.append($createBlockMathNode(latex));
+		return [true, Math.min(i, lines.length - 1)];
+	},
+	replace: () => false,
+	export: (node) => {
+		if (!$isBlockMathNode(node) || !node.getLatex().includes('\n')) return null;
+		return `$$\n${node.getLatex()}\n$$`;
+	},
+	type: 'multiline-element'
 };

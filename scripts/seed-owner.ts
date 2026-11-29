@@ -63,7 +63,7 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
 
 async function main() {
 	const pg = postgres(DB_URL);
-	const db = drizzle(pg);
+	const db = drizzle({ client: pg });
 
 	try {
 		// ── Step 1: check whether the user already exists (the core of idempotency) ──

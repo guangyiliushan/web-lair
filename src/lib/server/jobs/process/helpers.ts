@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as schema from '$lib/server/db/schema';
 import { repoRoot } from '../data-dir';
 
 /**
@@ -16,7 +15,7 @@ import { repoRoot } from '../data-dir';
  */
 
 export type Sql = ReturnType<typeof postgres>;
-export type Db = ReturnType<typeof drizzle<typeof schema>>;
+export type Db = ReturnType<typeof drizzle>;
 
 /** Resolve `envVar` and refuse anything that is not the expected copy. */
 export function copyDatabaseUrl(envVar: string, expectedDatabase: string): string {
@@ -46,7 +45,7 @@ export function connectJ10(url: string, applicationName: string, max = 4): Sql {
 }
 
 export function createJ10Db(sql: Sql): Db {
-	return drizzle(sql, { schema });
+	return drizzle({ client: sql });
 }
 
 export interface NodeRun {

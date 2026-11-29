@@ -19,6 +19,8 @@ export interface SerializedTabEntry {
 export interface SerializedTabsNode extends SerializedLexicalNode {
 	type: 'tabs';
 	tabs: SerializedTabEntry[];
+	/** Fence colon depth (4 for ::::tabs; 5 for :::::tabs). */
+	depth?: number;
 }
 
 /**
@@ -28,6 +30,7 @@ export interface SerializedTabsNode extends SerializedLexicalNode {
  */
 export class TabsNode extends DecoratorNode<HTMLElement> {
 	__tabs: SerializedTabEntry[];
+	__depth: number;
 
 	static getType(): string {
 		return 'tabs';
@@ -40,11 +43,12 @@ export class TabsNode extends DecoratorNode<HTMLElement> {
 				labelExplicit: t.labelExplicit,
 				jsonContent: t.jsonContent
 			})),
-			node.__key
+			node.__key,
+			node.__depth
 		);
 	}
 
-	constructor(tabs: SerializedTabEntry[], key?: NodeKey) {
+	constructor(tabs: SerializedTabEntry[], key?: NodeKey, depth = 4) {
 		super(key);
 		this.__tabs =
 			tabs.length > 0
@@ -56,6 +60,11 @@ export class TabsNode extends DecoratorNode<HTMLElement> {
 							jsonContent: createDefaultAlertContent()
 						}
 					];
+		this.__depth = depth >= 3 ? depth : 4;
+	}
+
+	getDepth(): number {
+		return this.__depth;
 	}
 
 	createDOM(): HTMLElement {
@@ -93,13 +102,14 @@ export class TabsNode extends DecoratorNode<HTMLElement> {
 		return {
 			...super.exportJSON(),
 			type: 'tabs',
-			tabs: this.__tabs.map((tab) => ({ ...tab }))
+			tabs: this.__tabs.map((tab) => ({ ...tab })),
+			depth: this.__depth
 		};
 	}
 
 	static importJSON(serialized: SerializedLexicalNode & Record<string, unknown>): TabsNode {
 		const s = serialized as unknown as SerializedTabsNode;
-		return new TabsNode(Array.isArray(s.tabs) ? s.tabs : []);
+		return new TabsNode(Array.isArray(s.tabs) ? s.tabs : [], undefined, s.depth ?? 4);
 	}
 
 	decorate(editor: LexicalEditor, config: EditorConfig): HTMLElement {
@@ -125,8 +135,8 @@ export class TabsNode extends DecoratorNode<HTMLElement> {
 	}
 }
 
-export function $createTabsNode(tabs: SerializedTabEntry[]): TabsNode {
-	return new TabsNode(tabs);
+export function $createTabsNode(tabs: SerializedTabEntry[], depth = 4): TabsNode {
+	return new TabsNode(tabs, undefined, depth);
 }
 
 export function $isTabsNode(node: unknown): node is TabsNode {

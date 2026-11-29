@@ -25,7 +25,7 @@ const sql = postgres(url, {
 	onnotice: () => {},
 	connection: { application_name: 'j10-crash-worker' }
 });
-const store = createJobScriptsStore(drizzle(sql));
+const store = createJobScriptsStore(drizzle({ client: sql }));
 
 try {
 	await sql`select 1 as ready`;

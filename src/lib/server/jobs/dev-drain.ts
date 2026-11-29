@@ -50,7 +50,7 @@ export function startDevDrain(options: {
 		return null;
 	}
 	const client = postgres(databaseUrl, { max: 3, onnotice: () => {} });
-	const db = drizzle(client);
+	const db = drizzle({ client: client });
 	// Probes alert through `notify()`; in development this process is the only
 	// drain, so it installs the outbox sink (one per process).
 	setNotificationSink(createNotificationSink(db));

@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '../src/lib/server/db/schema';
 import { activeStorage } from './lib/active-storage';
 
 /**
@@ -31,7 +30,7 @@ if (!DATABASE_URL) {
 	process.exit(1);
 }
 const sql = postgres(DATABASE_URL, { max: 1 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 // Tiles follow the ACTIVE provider, the same one /maps reads.
 const storage = await activeStorage(db);
 await storage.ensureBucket();

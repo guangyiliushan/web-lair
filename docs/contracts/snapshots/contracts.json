@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "productVersion": "0.0.1",
+  "sourceRevision": "6a609fae10508b17980bff8b3c2c2d462aba192a",
+  "generatedAt": "2026-11-29T09:12:42.784Z",
+  "contracts": {
+    "runtime": {
+      "node": {
+        "requirement": ">=24.0.0",
+        "source": "package.json#engines.node"
+      },
+      "packageManager": {
+        "requirement": "pnpm@12.16.1",
+        "source": "package.json#packageManager"
+      },
+      "database": {
+        "requirement": "PostgreSQL",
+        "source": "compose.yaml"
+      },
+      "backgroundJobs": {
+        "requirement": "job drain worker",
+        "source": "package.json#scripts.jobs:dev"
+      }
+    },
+    "deployment": {
+      "productionEntry": {
+        "value": "deploy/compose-prod.sh",
+        "description": "Production Compose wrapper"
+      },
+      "productionFiles": {
+        "value": [
+          "compose.yaml",
+          "compose.prod.yaml"
+        ],
+        "description": "Base production Compose files"
+      },
+      "backupEntry": {
+        "value": "deploy/backup/backup.sh",
+        "description": "Backup and dump entry point"
+      }
+    },
+    "configuration": {
+      "site.languages": {
+        "default": [
+          "en",
+          "zh-cn",
+          "ja"
+        ],
+        "description": "Enabled content languages",
+        "surface": "admin/settings/site"
+      },
+      "site.default_lang": {
+        "default": "en",
+        "description": "Default content language",
+        "surface": "admin/settings/site"
+      },
+      "site.timezone": {
+        "default": "UTC",
+        "description": "IANA timezone for scheduling and dates",
+        "surface": "admin/settings/site"
+      },
+      "notes.gate": {
+        "default": {
+          "ttlDays": 30
+        },
+        "description": "Locked-note unlock cookie lifetime",
+        "surface": "admin/settings/content"
+      },
+      "comments.enabled": {
+        "default": true,
+        "description": "Allow new comments site-wide",
+        "surface": "admin/settings/content"
+      },
+      "presence.enabled": {
+        "default": true,
+        "description": "Enable presence heartbeats and reader widgets",
+        "surface": "admin/settings/site"
+      },
+      "presence.readerDots": {
+        "default": false,
+        "description": "Show individual reader position dots",
+        "surface": "admin/settings/site"
+      },
+      "projects.sync_targets": {
+        "default": [],
+        "description": "Public repository sync accounts",
+        "surface": "admin/settings/integrations"
+      }
+    }
+  },
+  "digest": "sha256:644d9ad29579b7c91da2a4cde47117baaed56f2e94b7710b6bd3df4ac2b87fb5"
+}

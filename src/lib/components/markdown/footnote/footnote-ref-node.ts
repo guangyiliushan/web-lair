@@ -33,13 +33,19 @@ export class FootnoteRefNode extends TextNode {
 	createDOM(config: EditorConfig): HTMLElement {
 		const dom = super.createDOM(config);
 		addClassNamesToElement(dom, 'rich-editor-footnote-ref');
+		dom.setAttribute('data-footnote-label', this.getLabel());
 		return dom;
 	}
 
 	updateDOM(prev: this, dom: HTMLElement, config: EditorConfig): boolean {
 		const updated = super.updateDOM(prev, dom, config);
 		addClassNamesToElement(dom, 'rich-editor-footnote-ref');
+		dom.setAttribute('data-footnote-label', this.getLabel());
 		return updated;
+	}
+
+	getLabel(): string {
+		return /^\[\^([^\]]+)\]$/.exec(this.getTextContent())?.[1] ?? this.getTextContent();
 	}
 
 	static importDOM(): DOMConversionMap | null {

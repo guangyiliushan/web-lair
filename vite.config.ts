@@ -200,7 +200,27 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					// The registry loader test runs in `jobs-isolated` below: its
+					// dynamic imports are too slow to share a worker with this suite.
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/lib/server/jobs/registry.test.ts']
+				}
+			},
+			{
+				// Isolation without a second config file: the
+				// loader test imports every builtin through Vite's module runner, and
+				// under the full suite that import competes with hundreds of other
+				// files. Its own project gets a worker to itself, and the 60 s
+				// contract in the test file stays the budget - not a raised ceiling.
+				// Run it after the main suite: `pnpm test` chains it, CI runs it as
+				// its own step. `fileParallelism: false` keeps even this project's
+				// single file off anyone else's workers.
+				extends: true,
+				test: {
+					name: 'jobs-isolated',
+					environment: 'node',
+					include: ['src/lib/server/jobs/registry.test.ts'],
+					fileParallelism: false,
+					maxWorkers: 1
 				}
 			},
 			{

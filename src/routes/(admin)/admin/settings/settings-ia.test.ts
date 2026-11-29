@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_SECTIONS } from '$lib/server/settings/tiers';
+import { readLocaleMessages } from '$lib/i18n/messages-files';
 
 /**
  * The final eight-page IA is complete in code and copy. The settings shell is the
@@ -29,9 +30,7 @@ const SECTIONS = [
 
 const MESSAGES = LOCALES.map((locale) => ({
 	locale,
-	messages: JSON.parse(
-		readFileSync(new URL(`../../../../../messages/${locale}.json`, import.meta.url), 'utf8')
-	) as Record<string, string>
+	messages: readLocaleMessages(locale) as Record<string, string>
 }));
 
 describe('final eight-page IA', () => {

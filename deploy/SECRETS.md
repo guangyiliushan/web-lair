@@ -17,6 +17,19 @@
 | Database dumps                                 | restic data repository (encrypted)                                                                                             | restic password holder                                              | offline copy of the DB                                                                       |
 | Config backup                                  | restic config repository, different password                                                                                   | config-repo password holder                                         | `.env`: DB password, auth secret, master keyring                                             |
 
+### What the installer generates and what it does not
+
+`deploy/secret-inventory.json` is the machine-readable boundary. `secrets` lists
+the values `deploy/bootstrap-secrets.sh` generates (`.env` and
+`deploy/backup.env`, mode 600); `unmanagedSecrets` names every other sensitive
+contract variable the operator supplies — SMTP/Bark/OAuth tokens, S3 and
+repository credentials, healthchecks.io URLs — so nothing sensitive sits
+silently outside the inventory. A contract variable flagged `sensitive` is
+either generated or listed unmanaged, never neither; the rule is enforced by
+`src/lib/server/contract/env-consumers.test.ts`. The database password is the
+one generated value with two targets — `.env` and `deploy/backup.env` (the
+backup hook's `pg_dump` credential) — and bootstrap keeps the copies equal.
+
 ## 2. Adversaries and what each control buys
 
 | #   | Adversary / scenario                                                      | Control                                                                                                                                | What it buys                                                                                                                                                       | What it does **not** buy                                                                                                                                                                                                  |

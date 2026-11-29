@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"quotes_back": "引用へ戻る",
+	"quotes_empty": "まだ引用はありません。",
+	"quotes_title": "引用"
+}

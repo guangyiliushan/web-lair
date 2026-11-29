@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CommentsSection, SegmentCommentLayer } from '$lib/components/comments';
+	import { TranslationMenu } from '$lib/components/content';
 	import { MarkdownRenderer } from '$lib/components/markdown';
 	import { ContentPresence } from '$lib/components/presence';
 	import { SeoHead } from '$lib/components/seo';
@@ -49,13 +50,18 @@
 </script>
 
 <svelte:head>
-	<title>{data.note.title}</title>
 	{#if gateClosed}
 		<meta name="robots" content="noindex" />
 	{/if}
 </svelte:head>
 
-<SeoHead path={data.seo.path} alternates={data.seo.alternates} />
+<SeoHead
+	path={data.seo.path}
+	alternates={data.seo.alternates}
+	title={data.note.title}
+	image={data.seo.image}
+	imageAlt={data.seo.imageAlt}
+/>
 
 <article class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<header class="relative border-b border-border/50 pb-6">
@@ -93,6 +99,16 @@
 					<a href={localizeHref(`/notes/topics/${data.note.topic.slug}`)} class="text-primary">
 						{data.note.topic.name}
 					</a>
+				{/if}
+				<!-- Only a real family offers a switch: a single-language note keeps
+				     the header clean, exactly like the posts surface. -->
+				{#if data.translations.length > 1}
+					<span class="text-muted-foreground/40">·</span>
+					<TranslationMenu
+						translations={data.translations}
+						current={data.note.lang}
+						testId="note-translation"
+					/>
 				{/if}
 				{#key data.note.id}
 					<span class="ml-auto">
@@ -134,6 +150,18 @@
 			</form>
 		</section>
 	{:else}
+		{#if data.note.coverImage}
+			<figure class="mt-8 overflow-hidden rounded-xl border border-border/40">
+				<img
+					src={data.note.coverImage}
+					alt={data.note.coverAlt ?? ''}
+					class="aspect-video w-full object-cover"
+					loading="eager"
+					fetchpriority="high"
+					decoding="async"
+				/>
+			</figure>
+		{/if}
 		<div class="mt-8" bind:this={articleHost}>
 			<MarkdownRenderer html={data.html} prose />
 		</div>

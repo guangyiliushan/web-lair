@@ -1,7 +1,6 @@
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
-import * as schema from '../src/lib/server/db/schema';
 import { files } from '../src/lib/server/db/content';
 import { variantKeyFor } from '../src/lib/media/keys';
 import { activeStorage } from './lib/active-storage';
@@ -28,7 +27,7 @@ const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
 const limit = limitArg ? Math.max(1, Number(limitArg.slice('--limit='.length))) : null;
 
 const sql = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 // Variants are written to the ACTIVE provider.
 const storage = await activeStorage(db);
 

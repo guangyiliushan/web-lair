@@ -1,0 +1,10 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"ai_disclosure_ai_full": "AI-generated",
+	"ai_disclosure_assist": "AI-assisted writing",
+	"ai_disclosure_intro": "Some writing on this site may use AI. The marker in the article header shows the stated level of AI involvement.",
+	"ai_disclosure_link": "AI labels",
+	"ai_disclosure_mostly_ai": "Mostly AI-generated",
+	"ai_disclosure_policy": "Labels are declared by the author. The per-call record stays in the admin ledger and is not exported with the article.",
+	"ai_disclosure_title": "About AI labels"
+}

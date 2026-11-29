@@ -7,6 +7,7 @@ import { notes } from '$lib/server/db/content';
 import { getOption } from '$lib/server/config/options-registry';
 import { feedableNoteCondition } from '$lib/server/services/note-visibility';
 import { getPublicOrigin } from '$lib/server/origin';
+import { isSafeCoverUrl } from '$lib/utils/excerpt';
 import type { RequestHandler } from './$types';
 
 function localeFromPath(pathname: string): (typeof locales)[number] | null {
@@ -31,6 +32,7 @@ export const GET: RequestHandler = async ({ url, params }) => {
 		.select({
 			title: notes.title,
 			content: notes.content,
+			coverImage: notes.coverImage,
 			publishedAt: notes.publishedAt,
 			updatedAt: notes.updatedAt
 		})
@@ -42,11 +44,18 @@ export const GET: RequestHandler = async ({ url, params }) => {
 	if (!row) error(404, 'Not found');
 	const origin = getPublicOrigin() ?? url.origin;
 	const canonical = `${origin}${localizeHref(`/notes/${params.slug}`, { locale: lang })}`;
+	const cover =
+		row.coverImage && isSafeCoverUrl(row.coverImage)
+			? /^https?:\/\//i.test(row.coverImage)
+				? row.coverImage
+				: `${origin}${row.coverImage}`
+			: null;
 	const body = [
 		'---',
 		`title: ${yaml(row.title)}`,
 		`lang: ${yaml(lang)}`,
 		`canonical: ${yaml(canonical)}`,
+		...(cover ? [`cover: ${yaml(cover)}`] : []),
 		...(row.publishedAt ? [`published: ${yaml(row.publishedAt.toISOString())}`] : []),
 		...(row.updatedAt ? [`updated: ${yaml(row.updatedAt.toISOString())}`] : []),
 		'---',

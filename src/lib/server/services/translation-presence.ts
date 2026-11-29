@@ -9,13 +9,14 @@ import { drafts, notes, posts } from '$lib/server/db/content';
  * by a failed generation must not block a retry.
  */
 export type TranslationPresenceEntry = {
-	postId: string;
+	/** The row behind the language: a post id or a note id. */
+	targetId: string;
 	status: 'draft' | 'private' | 'scheduled' | 'published' | 'trash';
 	hasContent: boolean;
 };
 
 type PresenceRow = {
-	postId: string;
+	targetId: string;
 	lang: string;
 	status: string;
 	content: string | null;
@@ -34,7 +35,7 @@ async function presenceRows(sourceType: 'post' | 'note', group: string): Promise
 	if (sourceType === 'post') {
 		return db
 			.select({
-				postId: posts.id,
+				targetId: posts.id,
 				lang: posts.lang,
 				status: posts.status,
 				content: posts.content,
@@ -46,7 +47,7 @@ async function presenceRows(sourceType: 'post' | 'note', group: string): Promise
 	}
 	return db
 		.select({
-			postId: notes.id,
+			targetId: notes.id,
 			lang: notes.lang,
 			status: notes.status,
 			content: notes.content,
@@ -65,7 +66,7 @@ export async function translationPresenceForGroup(
 	const presence: Record<string, TranslationPresenceEntry> = {};
 	for (const row of rows) {
 		presence[row.lang] = {
-			postId: row.postId,
+			targetId: row.targetId,
 			status: row.status as TranslationPresenceEntry['status'],
 			hasContent: hasText(row.content) || hasText(row.draftContent)
 		};

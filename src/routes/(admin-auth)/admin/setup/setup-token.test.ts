@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({
 	recordActivity: vi.fn(async () => undefined),
 	signUpEmail: vi.fn(async () => ({ user: { id: 'user-1' } })),
 	signInEmail: vi.fn(async () => ({ token: null })),
-	claimOwner: vi.fn(async () => true)
+	claimOwner: vi.fn(async () => true),
+	getAdminConfig: vi.fn()
 }));
 
 vi.mock('$lib/server/db', () => ({
@@ -38,12 +39,7 @@ vi.mock('$lib/server/auth', () => ({
 vi.mock('$lib/server/audit', () => ({ recordActivity: state.recordActivity }));
 vi.mock('$lib/server/config/admin', () => ({
 	ADMIN_HOME_PATH: '/admin/dashboard',
-	getAdminConfig: () => ({
-		setupToken: 'setup-token-0123456789',
-		loginPath: '/admin/login',
-		loginSlug: 'login',
-		twoFactorPath: '/admin/two-factor'
-	})
+	getAdminConfig: state.getAdminConfig
 }));
 vi.mock('$lib/server/auth/owner', () => ({
 	hasAnyAdminAccount: vi.fn(async () => state.hasAdmin),
@@ -79,6 +75,13 @@ beforeEach(() => {
 	state.activityRows = [];
 	state.hasAdmin = false;
 	vi.clearAllMocks();
+	state.getAdminConfig.mockImplementation(() => ({
+		setupToken: 'setup-token-0123456789',
+		setupTokenSource: 'env',
+		loginPath: '/admin/login',
+		loginSlug: 'login',
+		twoFactorPath: '/admin/two-factor'
+	}));
 });
 
 describe('one-time setup token', () => {
@@ -94,6 +97,24 @@ describe('one-time setup token', () => {
 			actions as never as Record<string, (event: never) => Promise<unknown>>
 		).setup(setupEvent(VALID_FORM) as never)) as { status: number };
 		expect(result).toMatchObject({ status: 403 });
+		expect(state.signUpEmail).not.toHaveBeenCalled();
+	});
+
+	it('closes at the marker before any token source is read', async () => {
+		// A consumed bootstrap wins over the token: the form value is empty and
+		// the config reader is never called, so neither an env value nor a
+		// leftover mounted secret can reopen /admin/setup.
+		state.activityRows = [{ id: 'activity-1' }];
+		const result = (await (
+			actions as never as Record<string, (event: never) => Promise<unknown>>
+		).setup(setupEvent({ ...VALID_FORM, setupToken: '' }) as never)) as {
+			status: number;
+			data: { message: string };
+		};
+
+		expect(result.status).toBe(403);
+		expect(result.data.message).toContain('already been completed');
+		expect(state.getAdminConfig).not.toHaveBeenCalled();
 		expect(state.signUpEmail).not.toHaveBeenCalled();
 	});
 

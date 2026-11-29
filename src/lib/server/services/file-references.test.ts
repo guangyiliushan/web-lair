@@ -93,6 +93,18 @@ import { keysFromContent, syncFileReferences, type RefsExecutor } from './file-r
 
 const dialect = new PgDialect();
 const render = (cond: unknown) => dialect.sqlToQuery(cond as SQL);
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * `and()` changed rendering in drizzle v1: v0 emitted `(a and b)`, v1 emits
+ * `((a) and (b))`. Both are the same conjunction, so pin the operands (column,
+ * operator, param) in source order joined by `and` instead of the paren style;
+ * a dropped or reordered operand still fails.
+ */
+const expectConjunction = (rendered: { sql: string }, operands: string[]) => {
+	const pattern = operands.map(escapeRe).join('\\)*\\s+and\\s+\\(*');
+	expect(rendered.sql).toMatch(new RegExp(`^\\(*${pattern}\\)*$`));
+};
 const KEY = `ab/${'a'.repeat(64)}.png`;
 const OTHER_KEY = `cd/${'b'.repeat(64)}.jpg`;
 
@@ -149,9 +161,10 @@ describe('syncFileReferences', () => {
 		// walk through: existing refs are read for THIS target only, and the
 		// resolve is by object_key.
 		const existingWhere = render(state.selectWheres[0]);
-		expect(existingWhere.sql).toBe(
-			'("file_references"."ref_type" = $1 and "file_references"."ref_id" = $2)'
-		);
+		expectConjunction(existingWhere, [
+			'"file_references"."ref_type" = $1',
+			'"file_references"."ref_id" = $2'
+		]);
 		expect(existingWhere.params).toEqual(['post', 'post-1']);
 		const resolveWhere = render(state.selectWheres[1]);
 		expect(resolveWhere.sql).toBe('"files"."object_key" in ($1)');
@@ -171,16 +184,18 @@ describe('syncFileReferences', () => {
 		expect(state.locks).toEqual(['no key update']);
 		expect(state.deletes).toHaveLength(1);
 		const del = render(state.deletes[0].where);
-		expect(del.sql).toBe(
-			'("file_references"."ref_type" = $1 and "file_references"."ref_id" = $2 and "file_references"."file_id" in ($3))'
-		);
+		expectConjunction(del, [
+			'"file_references"."ref_type" = $1',
+			'"file_references"."ref_id" = $2',
+			'"file_references"."file_id" in ($3)'
+		]);
 		expect(del.params).toEqual(['post', 'post-1', 'file-1']);
 		expect(state.updates).toHaveLength(1);
 		expect(state.updates[0].values.status).toBe('detached');
 		const anchor = render(state.updates[0].values.detachedAt as unknown as SQL);
 		expect(anchor.sql).toBe('now()');
 		const upd = render(state.updates[0].where);
-		expect(upd.sql).toBe('("files"."id" in ($1) and "files"."status" = $2)');
+		expectConjunction(upd, ['"files"."id" in ($1)', '"files"."status" = $2']);
 		expect(upd.params).toEqual(['file-1', 'attached']);
 		// Query scopes: both the candidate lock and the remaining-refs
 		// snapshot target the removed ids on the right tables.
@@ -237,7 +252,7 @@ describe('syncFileReferences', () => {
 		expect(del.params).toEqual(['post', 'post-1', 'file-1', 'file-2']);
 		expect(state.updates).toHaveLength(1);
 		const upd = render(state.updates[0].where);
-		expect(upd.sql).toBe('("files"."id" in ($1) and "files"."status" = $2)');
+		expectConjunction(upd, ['"files"."id" in ($1)', '"files"."status" = $2']);
 		expect(upd.params).toEqual(['file-2', 'attached']);
 		expect(state.selectQueue).toHaveLength(0);
 	});

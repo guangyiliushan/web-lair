@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { deliverNotification } from './delivery';
 import type { JobsDb } from '../jobs/types';
 import type { AdapterResult } from './adapters/types';
+import type { BarkAdapterDeps } from './adapters/bark';
+import type { SecretDb } from '../secrets/resolver';
 
 /**
  * Delivery loop teeth: the claim hands back one due row, the
@@ -24,7 +26,9 @@ function fakeDeliveryDb(options: {
 }) {
 	const state = {
 		updates: [] as Array<Record<string, unknown>>,
-		selects: 0
+		selects: 0,
+		nestedTransactions: 0,
+		savepointSelects: 0
 	};
 	const chain = (result: unknown[]) => {
 		const promise = Promise.resolve(result);
@@ -39,25 +43,33 @@ function fakeDeliveryDb(options: {
 		);
 		return node;
 	};
-	const tx = {
+	const makeTx = (isSavepoint: boolean) => ({
 		select: () => {
 			state.selects += 1;
+			if (isSavepoint) state.savepointSelects += 1;
 			// Odd calls are the claim; the email path's owner lookup is even.
 			const isClaim = state.selects % 2 === 1 || !options.ownerEmail;
 			if (!isClaim && options.ownerLookupError) throw new Error('user table unavailable');
 			const rows = isClaim ? (options.claims.shift() ?? []) : [{ email: options.ownerEmail }];
 			return chain(rows);
 		},
-		// Nested transaction = SAVEPOINT; the owner lookup runs inside one so a
-		// failing `user` read cannot poison the claim transaction.
-		transaction: async <T>(fn: (client: unknown) => Promise<T>): Promise<T> => fn(tx),
+		// Nested transaction = SAVEPOINT; the owner lookup and the Bark key
+		// resolution run inside one so a failing read cannot poison the claim
+		// transaction. The nested client is DISTINCT so a test can assert a
+		// read went through a savepoint (real PG aborts are not reproducible
+		// in this harness).
+		transaction: async <T>(fn: (client: unknown) => Promise<T>): Promise<T> => {
+			state.nestedTransactions += 1;
+			return fn(makeTx(true));
+		},
 		update: () => ({
 			set: (values: Record<string, unknown>) => {
 				state.updates.push(values);
 				return { where: () => Promise.resolve([]) };
 			}
 		})
-	};
+	});
+	const tx = makeTx(false);
 	const db = {
 		transaction: async <T>(fn: (client: unknown) => Promise<T>): Promise<T> => fn(tx)
 	} as unknown as JobsDb;
@@ -165,6 +177,26 @@ describe('deliverNotification', () => {
 		expect(outcome).toBe('retried');
 		expect(state.updates[0].status).toBe('queued');
 		expect(String(state.updates[0].error)).not.toContain('secret-key');
+	});
+
+	it('resolves the Bark device key through a nested transaction (savepoint)', async () => {
+		const { db, state } = fakeDeliveryDb({ claims: [[barkRow()]] });
+		// The real adapter resolves the key through the `db` seam on every
+		// send. The read must go through a nested transaction so a store
+		// failure (relation missing pre-migration, permission denied) rolls
+		// back to its savepoint instead of aborting the claim transaction
+		// and wedging finalize's UPDATE. The mock harness cannot reproduce a
+		// real PG abort (25P02), so this asserts the savepoint plumbing.
+		const sendBark = vi.fn(async (_payload: unknown, barkDeps?: BarkAdapterDeps) => {
+			const store = barkDeps?.db as SecretDb;
+			await store.select({}).from({}).where({}).limit(1);
+			return ok;
+		});
+		const outcome = await deliverNotification(db, { ...deps(), sendBark });
+		expect(outcome).toBe('sent');
+		expect(state.nestedTransactions).toBe(1);
+		expect(state.savepointSelects).toBe(1);
+		expect(state.updates[0]).toMatchObject({ status: 'sent' });
 	});
 
 	it('delivers email to the owner address resolved in the same transaction', async () => {

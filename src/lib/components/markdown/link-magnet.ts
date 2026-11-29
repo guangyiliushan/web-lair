@@ -10,9 +10,13 @@
 // prefers-reduced-motion disables the motion in CSS. Deliberately not
 // attached inside the Lexical editor: editor-side text geometry must stay
 // stable (zero-offset rule) — link interactions there use LinkHoverEditor.
+import { TWEET_CARD_MOUNT_CLASS } from '$lib/components/markdown/embed/tweet-card-mount';
 import { EMBED_MOUNT_CLASS } from '$lib/components/markdown/embed/mount-class';
+import { LINK_CARD_MOUNT_CLASS } from '$lib/components/markdown/link-card/placeholder';
 
 const MAGNET_SELECTOR = 'a[href^="http"]';
+/** Card internals keep their own hover treatment. */
+const CARD_MOUNT_SELECTOR = `.${EMBED_MOUNT_CLASS}, .${LINK_CARD_MOUNT_CLASS}, .${TWEET_CARD_MOUNT_CLASS}`;
 
 export function attachMagnetLinks(container: HTMLElement): () => void {
 	let current: HTMLAnchorElement | null = null;
@@ -29,7 +33,7 @@ export function attachMagnetLinks(container: HTMLElement): () => void {
 		const target = (event.target as HTMLElement | null)?.closest?.(
 			MAGNET_SELECTOR
 		) as HTMLAnchorElement | null;
-		if (!target || target.closest(`.${EMBED_MOUNT_CLASS}`)) {
+		if (!target || target.closest(CARD_MOUNT_SELECTOR)) {
 			clearStamp();
 			return;
 		}

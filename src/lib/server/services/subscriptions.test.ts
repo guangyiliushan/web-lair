@@ -16,12 +16,16 @@ const { dbStub, envStub, suppressionMocks } = vi.hoisted(() => ({
 	envStub: {} as Record<string, string | undefined>,
 	suppressionMocks: {
 		suppressionReason: vi.fn(),
+		suppressionHashes: vi.fn(),
 		suppress: vi.fn(),
 		liftUnsubscribedSuppression: vi.fn()
 	}
 }));
 vi.mock('$lib/server/db', () => ({ db: dbStub }));
-vi.mock('$lib/server/db/system', () => ({ subscriptions: {}, emailSuppressions: {} }));
+vi.mock('$lib/server/db/system', () => ({
+	subscriptions: { tokenHash: 'token_hash', unsubscribeHash: 'unsubscribe_hash' },
+	emailSuppressions: {}
+}));
 vi.mock('$env/dynamic/private', () => ({ env: envStub }));
 vi.mock('./suppressions', () => suppressionMocks);
 // The service builds predicates only; the chain stubs ignore their arguments.
@@ -31,7 +35,13 @@ vi.mock('drizzle-orm', () => ({
 	or: (...parts: unknown[]) => ({ op: 'or', parts }),
 	ne: (column: unknown, value: unknown) => ({ op: 'ne', column, value }),
 	gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
-	isNull: (column: unknown) => ({ op: 'isNull', column })
+	isNull: (column: unknown) => ({ op: 'isNull', column }),
+	sql: Object.assign(
+		(strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+		{
+			join: (parts: unknown[], separator: unknown) => ({ op: 'sql.join', parts, separator })
+		}
+	)
 }));
 
 import {
@@ -41,13 +51,17 @@ import {
 	isSubscriptionToken,
 	normalizeEmail,
 	requestSubscription,
+	restoreSubscription,
 	subscribeAddressKey,
 	subscriptionByToken,
+	subscriptionByUnsubscribeToken,
 	subscriptionTokenTtlMs,
-	unsubscribe
+	unsubscribe,
+	unsubscribeTokenFor
 } from './subscriptions';
 import {
 	deriveSubscriptionToken,
+	deriveUnsubscribeToken,
 	hashSubscriptionToken,
 	newSubscriptionNonce
 } from './subscription-token';
@@ -157,6 +171,8 @@ beforeEach(() => {
 	dbStub.transaction.mockImplementation(async (fn: (tx: typeof dbStub) => unknown) => fn(txStub));
 	suppressionMocks.suppressionReason.mockReset();
 	suppressionMocks.suppressionReason.mockResolvedValue(null);
+	suppressionMocks.suppressionHashes.mockReset();
+	suppressionMocks.suppressionHashes.mockReturnValue([{ version: 1, hash: 'hash-reader' }]);
 	suppressionMocks.suppress.mockReset();
 	suppressionMocks.suppress.mockResolvedValue(undefined);
 	suppressionMocks.liftUnsubscribedSuppression.mockReset();
@@ -167,32 +183,79 @@ beforeEach(() => {
 
 describe('subscription transitions (stubbed db)', () => {
 	const TOKEN = 'a'.repeat(43);
+	/** A row the pre-read sees as confirmable: pending and inside the TTL. */
+	const pendingRow = { email: 'a@b.c', status: 'pending', updatedAt: new Date() };
 
 	it('confirm reports the state a zero-row update actually left behind', async () => {
+		// The pre-read sees a pending row, but the guarded write loses to a
+		// concurrent unsubscribe: the reported outcome comes from the re-read.
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
 		dbStub.update.mockReturnValueOnce(updateRows([]));
 		dbStub.select.mockReturnValueOnce(
 			selectRows([{ id: 's1', status: 'unsubscribed', email: 'a@b.c' }])
 		);
 		expect(await confirmSubscription(TOKEN)).toBe('unsubscribed');
 
-		dbStub.update.mockReturnValueOnce(updateRows([]));
 		dbStub.select.mockReturnValueOnce(selectRows([]));
 		dbStub.select.mockReturnValueOnce(selectRows([]));
 		expect(await confirmSubscription(TOKEN)).toBe('invalid');
 	});
 
 	it('confirm reports subscribed only when a row was written', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
 		dbStub.update.mockReturnValueOnce(updateRows([{ id: 1 }]));
 		expect(await confirmSubscription(TOKEN)).toBe('subscribed');
 	});
 
 	it('confirm lifts a soft suppression when the write returns the address', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
 		dbStub.update.mockReturnValueOnce(updateRows([{ id: 1, email: 'reader@example.com' }]));
 		expect(await confirmSubscription(TOKEN)).toBe('subscribed');
 		expect(suppressionMocks.liftUnsubscribedSuppression).toHaveBeenCalledWith(
 			'reader@example.com',
 			txStub
 		);
+	});
+
+	it('refuses a pending link whose address hard-bounced after the mail went out (F-07)', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
+		suppressionMocks.suppressionReason.mockResolvedValueOnce('bounced');
+
+		expect(await confirmSubscription(TOKEN)).toBe('blocked');
+		// Blocked means blocked: no write, no suppression lift.
+		expect(dbStub.update).not.toHaveBeenCalled();
+		expect(suppressionMocks.liftUnsubscribedSuppression).not.toHaveBeenCalled();
+		// The check runs on the transaction handle, so the read sees the same
+		// snapshot the write would.
+		expect(suppressionMocks.suppressionReason).toHaveBeenCalledWith('a@b.c', txStub);
+	});
+
+	it('reports blocked when the in-update guard wins over a stale pre-read', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
+		// The pre-read misses the bounce; the UPDATE's NOT EXISTS guard sees it
+		// (zero rows) and the post-read classifies the loss as blocked.
+		suppressionMocks.suppressionReason.mockResolvedValueOnce(null).mockResolvedValueOnce('bounced');
+		dbStub.update.mockReturnValueOnce(updateRows([]));
+
+		expect(await confirmSubscription(TOKEN)).toBe('blocked');
+		expect(suppressionMocks.suppressionReason).toHaveBeenCalledTimes(2);
+	});
+
+	it('refuses a pending link after a spam complaint', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
+		suppressionMocks.suppressionReason.mockResolvedValueOnce('complained');
+
+		expect(await confirmSubscription(TOKEN)).toBe('blocked');
+		expect(dbStub.update).not.toHaveBeenCalled();
+	});
+
+	it('still confirms over a soft unsubscribe record (the click is the new consent)', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([pendingRow]));
+		suppressionMocks.suppressionReason.mockResolvedValueOnce('unsubscribed');
+		dbStub.update.mockReturnValueOnce(updateRows([{ id: 1, email: 'a@b.c' }]));
+
+		expect(await confirmSubscription(TOKEN)).toBe('subscribed');
+		expect(suppressionMocks.liftUnsubscribedSuppression).toHaveBeenCalledWith('a@b.c', txStub);
 	});
 
 	it('unsubscribe deletes a pending row and records the suppression in one transaction', async () => {
@@ -338,6 +401,21 @@ describe('token lookups (F-13)', () => {
 		});
 	});
 
+	it('accepts a stable unsubscribe token across both hash columns', async () => {
+		const stable = 'b'.repeat(43);
+		const capture = selectCapture([
+			{ id: 's1', status: 'subscribed', email: 'a@b.c', updatedAt: new Date() }
+		]);
+		dbStub.select.mockReturnValueOnce(capture.chain);
+		expect(await subscriptionByUnsubscribeToken(stable)).toMatchObject({
+			id: 's1',
+			status: 'subscribed'
+		});
+		const predicate = capture.wheres[0] as { op: string; parts: { column: string }[] };
+		expect(predicate.op).toBe('or');
+		expect(predicate.parts.map((part) => part.column)).toEqual(['token_hash', 'unsubscribe_hash']);
+	});
+
 	it('rejects an unknown token with a single failing lookup', async () => {
 		dbStub.select.mockReturnValueOnce(selectRows([]));
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -406,18 +484,17 @@ describe('confirmation token TTL', () => {
 	});
 
 	it('reports expired (not invalid) when the guarded confirm misses on age', async () => {
-		dbStub.update.mockReturnValueOnce(updateRows([]));
-		dbStub.select.mockReturnValueOnce(
-			selectRows([
-				{
-					status: 'pending',
-					email: 'a@b.c',
-					token: TTL_TOKEN,
-					updatedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
-				}
-			])
-		);
+		const staleRow = {
+			status: 'pending',
+			email: 'a@b.c',
+			token: TTL_TOKEN,
+			updatedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+		};
+		// The pre-read already refuses a stale row; the re-read names the reason.
+		dbStub.select.mockReturnValueOnce(selectRows([staleRow]));
+		dbStub.select.mockReturnValueOnce(selectRows([staleRow]));
 		expect(await confirmSubscription(TTL_TOKEN)).toBe('expired');
+		expect(dbStub.update).not.toHaveBeenCalled();
 	});
 
 	it('a resubmit rotates a stale pending row and sends a fresh link', async () => {
@@ -443,6 +520,129 @@ describe('confirmation token TTL', () => {
 	});
 });
 
+describe('cooldown, rollback and discard (F-04)', () => {
+	const TOKEN = 'a'.repeat(43);
+
+	it('keeps the mailed link and sends nothing inside the 15-minute cooldown', async () => {
+		const nonce = 'p'.repeat(43);
+		dbStub.select.mockReturnValueOnce(
+			selectRows([
+				{
+					id: 1,
+					status: 'pending',
+					tokenNonce: nonce,
+					tokenHash: 'c'.repeat(64),
+					unsubscribeNonce: 'u'.repeat(43),
+					updatedAt: new Date(Date.now() - 5 * 60 * 1000)
+				}
+			])
+		);
+
+		const outcome = await requestSubscription({ email: 'a@b.c', lang: 'en', source: 'footer' });
+		if (outcome.kind !== 'pending') throw new Error('expected pending');
+
+		expect(outcome.send).toBe(false);
+		// The same link the address already holds, re-derived from the nonce.
+		expect(outcome.token).toBe(deriveSubscriptionToken(nonce, Buffer.from(TOKEN_SECRET, 'base64')));
+		// No rotation, no second insert.
+		expect(dbStub.update).not.toHaveBeenCalled();
+		expect(dbStub.insert).not.toHaveBeenCalled();
+	});
+
+	it('rotates and mails once the cooldown has elapsed', async () => {
+		dbStub.select.mockReturnValueOnce(
+			selectRows([
+				{
+					id: 1,
+					status: 'pending',
+					tokenNonce: 'p'.repeat(43),
+					tokenHash: 'c'.repeat(64),
+					lang: 'en',
+					source: 'footer',
+					verifiedAt: null,
+					unsubscribedAt: null,
+					updatedAt: new Date(Date.now() - 16 * 60 * 1000)
+				}
+			])
+		);
+		dbStub.update.mockReturnValueOnce(updateRows([{ id: 1 }]));
+
+		const outcome = await requestSubscription({ email: 'a@b.c', lang: 'en', source: 'footer' });
+		if (outcome.kind !== 'pending') throw new Error('expected pending');
+		expect(outcome.send).toBe(true);
+		expect(outcome.token).not.toBe(
+			deriveSubscriptionToken('p'.repeat(43), Buffer.from(TOKEN_SECRET, 'base64'))
+		);
+	});
+
+	it('restores the full previous row when a failed send rolls back', async () => {
+		const sets: unknown[] = [];
+		const wheres: unknown[] = [];
+		dbStub.update.mockReturnValueOnce({
+			set: (values: unknown) => {
+				sets.push(values);
+				return {
+					where: async (predicate: unknown) => {
+						wheres.push(predicate);
+					}
+				};
+			}
+		});
+		const previous = {
+			status: 'subscribed' as const,
+			tokenNonce: 'p'.repeat(43),
+			tokenHash: 'c'.repeat(64),
+			unsubscribeNonce: null,
+			unsubscribeHash: null,
+			lang: 'en' as const,
+			source: 'footer',
+			consentVersion: '2026-10-v1',
+			verifiedAt: new Date('2026-01-01T00:00:00Z'),
+			unsubscribedAt: null,
+			updatedAt: new Date('2026-02-01T00:00:00Z')
+		};
+
+		await restoreSubscription(TOKEN, previous);
+
+		expect(sets[0]).toMatchObject({
+			status: 'subscribed',
+			tokenNonce: previous.tokenNonce,
+			tokenHash: previous.tokenHash,
+			verifiedAt: previous.verifiedAt,
+			updatedAt: previous.updatedAt
+		});
+		// Token-guarded and pending-only: a confirm that landed in between wins.
+		const guard = wheres[0] as { op: string; parts: unknown[] };
+		expect(guard.op).toBe('and');
+		expect(guard.parts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ op: 'eq', value: hashSubscriptionToken(TOKEN) }),
+				expect.objectContaining({ op: 'eq', value: 'pending' })
+			])
+		);
+	});
+
+	it('discards only a pending row through the hashed token', async () => {
+		const wheres: unknown[] = [];
+		dbStub.delete.mockReturnValueOnce({
+			where: async (predicate: unknown) => {
+				wheres.push(predicate);
+			}
+		});
+
+		await discardPendingToken(TOKEN);
+
+		const guard = wheres[0] as { op: string; parts: unknown[] };
+		expect(guard.op).toBe('and');
+		expect(guard.parts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ op: 'eq', value: hashSubscriptionToken(TOKEN) }),
+				expect.objectContaining({ op: 'eq', value: 'pending' })
+			])
+		);
+	});
+});
+
 describe('addressed subscribe cap', () => {
 	it('returns null without a key (explicit degradation, no plaintext bucket)', () => {
 		delete envStub.SUBSCRIBE_HMAC_KEY;
@@ -461,5 +661,180 @@ describe('addressed subscribe cap', () => {
 
 		envStub.SUBSCRIBE_HMAC_KEY = Buffer.alloc(32, 9).toString('base64');
 		expect(subscribeAddressKey('reader@example.com')).not.toBe(first);
+	});
+});
+
+describe('stable unsubscribe token (F-05)', () => {
+	const KEY = () => Buffer.from(TOKEN_SECRET, 'base64');
+	const stale = () => new Date(Date.now() - 60 * 60 * 1000);
+
+	function updateCapture(rows: unknown[]) {
+		const sets: unknown[] = [];
+		const wheres: unknown[] = [];
+		return {
+			sets,
+			wheres,
+			chain: {
+				set: (values: unknown) => {
+					sets.push(values);
+					return {
+						where: (predicate: unknown) => {
+							wheres.push(predicate);
+							return { returning: async () => rows };
+						}
+					};
+				}
+			}
+		};
+	}
+	function deleteCapture(rows: unknown[]) {
+		const wheres: unknown[] = [];
+		return {
+			wheres,
+			chain: {
+				where: (predicate: unknown) => {
+					wheres.push(predicate);
+					return { returning: async () => rows };
+				}
+			}
+		};
+	}
+
+	function existingRow(overrides: Record<string, unknown> = {}) {
+		return {
+			id: 1,
+			status: 'unsubscribed',
+			email: 'a@b.c',
+			tokenNonce: 'p'.repeat(43),
+			tokenHash: 'c'.repeat(64),
+			unsubscribeNonce: null,
+			unsubscribeHash: null,
+			lang: 'en',
+			source: 'footer',
+			consentVersion: '2026-10-v1',
+			verifiedAt: new Date('2026-01-01T00:00:00Z'),
+			unsubscribedAt: new Date('2026-02-01T00:00:00Z'),
+			updatedAt: stale(),
+			...overrides
+		};
+	}
+
+	it('derives a different token than the confirmation link for the same nonce', () => {
+		const nonce = newSubscriptionNonce();
+		const confirmToken = deriveSubscriptionToken(nonce, KEY());
+		const optOutToken = deriveUnsubscribeToken(nonce, KEY());
+		expect(optOutToken).toHaveLength(43);
+		expect(optOutToken).not.toBe(confirmToken);
+		expect(isSubscriptionToken(optOutToken)).toBe(true);
+		// Stable: re-deriving from the stored nonce reproduces the mailed link.
+		expect(unsubscribeTokenFor(nonce)).toBe(optOutToken);
+	});
+
+	it('issues both credentials on a first subscription', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([]));
+		const insertValues = vi.fn(async () => undefined);
+		dbStub.insert.mockReturnValueOnce({ values: insertValues });
+
+		const outcome = await requestSubscription({ email: 'a@b.c', lang: 'en', source: 'footer' });
+		if (outcome.kind !== 'pending') throw new Error('expected pending');
+		expect(outcome.send).toBe(true);
+		expect(outcome.unsubscribeToken).toHaveLength(43);
+		expect(outcome.unsubscribeToken).not.toBe(outcome.token);
+
+		const row = (insertValues.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+		expect(row.unsubscribeNonce).toHaveLength(43);
+		expect(row.unsubscribeHash).toBe(hashSubscriptionToken(outcome.unsubscribeToken!));
+	});
+
+	it('keeps the stored credential across a resubscribe instead of rotating it', async () => {
+		const nonce = 'u'.repeat(43);
+		const stableToken = deriveUnsubscribeToken(nonce, KEY());
+		dbStub.select.mockReturnValueOnce(
+			selectRows([
+				existingRow({
+					unsubscribeNonce: nonce,
+					unsubscribeHash: hashSubscriptionToken(stableToken)
+				})
+			])
+		);
+		const capture = updateCapture([{ id: 1 }]);
+		dbStub.update.mockReturnValueOnce(capture.chain);
+
+		const outcome = await requestSubscription({ email: 'a@b.c', lang: 'en', source: 'footer' });
+		if (outcome.kind !== 'pending') throw new Error('expected pending');
+
+		// Rotating the confirmation token must not touch the opt-out pair.
+		const set = capture.sets[0] as Record<string, unknown>;
+		expect(set).not.toHaveProperty('unsubscribeNonce');
+		expect(set).not.toHaveProperty('unsubscribeHash');
+		expect(outcome.unsubscribeToken).toBe(stableToken);
+		// The rollback payload carries the same pair, so a failed send restores it.
+		expect(outcome.previous).toMatchObject({ unsubscribeNonce: nonce });
+	});
+
+	it('mints a credential for a legacy row that has none, and records null for rollback', async () => {
+		dbStub.select.mockReturnValueOnce(selectRows([existingRow()]));
+		const capture = updateCapture([{ id: 1 }]);
+		dbStub.update.mockReturnValueOnce(capture.chain);
+
+		const outcome = await requestSubscription({ email: 'a@b.c', lang: 'en', source: 'footer' });
+		if (outcome.kind !== 'pending') throw new Error('expected pending');
+
+		const set = capture.sets[0] as Record<string, unknown>;
+		expect(set.unsubscribeNonce).toHaveLength(43);
+		expect(set.unsubscribeHash).toBe(hashSubscriptionToken(outcome.unsubscribeToken!));
+		expect(outcome.previous).toMatchObject({ unsubscribeNonce: null, unsubscribeHash: null });
+	});
+
+	it('accepts either credential on unsubscribe (confirmation token stays valid)', async () => {
+		const capture = deleteCapture([{ email: 'a@b.c' }]);
+		dbStub.delete.mockReturnValueOnce(capture.chain);
+
+		expect(await unsubscribe('a'.repeat(43))).toBe('unsubscribed');
+
+		// One predicate, two hash columns: dropping the unsubscribe_hash arm
+		// would make the stable link stop working, dropping the token_hash arm
+		// would break every link already in a mailbox. The credential sits
+		// inside the status guard, so unwrap the `and` first.
+		const guard = capture.wheres[0] as { op: string; parts: { op: string; parts: unknown[] }[] };
+		expect(guard.op).toBe('and');
+		const credential = guard.parts.find((part) => part.op === 'or');
+		expect(credential).toBeDefined();
+		expect(credential!.parts).toHaveLength(2);
+		expect(credential!.parts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ op: 'eq', value: hashSubscriptionToken('a'.repeat(43)) })
+			])
+		);
+	});
+
+	it('restores the opt-out pair on a rolled-back send', async () => {
+		const nonce = 'r'.repeat(43);
+		const sets: unknown[] = [];
+		dbStub.update.mockReturnValueOnce({
+			set: (values: unknown) => {
+				sets.push(values);
+				return { where: async () => undefined };
+			}
+		});
+
+		await restoreSubscription('a'.repeat(43), {
+			status: 'unsubscribed',
+			tokenNonce: 'p'.repeat(43),
+			tokenHash: 'c'.repeat(64),
+			unsubscribeNonce: nonce,
+			unsubscribeHash: hashSubscriptionToken(deriveUnsubscribeToken(nonce, KEY())),
+			lang: 'en',
+			source: 'footer',
+			consentVersion: '2026-10-v1',
+			verifiedAt: new Date('2026-01-01T00:00:00Z'),
+			unsubscribedAt: new Date('2026-02-01T00:00:00Z'),
+			updatedAt: stale()
+		});
+
+		expect(sets[0]).toMatchObject({
+			unsubscribeNonce: nonce,
+			unsubscribeHash: hashSubscriptionToken(deriveUnsubscribeToken(nonce, KEY()))
+		});
 	});
 });

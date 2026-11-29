@@ -30,7 +30,7 @@ if (!parsedArgs.ok) {
 const { dryRun, graceDays: override } = parsedArgs.args;
 
 const client = postgres(DATABASE_URL, { max: 2, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 
 try {
 	const checks = override === null ? await getOption('friends.checks', db) : null;

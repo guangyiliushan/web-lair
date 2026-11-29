@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-	buildFilterQuery,
 	maintenanceFlash,
 	RUN_LABELS,
 	RUN_STATUSES,
+	runDurationLabel,
+	runStatusVariant,
 	typecheckLabel,
 	typecheckVariant
 } from './maintenance-form-utils';
@@ -15,25 +16,34 @@ import { overwriteGetLocale } from '$lib/paraglide/runtime';
 overwriteGetLocale(() => 'zh-cn');
 
 /**
- * Pure-function pins for the maintenance list page: the flash wording/action
- * dispatch, the payload-key failure signal, the ledger filter suffix and the
- * typecheck badge mapping (a queued check must not render as a red failure).
+ * Pure-function pins for the maintenance pages: the flash wording/action
+ * dispatch, the payload-key failure signal, the shared run-status presentation
+ * and the typecheck badge mapping (a queued check must not render as a red
+ * failure).
  */
 
-describe('buildFilterQuery', () => {
-	it('is empty without filters', () => {
-		expect(buildFilterQuery({ job: '', status: '' })).toBe('');
+describe('run status presentation', () => {
+	it('maps a status to the badge variant shared by the card and the ledger', () => {
+		expect(runStatusVariant('failed')).toBe('destructive');
+		expect(runStatusVariant('succeeded')).toBe('default');
+		expect(runStatusVariant('running')).toBe('secondary');
+		expect(runStatusVariant('queued')).toBe('outline');
+		expect(runStatusVariant('skipped')).toBe('outline');
 	});
 
-	it('keeps job before status and encodes values', () => {
-		expect(buildFilterQuery({ job: 'my job', status: 'failed' })).toBe(
-			'&job=my%20job&status=failed'
+	it('formats a finished duration and refuses unfinished or clock-skewed rows', () => {
+		const start = new Date('2026-01-01T00:00:00Z');
+		expect(
+			runDurationLabel({ startedAt: start, finishedAt: new Date(start.getTime() + 850) })
+		).toBe('850ms');
+		expect(
+			runDurationLabel({ startedAt: start, finishedAt: new Date(start.getTime() + 12_300) })
+		).toBe('12.3s');
+		expect(runDurationLabel({ startedAt: start, finishedAt: null })).toBe('—');
+		expect(runDurationLabel({ startedAt: null, finishedAt: start })).toBe('—');
+		expect(runDurationLabel({ startedAt: start, finishedAt: new Date(start.getTime() - 1) })).toBe(
+			'—'
 		);
-	});
-
-	it('keeps single-sided filters', () => {
-		expect(buildFilterQuery({ job: 'links.check', status: '' })).toBe('&job=links.check');
-		expect(buildFilterQuery({ job: '', status: 'queued' })).toBe('&status=queued');
 	});
 });
 

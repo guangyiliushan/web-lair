@@ -1,0 +1,10 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"ai_disclosure_ai_full": "AI 生成",
+	"ai_disclosure_assist": "AI 辅助写作",
+	"ai_disclosure_intro": "本站的部分写作可能使用 AI。文章头部的标记表示作者声明的 AI 参与程度。",
+	"ai_disclosure_link": "AI 标记说明",
+	"ai_disclosure_mostly_ai": "主要由 AI 生成",
+	"ai_disclosure_policy": "标记由作者声明；每次调用的记录保存在管理后台台账，不随文章导出。",
+	"ai_disclosure_title": "AI 标记说明"
+}

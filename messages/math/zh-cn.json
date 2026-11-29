@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"math_cancel": "取消",
+	"math_dialog_description": "修改 LaTeX 源码，预览实时更新。",
+	"math_dialog_title": "编辑公式",
+	"math_latex_invalid": "公式源码不能包含 $ 符号",
+	"math_latex_label": "LaTeX 源码",
+	"math_save": "保存"
+}

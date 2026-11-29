@@ -69,6 +69,10 @@ pnpm ops deploy post              # 部署后置钩子（迁移 → 校验 → �
 `node scripts/check-entries.ts` 校验清单、文件、部署钩子、文档与 `package.json`
 五方一致，CI 在构建前跑它。
 
+`node scripts/check-titles.ts` 是路由标题守卫：扫描所有 `src/routes/**/+page.svelte`，
+要求每个页面通过 `<SeoHead title=...>` 或 `<svelte:head><title>` 输出文档标题，
+缺失即 exit 1。它不在 CI 里，改标题或新增页面时手动跑。
+
 ## Building
 
 To create a production version of your app:

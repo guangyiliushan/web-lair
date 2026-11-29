@@ -1,0 +1,5 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"timeline_empty": "这里还什么都没有。",
+	"timeline_filter_all": "全部"
+}

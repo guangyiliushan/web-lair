@@ -1,0 +1,42 @@
+name: docs build
+
+# Builds the Astro documentation site and uploads it as an artifact for the
+# deploy host to fetch. Site quality gates are local-only and do not run here.
+
+on:
+  push:
+    branches: [master, main, dev, 'dev/**']
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs-build.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs-build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package docs artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: $/.github/actions/setup
+
+      - name: package docs
+        run: pnpm --dir docs build
+
+      - name: upload docs artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-lair-docs
+          path: docs/dist
+          if-no-files-found: error
+          retention-days: 14

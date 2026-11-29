@@ -35,10 +35,12 @@ export const load: PageServerLoad = async (event) => {
 		loadOwnerEditorView(),
 		loadHomeHero(),
 		getOption('site.default_lang'),
-		db.query.user.findFirst({
-			where: eq(user.id, event.locals.user?.id ?? ''),
-			columns: { defaultLang: true }
-		})
+		db
+			.select({ defaultLang: user.defaultLang })
+			.from(user)
+			.where(eq(user.id, event.locals.user?.id ?? ''))
+			.limit(1)
+			.then(([row]) => row)
 	]);
 	const admin = event.locals.admin;
 	const access = settingAccess(admin?.role, 'profile');

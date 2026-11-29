@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"unsubscribe_already": "该邮箱已经退订。",
+	"unsubscribe_body": "停止向 {email} 发送邮件？",
+	"unsubscribe_button": "退订",
+	"unsubscribe_done": "已退订。",
+	"unsubscribe_invalid": "链接无效。",
+	"unsubscribe_title": "退订"
+}

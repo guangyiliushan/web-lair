@@ -15,7 +15,8 @@ export function isAdminRole(value: unknown): value is AdminRole {
  * the generated `user` table must not carry a partial unique index.
  */
 export async function findSiteOwner() {
-	return db.query.user.findFirst({ where: eq(user.role, 'owner') });
+	const [owner] = await db.select().from(user).where(eq(user.role, 'owner')).limit(1);
+	return owner;
 }
 
 /** Bootstrap guard shared by /admin/setup, the login page and the seed script. */

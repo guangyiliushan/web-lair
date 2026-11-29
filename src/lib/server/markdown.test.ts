@@ -36,6 +36,19 @@ describe('tree-mode rendering (spec §7: same compiler, no second pipeline)', ()
 		expect(doc.tree.children).toHaveLength(0);
 	});
 
+	it('gives GFM task checkboxes the task text as an accessible name', async () => {
+		const html = await renderMarkdownToHtml('- [ ] 未完成\n- [x] 完成 **重点**\n  - [ ] 子任务');
+		expect(html).toContain('aria-label="未完成"');
+		expect(html).toContain('aria-label="完成 重点"');
+		expect(html).toContain('aria-label="子任务"');
+	});
+
+	it('labels loose task list items too', async () => {
+		const html = await renderMarkdownToHtml('- [ ] 第一项\n\n- [x] 第二项');
+		expect(html).toContain('aria-label="第一项"');
+		expect(html).toContain('aria-label="第二项"');
+	});
+
 	for (const fixture of FIXTURES) {
 		it(`matches renderMarkdownToHtml byte-for-byte: ${fixture.name}`, async () => {
 			const doc = await renderDoc(fixture.markdown);

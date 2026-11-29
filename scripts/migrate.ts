@@ -24,7 +24,7 @@ if (!url) {
 
 const client = postgres(url, { max: 1 });
 try {
-	await migrate(drizzle(client), { migrationsFolder: './drizzle' });
+	await migrate(drizzle({ client: client }), { migrationsFolder: './drizzle' });
 	console.log('[migrate] migrations applied');
 	const [schema] = await client<
 		{
@@ -40,6 +40,11 @@ try {
 			translationRuntime: boolean;
 			m4Foundation: boolean;
 			jobScripts: boolean;
+			abcNight: boolean;
+			fileProvenance: boolean;
+			unsubscribeHashIndex: boolean;
+			enrichmentRetired: boolean;
+			noteCover: boolean;
 		}[]
 	>`select
 		to_regclass('public.email_suppressions') is not null as suppressions,
@@ -100,7 +105,27 @@ try {
 				or (table_name = 'site_identity' and column_name = 'owner_user_id')
 				or (table_name = 'home_hero' and column_name = 'subtitle_highlight')
 			)
-		) as "m4Foundation"`;
+		) as "m4Foundation",
+		(
+			select count(*) = 4 from information_schema.columns
+			where table_schema = 'public' and (
+				(table_name = 'email_suppressions' and column_name in ('updated_at', 'reason_changed_at'))
+				or (table_name = 'subscriptions' and column_name in ('unsubscribe_nonce', 'unsubscribe_hash'))
+			)
+		) as "abcNight",
+		exists (
+			select 1 from information_schema.columns
+			where table_schema = 'public' and table_name = 'files' and column_name = 'provenance'
+		) as "fileProvenance",
+		to_regclass('public.subscriptions_unsubscribe_hash_uniq') is not null as "unsubscribeHashIndex",
+		to_regclass('public.enrichment_captures') is null as "enrichmentRetired",
+		(
+			select count(*) = 4 from information_schema.columns
+			where table_schema = 'public' and (
+				(table_name = 'notes' and column_name in ('cover_image', 'cover_alt'))
+				or (table_name = 'drafts' and column_name in ('cover_image', 'cover_alt'))
+			)
+		) as "noteCover"`;
 	if (!schema?.suppressions || !schema.consent || !schema.tokenHash || !schema.tokenHashIndex) {
 		console.error(
 			'[migrate] this database predates the E2 baseline (missing email_suppressions / consent_version / token_hash / token_hash index).'
@@ -170,6 +195,39 @@ try {
 		);
 		console.error(
 			'[migrate] the baseline was regenerated rather than appended; stamp or rebuild per deploy/RUNBOOK.md before starting the app.'
+		);
+		process.exitCode = 1;
+	}
+	if (
+		schema?.abcNight === false ||
+		schema?.fileProvenance === false ||
+		schema?.unsubscribeHashIndex === false
+	) {
+		console.error(
+			'[migrate] this database is missing the 20261126173344_abc_night append ' +
+				'(email_suppressions.updated_at/reason_changed_at, subscriptions.unsubscribe_nonce/unsubscribe_hash, files.provenance, subscriptions_unsubscribe_hash_uniq).'
+		);
+		console.error(
+			'[migrate] the folder did not run (ledger stamped / wrong folder name); re-run migrate and check the SQL before starting the app.'
+		);
+		process.exitCode = 1;
+	}
+	if (schema?.enrichmentRetired === false) {
+		// Z-04: the table has no consumer; a surviving copy means the DROP in
+		// the append did not run.
+		console.error(
+			'[migrate] enrichment_captures still exists; the 20261126173344_abc_night DROP did not run.'
+		);
+		process.exitCode = 1;
+	}
+	if (schema?.noteCover === false) {
+		// The cover columns were folded into the regenerated single baseline;
+		// a database stamped before the squash skips it (older folder when).
+		console.error(
+			'[migrate] this database predates the note-cover baseline (notes/drafts is missing cover_image / cover_alt).'
+		);
+		console.error(
+			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> verify).'
 		);
 		process.exitCode = 1;
 	}

@@ -65,6 +65,15 @@ export const notes = pgTable(
 		status: text('status').notNull().default('draft'),
 		content: text('content'),
 		contentFormat: text('content_format').notNull().default('markdown'),
+		/**
+		 * Optional hero image (list card + article top). Out of the body on
+		 * purpose: the derive-from-first-image rule stays the fallback, but an
+		 * explicit cover keeps the list thumbnail stable when the body changes.
+		 * URL policy mirrors `isSafeCoverUrl` (site-internal `/i/` or https).
+		 */
+		coverImage: text('cover_image'),
+		/** Cover alt text (a11y); null = decorative. */
+		coverAlt: text('cover_alt'),
 		meta: jsonb('meta').$type<NotesMeta | null>(),
 		// Write paths must pass `isPgAcceptableTimeZone` (server/pg-timezone):
 		// Intl alone accepts names PostgreSQL rejects (e.g. 'Japan').
@@ -98,6 +107,13 @@ export const notes = pgTable(
 			sql`${table.status} in ('draft', 'private', 'scheduled', 'published', 'trash')`
 		),
 		check('notes_content_format_check', sql`${table.contentFormat} in ('markdown')`),
+		// Fail-closed backstop for the write-side `isSafeCoverUrl` policy:
+		// a leading '//' or '/\' would make the reader load a third-party URL
+		// from a site-internal-looking string.
+		check(
+			'notes_cover_image_check',
+			sql`${table.coverImage} is null or ${table.coverImage} ~ '(?i)^(/(?![\\\\/])|https://)'`
+		),
 		check(
 			'notes_mood_check',
 			sql`${table.mood} is null or ${table.mood} in ('very_bad', 'bad', 'neutral', 'good', 'very_good')`

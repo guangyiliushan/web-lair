@@ -1,0 +1,11 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"owner_status_idle": "空闲",
+	"owner_status_last_used": "最后使用",
+	"owner_status_live_desk": "Live Desk",
+	"owner_status_no_activity": "暂无活动数据",
+	"owner_status_offline": "离线",
+	"owner_status_online": "在线",
+	"owner_status_unknown": "状态暂不可用",
+	"owner_status_using": "正在使用"
+}

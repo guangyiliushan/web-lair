@@ -47,6 +47,12 @@ export interface CommentAnchorView {
 	quote: string;
 	/** False when resolution failed -> the root moves to the folded orphan area. */
 	orphaned: boolean;
+	/**
+	 * Why the thread was folded: the target text changed, or the anchor was
+	 * authored against another language version of a page. Absent on live
+	 * anchors (and on rows produced before this field existed).
+	 */
+	orphanReason?: 'changed' | 'cross-language' | null;
 	/** The `#c-…` id actually rendered (a cluster representative), null if none. */
 	targetId: string | null;
 }

@@ -1,21 +1,18 @@
 import { error, fail } from '@sveltejs/kit';
 import { getLocale, localizeHref, locales } from '$lib/paraglide/runtime';
 import { m } from '$lib/paraglide/messages';
-import { renderMarkdownToHtml } from '$lib/server/markdown';
 import { requireUser } from '$lib/server/authz';
 import { getOption } from '$lib/server/config/options-registry';
 import { requestIp } from '$lib/server/security/request-address';
 import { geoFromHeaders } from '$lib/server/security/geoip';
-import {
-	loadThreads,
-	resolveCommentPageTarget,
-	submitComment
-} from '$lib/server/services/comments';
+import { resolveCommentPageTarget, submitComment } from '$lib/server/services/comments';
 import {
 	commentDeleteAction,
 	commentEditAction,
-	commentSubmitResponse
+	commentSubmitResponse,
+	readCommentAnchorDraft
 } from '$lib/server/services/comments-actions';
+import { renderDiscussion } from '$lib/server/services/comment-render';
 import {
 	contentLocales,
 	getPageBySlug,
@@ -69,16 +66,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		});
 	}
 
-	const html = await renderMarkdownToHtml(body);
 	const title = resolveLocalized(row.title, lang) ?? row.slug;
 	const description = resolveLocalized(row.description, lang);
-
-	// hreflang set: content locales only, same path per locale, self included
-	// (`x-default` is not emitted).
-	const alternates = contentLangs.map((tag) => ({
-		lang: tag,
-		path: `/${row.slug}`
-	}));
 
 	// Viewer state for the comment section (mirrors the posts/notes mounts). Pages
 	// have no per-row switch, so threads always load; the site-wide switch still
@@ -92,12 +81,27 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const loginUrl = user
 		? null
 		: `/login?redirectTo=${encodeURIComponent(url.pathname + url.search)}`;
-	const threads = await loadThreads({
+	// One pipeline owns the body, the block directory and the marks: the page
+	// comment read filters by `lang`, and anchors resolve against THIS language's
+	// body only (a comment from another language version is folded, never bound
+	// to a lookalike passage).
+	const rendered = await renderDiscussion({
+		markdown: body,
 		targetType: 'page',
 		targetId: row.id,
 		viewerId: user?.id ?? null,
+		lang,
 		showCountry
 	});
+	const html = rendered.html;
+	const threads = rendered.discussion;
+
+	// hreflang set: content locales only, same path per locale, self included
+	// (`x-default` is not emitted).
+	const alternates = contentLangs.map((tag) => ({
+		lang: tag,
+		path: `/${row.slug}`
+	}));
 
 	return {
 		seo: { path: `/${row.slug}`, alternates },
@@ -137,12 +141,19 @@ async function handleSubmit(event: RequestEvent, isReply: boolean) {
 	const targetId = await resolveCommentPageTarget(lang, event.params.slug);
 	if (!targetId) return fail(404, { message: m.comment_error_unavailable() });
 
+	// Anchors belong to roots: replies never carry one, even if the form
+	// smuggles the fields in. The service re-derives the stored anchor from
+	// THIS language's body, so a forged/stale payload cannot define it.
+	const anchorRead = isReply ? ({ kind: 'none' } as const) : readCommentAnchorDraft(form);
+	if (anchorRead.kind === 'invalid') return fail(400, { message: m.comment_error_generic() });
+
 	const profile = event.locals.profile;
 	const result = await submitComment({
 		targetType: 'page',
 		targetId,
 		lang,
 		parentId,
+		anchor: anchorRead.kind === 'ok' ? anchorRead.draft : null,
 		text,
 		user,
 		author: profile?.displayName ?? user.name ?? 'Reader',

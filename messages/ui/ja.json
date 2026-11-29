@@ -1,0 +1,10 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"ui_close_menu": "メニューを閉じる",
+	"ui_language": "言語",
+	"ui_open_menu": "メニューを開く",
+	"ui_theme_dark": "ダーク",
+	"ui_theme_light": "ライト",
+	"ui_theme_system": "システム",
+	"ui_toggle_theme": "テーマ切替"
+}

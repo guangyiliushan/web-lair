@@ -7,7 +7,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<SeoHead path="/posts/categories" />
+<SeoHead path="/posts/categories" title={m.posts_categories_title()} />
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
 	<header>

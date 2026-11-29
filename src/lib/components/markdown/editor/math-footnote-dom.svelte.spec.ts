@@ -66,9 +66,10 @@ describe('math and footnote editing (batch B)', () => {
 		await expect
 			.poll(() => document.querySelectorAll('.rich-editor-footnote-inline').length)
 			.toBeGreaterThan(0);
-		// the definition line stays literal source text
-		const body = document.querySelector('[role="textbox"]')?.textContent ?? '';
-		expect(body).toContain('[^note]: 定义文本');
+		// the definition is an editable block with the marker carried as metadata
+		const definition = document.querySelector('.rich-editor-footnote-definition');
+		expect(definition?.getAttribute('data-footnote-label')).toBe('note');
+		expect(definition?.textContent).toContain('定义文本');
 	});
 	it('converts typed math syntax live (trigger path)', async () => {
 		await page.viewport(1280, 720);

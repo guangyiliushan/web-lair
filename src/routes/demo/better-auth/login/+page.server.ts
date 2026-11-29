@@ -7,6 +7,7 @@ import { isMailDeliveryAvailableLive } from '$lib/server/mail/transport';
 import { getCache } from '$lib/server/cache';
 import { rateLimit } from '$lib/server/cache/store';
 import { requestAddress } from '$lib/server/security/request-address';
+import { m } from '$lib/paraglide/messages';
 
 export const load: PageServerLoad = (event) => {
 	if (event.locals.user) {
@@ -45,7 +46,10 @@ export const actions: Actions = {
 		const rate = await rateLimit(getCache(), `limits:signup:${address}`, 5, 60 * 60);
 		if (!rate.allowed) return fail(429, { message: 'Too many attempts. Try again later.' });
 		if (!(await isMailDeliveryAvailableLive())) {
-			return fail(503, { message: 'Registration is unavailable until mail is configured' });
+			// Same catalog key as the register page: the demo action used to answer
+			// with an English literal, so a zh-cn/ja reader got a message in a
+			// language the rest of the page does not use (F-04).
+			return fail(503, { message: m.auth_register_mail_unconfigured() });
 		}
 		const formData = await event.request.formData();
 		const email = formData.get('email')?.toString() ?? '';

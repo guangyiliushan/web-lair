@@ -7,8 +7,14 @@
 	} from '$lib/components/markdown/editor/markdown-config';
 	import EmbedCard from '$lib/components/markdown/embed/EmbedCard.svelte';
 	import type { EmbedProviderId } from '$lib/components/markdown/embed/registry';
+	import LinkCard from '$lib/components/markdown/link-card/LinkCard.svelte';
+	import {
+		LINK_CARD_MOUNT_CLASS,
+		LINK_CARD_PLACEHOLDER_CLASS
+	} from '$lib/components/markdown/link-card/placeholder';
 	import { attachMagnetLinks } from '$lib/components/markdown/link-magnet';
 	import { attachContentLightbox } from '$lib/components/markdown/content-lightbox';
+	import { attachCarouselControls } from '$lib/components/markdown/grid/carousel-controls';
 	import PhotosViewerOverlay from '$lib/components/photos/photos-viewer-overlay.svelte';
 	import type { PlainImageSource } from '$lib/components/photos/viewer-source';
 	import { scheduleMermaidRender } from './mermaid-client';
@@ -33,6 +39,7 @@
 	// fallback stays a working plain link.
 	let articleEl: HTMLElement | undefined = $state();
 	const cardInstances: Array<ReturnType<typeof mount>> = [];
+	const carouselCleanups: Array<() => void> = [];
 	let detachMagnet: (() => void) | null = null;
 	let uid = '';
 
@@ -55,6 +62,8 @@
 		// outcome as a full page load, accepted.
 		// untrack: the effect must not re-run because of its own state write.
 		if (untrack(() => lightboxOpen)) lightboxOpen = false;
+		for (const cleanup of carouselCleanups) cleanup();
+		carouselCleanups.length = 0;
 		const article = articleEl;
 		if (!article) return;
 		for (const instance of cardInstances) unmount(instance);
@@ -63,7 +72,7 @@
 		detachMagnet = null;
 		uid ||= Math.random().toString(36).slice(2, 8);
 		enhanceTabs(article, uid);
-		enhanceCarousels(article);
+		enhanceCarousels(article, uid);
 		for (const anchor of article.querySelectorAll('a.embed-card')) {
 			// The data-embed attribute is pipeline output from the closed registry
 			const provider = (anchor.getAttribute('data-embed') ?? 'generic') as
@@ -73,6 +82,17 @@
 			const host = document.createElement('div');
 			anchor.replaceWith(host);
 			cardInstances.push(mount(EmbedCard, { target: host, props: { provider, url, title } }));
+		}
+		// Standalone bare https URLs (a line holding only the URL) arrive as placeholder
+		// anchors. The card is static - zero requests of its own - so the
+		// upgrade needs no fetch and the no-JS fallback stays the plain link.
+		for (const anchor of article.querySelectorAll(`a.${LINK_CARD_PLACEHOLDER_CLASS}`)) {
+			const url = anchor.getAttribute('data-url') ?? anchor.getAttribute('href') ?? '';
+			if (!url) continue;
+			const host = document.createElement('div');
+			host.className = LINK_CARD_MOUNT_CLASS;
+			anchor.replaceWith(host);
+			cardInstances.push(mount(LinkCard, { target: host, props: { url, title: url } }));
 		}
 		// mermaid diagrams (spec 3.3/7): lazy import + render, raw text degrades
 		scheduleMermaidRender([...article.querySelectorAll<HTMLElement>('.mermaid')]);
@@ -98,6 +118,8 @@
 		scheduleMermaidRender([...article.querySelectorAll<HTMLElement>('.mermaid[data-md-source]')]);
 	});
 	onDestroy(() => {
+		for (const cleanup of carouselCleanups) cleanup();
+		carouselCleanups.length = 0;
 		for (const instance of cardInstances) unmount(instance);
 		cardInstances.length = 0;
 		detachMagnet?.();
@@ -105,21 +127,25 @@
 	});
 
 	/**
-	 * Tabs enhancement (spec 3.2): ARIA tablist with arrow/Home/End keys. The
-	 * no-JS state stays all-panels-expanded with visible labels; this only
-	 * collapses them once scripting is available. Listeners live on nodes that
-	 * are removed with the article, so no manual teardown is needed.
+	 * Carousel enhancement: native overflow/scroll snap remains the baseline,
+	 * while the mounted view adds arrow buttons, dots and live edge state.
+	 * Observers outlive the article swap, so their cleanup is owned by the
+	 * effect rather than relying on node removal.
 	 */
-	function enhanceCarousels(article: HTMLElement): void {
-		article.querySelectorAll<HTMLElement>('[data-layout="carousel"]').forEach((carousel) => {
-			// Scrolling itself needs no scripting (native overflow); the
-			// attributes set here are the static ARIA surface 7 asks for and
-			// are simply absent with scripting off - the same trade the tabs
-			// enhancer makes.
+	function enhanceCarousels(article: HTMLElement, uid: string): void {
+		article.querySelectorAll<HTMLElement>('[data-layout="carousel"]').forEach((carousel, index) => {
+			carousel.id ||= `md-carousel-${uid}-${index}`;
 			carousel.setAttribute('tabindex', '0');
 			carousel.setAttribute('role', 'region');
 			carousel.setAttribute('aria-roledescription', m.md_carousel());
 			carousel.setAttribute('aria-label', m.md_carousel_label());
+			carouselCleanups.push(
+				attachCarouselControls(carousel, {
+					previous: m.md_carousel_prev(),
+					next: m.md_carousel_next(),
+					goTo: (index) => m.md_carousel_go_to({ index })
+				})
+			);
 		});
 	}
 
@@ -203,7 +229,6 @@
 			'[&_ol]:list-decimal [&_ol]:pl-6',
 			'[&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden',
 			'[&_.katex]:text-base',
-			'[&_.mermaid]:rounded-lg [&_.mermaid]:bg-muted/30 [&_.mermaid]:p-4',
 			className
 		)}
 	>

@@ -1,6 +1,7 @@
 // scripts/verify-baseline.ts
 //
-// Unified baseline gate: (a) `drizzle/0000_baseline.sql` against the hard
+// Unified baseline gate: (a) every Drizzle v1 migration folder, parsed as one
+// concatenated schema, against the hard
 // contract (table set, counts, naming rules, junction composite PKs,
 // constraint/predicate pins, retired tables); (b) the target database against
 // the parsed baseline (table/column/index/check/FK inventories, FK leading
@@ -13,10 +14,10 @@
 // Usage: `pnpm ops db verify-baseline` (phase A, DATABASE_URL optional);
 // `pnpm ops db verify-baseline --write-probes` (A + probes, throwaway DB).
 
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
+import { readMigrationFolders } from '../src/lib/server/db/migration-folders.ts';
 
 const DB_URL = process.env.DATABASE_URL ?? null;
 const WRITE_PROBES = process.argv.includes('--write-probes');
@@ -28,11 +29,27 @@ if (unknownArgs.length > 0) {
 	process.exit(2);
 }
 
-const BASELINE_PATH = fileURLToPath(new URL('../drizzle/0000_baseline.sql', import.meta.url));
-const JOURNAL_PATH = fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url));
+const MIGRATION_FOLDERS = readMigrationFolders(
+	fileURLToPath(new URL('../drizzle', import.meta.url))
+);
+// Append policy (M8-06 onward): schema additions append a migration folder
+// instead of regenerating the baseline, so live databases just run `migrate`.
+// The pinned CREATE-only baseline is the FIRST folder (its name and hash only
+// change on a deliberate squash window); the newest folder is what a fresh
+// ledger row must match. Every future append MUST bump
+// EXPECTED_MIGRATION_FOLDERS and the EXPECTED counts below in the same change
+// (asserted in fileChecks, so a stray folder fails even without a database).
+// 2026-11-28: the three appends after the M8 baseline were squashed back into
+// folder 1 (note cover, notification secrets, abc_night) — EXPECTED_MIGRATION_FOLDERS=1.
+// The folder name is `<YYYYMMDDHHMMSS>_baseline`: the 14-digit prefix is a v1
+// migrator requirement (it slices `created_at` out of the name), the name part
+// stays generic — no branch/task/design words in migration identities.
+const BASELINE = MIGRATION_FOLDERS[0];
+const LATEST = MIGRATION_FOLDERS[MIGRATION_FOLDERS.length - 1];
+const EXPECTED_MIGRATION_FOLDERS = 1;
 const VISUALIZER_PATH = fileURLToPath(new URL('../.drizzle/visualizer.json', import.meta.url));
 
-const EXPECTED = { tables: 60, indexes: 138, checks: 131, fks: 62, uuidv7: 41 };
+const EXPECTED = { tables: 60, indexes: 138, checks: 138, fks: 63, uuidv7: 40 };
 
 const EXPECTED_TABLE_NAMES: string[] = [
 	'account',
@@ -50,7 +67,6 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'comments',
 	'drafts',
 	'email_suppressions',
-	'enrichment_captures',
 	'file_references',
 	'files',
 	'glossary_terms',
@@ -65,6 +81,7 @@ const EXPECTED_TABLE_NAMES: string[] = [
 	'moments',
 	'notes',
 	'notification_deliveries',
+	'notification_secrets',
 	'options',
 	'organization',
 	'pages',
@@ -99,11 +116,14 @@ const EXPECTED_TABLE_NAMES: string[] = [
 
 /** Nullable audit links: deliberately not indexed (low cardinality). */
 const MIGRATION_FK_INDEX_GAPS = [
-	'ai_provider_secrets.ai_provider_secrets_updated_by_user_id_fk',
-	'webhook_secrets.webhook_secrets_updated_by_user_id_fk',
-	'home_hero.home_hero_updated_by_user_id_fk',
-	'site_identity.site_identity_updated_by_user_id_fk',
-	'storage_secrets.storage_secrets_updated_by_user_id_fk'
+	// drizzle v1 emits these references inline (unnamed), so Postgres derives
+	// the `_fkey` suffix; the v0 migration declared them as `_fk`.
+	'ai_provider_secrets.ai_provider_secrets_updated_by_user_id_fkey',
+	'webhook_secrets.webhook_secrets_updated_by_user_id_fkey',
+	'home_hero.home_hero_updated_by_user_id_fkey',
+	'site_identity.site_identity_updated_by_user_id_fkey',
+	'storage_secrets.storage_secrets_updated_by_user_id_fkey',
+	'notification_secrets.notification_secrets_updated_by_user_id_fkey'
 ];
 
 const OFFICIAL_GENERATED_TABLES = new Set([
@@ -146,7 +166,9 @@ const RETIRED_TABLE_NAMES = [
 	'api_keys',
 	'device_codes',
 	'admin_account',
-	'owner_profiles'
+	'owner_profiles',
+	// Retired by an append (Z-04): zero consumers, LinkCard caches instead.
+	'enrichment_captures'
 ];
 
 /** Retired index names that must not reappear in the baseline. */
@@ -161,10 +183,10 @@ const RETIRED_INDEX_NAMES = [
 
 /** Composite-PK constraint names for junction tables. */
 const JUNCTION_PKS: Record<string, string> = {
-	photo_tags: 'photo_tags_photo_id_tag_id_pk',
-	post_related_posts: 'post_related_posts_post_id_related_post_id_pk',
-	post_tags: 'post_tags_post_id_tag_id_pk',
-	file_references: 'file_references_file_id_ref_type_ref_id_pk'
+	photo_tags: 'photo_tags_pkey',
+	post_related_posts: 'post_related_posts_pkey',
+	post_tags: 'post_tags_pkey',
+	file_references: 'file_references_pkey'
 };
 
 /** Constraint names that must be present (curated). */
@@ -172,6 +194,8 @@ const REQUIRED_CONSTRAINT_NAMES: string[] = [
 	'notes_status_check',
 	'notes_content_format_check',
 	'notes_mood_check',
+	'notes_cover_image_check',
+	'drafts_cover_image_check',
 	'notes_weather_code_check',
 	'notes_temperature_c_check',
 	'notes_coordinates_check',
@@ -193,6 +217,7 @@ const REQUIRED_CONSTRAINT_NAMES: string[] = [
 	'links_streak_check',
 	'moments_type_check',
 	'notes_lang_check',
+	'comments_lang_check',
 	'notes_translation_origin_check',
 	'posts_translation_origin_check',
 	'posts_writing_origin_check',
@@ -222,6 +247,10 @@ const REQUIRED_CONSTRAINT_NAMES: string[] = [
 	'translations_target_lang_check',
 	'webhook_deliveries_status_check',
 	'webhooks_payload_url_check',
+	'notification_secrets_id_check',
+	'notification_secrets_key_version_check',
+	'notification_secrets_ciphertext_check',
+	'notification_secrets_hint_check',
 	'drafts_payload_object_check',
 	'categories_source_lang_check',
 	'categories_name_i18n_shape_check',
@@ -350,6 +379,10 @@ const PREDICATE_PINS: Array<[string, RegExp]> = [
 	[
 		'comments_page_thread_idx',
 		/^CREATE INDEX "comments_page_thread_idx" .*\("page_id","parent_comment_id","pin","created_at"\) WHERE "comments"\."page_id" is not null$/
+	],
+	[
+		'comments_page_lang_idx',
+		/^CREATE INDEX "comments_page_lang_idx" .*\("page_id","lang"\) WHERE "comments"\."page_id" is not null and "comments"\."is_deleted" = false$/
 	]
 ];
 
@@ -362,23 +395,24 @@ const COLUMN_TYPE_PINS: Array<[string, string, string]> = [
 	['photos', 'altitude_m', 'numeric'],
 	['webhook_deliveries', 'response_code', 'integer'],
 	['files', 'byte_size', 'bigint'],
-	['enrichment_captures', 'byte_size', 'integer'],
 	['notes', 'weather_code', 'smallint'],
 	['notes', 'temperature_c', 'numeric'],
 	['drafts', 'weather_code', 'smallint'],
 	['drafts', 'temperature_c', 'numeric'],
 	['drafts', 'payload', 'jsonb'],
 	['email_suppressions', 'key_version', 'smallint'],
+	['notification_secrets', 'key_version', 'integer'],
 	['posts', 'allow_comment', 'boolean'],
 	['posts', 'writing_origin', 'text'],
 	['posts', 'provenance_source', 'text'],
 	['posts', 'ai_help', 'ARRAY'],
 	['user_profiles', 'header_label', 'text'],
-	['comments', 'region_code', 'text']
+	['comments', 'region_code', 'text'],
+	['comments', 'lang', 'text']
 ];
 
 /** Official generated-table exception for the FK leading-index rule. */
-const FK_INDEX_EXCEPTION = 'invitation.invitation_inviter_id_user_id_fk';
+const FK_INDEX_EXCEPTION = 'invitation.invitation_inviter_id_user_id_fkey';
 
 function fail(message: string): never {
 	throw new Error(message);
@@ -397,16 +431,26 @@ function sameSets(actual: string[], expected: string[], label: string): void {
 	);
 }
 
-// Parse the baseline file (single source of truth for shape).
+// Parse every migration folder as one concatenated schema (the append
+// policy: folder 1 is the pinned baseline, folder 2+ are additions).
 
-const baseline = readFileSync(BASELINE_PATH);
-const sha = createHash('sha256').update(baseline).digest('hex');
-const text = baseline.toString('utf8');
-const journal = JSON.parse(readFileSync(JOURNAL_PATH, 'utf8')) as {
-	entries: { tag: string; when: number }[];
-};
+const text = MIGRATION_FOLDERS.map((folder) => readFileSync(folder.sqlPath).toString('utf8')).join(
+	'\n'
+);
+const sha = BASELINE.hash;
 
-const tableBlocks = [...text.matchAll(/CREATE TABLE "([a-z_]+)" \((.*?)\n\);/gs)];
+// The parsed inventory is the LIVE schema, so a table retired by a later
+// folder (`DROP TABLE`, Z-04) must disappear from every count below — the
+// baseline still creates it, and leaving it in would pin a table no database
+// has. Retirement is asserted in fileChecks (`RETIRED_TABLE_NAMES`).
+const DROPPED_TABLE_NAMES = new Set(
+	[...text.matchAll(/DROP TABLE (?:IF EXISTS )?"([a-z_]+)"/g)].map((m) => m[1])
+);
+const isLiveTable = (name: string) => !DROPPED_TABLE_NAMES.has(name);
+
+const tableBlocks = [...text.matchAll(/CREATE TABLE "([a-z_]+)" \((.*?)\n\);/gs)].filter((m) =>
+	isLiveTable(m[1])
+);
 const tableColumns = new Map<string, string[]>();
 const tableChecks = new Map<string, string[]>();
 const tableHasPk = new Map<string, boolean>();
@@ -427,15 +471,41 @@ for (const m of tableBlocks) {
 	const hasPk = body.includes('PRIMARY KEY');
 	tableHasPk.set(name, hasPk);
 	tablePkIndex.set(name, cpk ? cpk[1] : hasPk ? `${name}_pkey` : null);
-	tableInlineUniques.set(
-		name,
-		[...body.matchAll(/CONSTRAINT "([a-z_0-9]+)" UNIQUE/g)].map((x) => x[1])
+	// Two spellings of a table-level unique index: an explicitly named
+	// `CONSTRAINT "x" UNIQUE(...)`, or a column-level `"col" type UNIQUE`
+	// (drizzle v1 emits the latter for `.unique()` without a name). Postgres
+	// names the unnamed form `<table>_<column>_key`, so A4 must expect it too.
+	const namedUniques = [...body.matchAll(/CONSTRAINT "([a-z_0-9]+)" UNIQUE/g)].map((x) => x[1]);
+	const columnUniques = [...body.matchAll(/^\s*"([a-z_0-9]+)" [^,\n]*\bUNIQUE\b/gm)].map(
+		(x) => `${name}_${x[1]}_key`
 	);
+	tableInlineUniques.set(name, [...namedUniques, ...columnUniques]);
+}
+
+// Append migrations add columns with ALTER TABLE rather than rewriting the
+// baseline CREATE. A3 compares the live column set against this inventory, so
+// apply those statements after the CREATE blocks or a migrated database will
+// look like it has extra columns.
+for (const m of text.matchAll(
+	/ALTER TABLE "([a-z_]+)" ADD COLUMN (?:IF NOT EXISTS )?"([a-z_0-9]+)"/g
+)) {
+	const columns = tableColumns.get(m[1]);
+	if (columns && isLiveTable(m[1]) && !columns.includes(m[2])) columns.push(m[2]);
+}
+for (const m of text.matchAll(
+	/ALTER TABLE "([a-z_]+)" DROP COLUMN (?:IF EXISTS )?"([a-z_0-9]+)"/g
+)) {
+	const columns = tableColumns.get(m[1]);
+	if (columns)
+		tableColumns.set(
+			m[1],
+			columns.filter((column) => column !== m[2])
+		);
 }
 
 const statements = text
-	.split(';--> statement-breakpoint')
-	.map((s) => s.trim())
+	.split('--> statement-breakpoint')
+	.map((s) => s.trim().replace(/;$/, '').trim())
 	.filter((s) => s.length > 0);
 const indexDefs = statements
 	.filter((s) => /^CREATE (UNIQUE )?INDEX/.test(s))
@@ -443,30 +513,51 @@ const indexDefs = statements
 		const m = s.match(/^CREATE (UNIQUE )?INDEX "([^"]+)" ON "([^"]+)"/);
 		if (!m) fail(`unparseable index statement: ${s.slice(0, 80)}`);
 		return { unique: Boolean(m[1]), name: m[2], table: m[3], full: s };
-	});
+	})
+	// An index on a retired table dies with the table (the DROP takes it).
+	.filter((def) => isLiveTable(def.table));
 const indexByName = new Map(indexDefs.map((d) => [d.name, d]));
 
 const allChecks: string[] = [...tableChecks.values()].flat();
 const fks = [
 	...text.matchAll(
-		/ALTER TABLE "([a-z_]+)" ADD CONSTRAINT "([a-z_0-9]+)" FOREIGN KEY \("([a-z_0-9]+)"\) REFERENCES "public"\."([a-z_]+)"\("([a-z_0-9]+)"\) ON DELETE ([a-z ]+?) ON UPDATE/g
+		/ALTER TABLE "([a-z_]+)" ADD CONSTRAINT "([a-z_0-9]+)" FOREIGN KEY \("([a-z_0-9]+)"\) REFERENCES (?:"public"\.)?"([a-z_]+)"\("([a-z_0-9]+)"\)(?: ON DELETE ([A-Za-z ]+?))?(?: ON UPDATE ([A-Za-z ]+?))?(?:;|$)/gi
 	)
-].map((m) => ({
-	table: m[1],
-	name: m[2],
-	column: m[3],
-	refTable: m[4],
-	refColumn: m[5],
-	onDelete: m[6].trim()
-}));
+]
+	.map((m) => ({
+		table: m[1],
+		name: m[2],
+		column: m[3],
+		refTable: m[4],
+		refColumn: m[5],
+		onDelete: (m[6] ?? 'no action').trim().toLowerCase()
+	}))
+	// A foreign key leaves with either of its tables.
+	.filter((fk) => isLiveTable(fk.table) && isLiveTable(fk.refTable));
 
-const uuidv7Count = (text.match(/DEFAULT uuidv7\(\)/g) ?? []).length;
+const uuidv7Count =
+	(text.match(/DEFAULT uuidv7\(\)/g) ?? []).length -
+	[...text.matchAll(/CREATE TABLE "([a-z_]+)" \((.*?)\n\);/gs)]
+		.filter((m) => !isLiveTable(m[1]))
+		.reduce((sum, m) => sum + (m[2].match(/DEFAULT uuidv7\(\)/g) ?? []).length, 0);
 const inlineUniques = [...text.matchAll(/CONSTRAINT "([a-z_0-9]+)" UNIQUE/g)].map((m) => m[1]);
 
 // File-level checks (no database required).
 
 async function fileChecks(): Promise<void> {
 	sameSets([...tableColumns.keys()], EXPECTED_TABLE_NAMES, 'table set');
+	// The append policy (exactly one folder per registered schema addition,
+	// baseline name pinned) is asserted HERE, so a stray folder or a renamed
+	// baseline fails even on a file-only run - the dbChecks ledger check
+	// below only cross-checks the database against these folders.
+	expect(
+		MIGRATION_FOLDERS.length === EXPECTED_MIGRATION_FOLDERS,
+		`expected ${EXPECTED_MIGRATION_FOLDERS} migration folders, got ${MIGRATION_FOLDERS.length}`
+	);
+	expect(
+		BASELINE.name === '20261129014437_baseline',
+		`baseline folder ${BASELINE.name} != 20261129014437_baseline`
+	);
 	// .drizzle/visualizer.json is hand-maintained and has drifted twice;
 	// pin its id set to the baseline table set.
 	const visualizer = JSON.parse(readFileSync(VISUALIZER_PATH, 'utf8')) as Array<{ id: string }>;
@@ -488,7 +579,10 @@ async function fileChecks(): Promise<void> {
 			fail(`identifier exceeds 63 bytes: ${identifier}`);
 	}
 	for (const name of RETIRED_TABLE_NAMES) {
-		expect(!text.includes(`CREATE TABLE "${name}"`), `retired table still present: ${name}`);
+		// Drop-aware: a table the baseline creates and a later folder drops is
+		// retired too, so the check runs against the live inventory rather
+		// than the raw SQL (which must still contain the original CREATE).
+		expect(!tableColumns.has(name), `retired table still present: ${name}`);
 	}
 	for (const name of RETIRED_INDEX_NAMES)
 		expect(!indexByName.has(name), `retired index still present: ${name}`);
@@ -538,7 +632,8 @@ async function fileChecks(): Promise<void> {
 	for (const name of allChecks)
 		if (!name.endsWith('_check')) fail(`check name violates naming contract: ${name}`);
 	for (const fk of fks)
-		if (!fk.name.endsWith('_fk')) fail(`foreign-key name violates naming contract: ${fk.name}`);
+		if (!/(_fk|_fkey)$/.test(fk.name))
+			fail(`foreign-key name violates naming contract: ${fk.name}`);
 	for (const name of inlineUniques) {
 		expect(INLINE_UNIQUE_ALLOWED.has(name), `inline UNIQUE not registered: ${name}`);
 	}
@@ -556,10 +651,23 @@ async function fileChecks(): Promise<void> {
 	for (const name of REQUIRED_CONSTRAINT_NAMES) {
 		expect(allChecks.includes(name), `missing required constraint: ${name}`);
 	}
+	const unqualify = (value: string) => {
+		// RegExp.source escapes `.` as \.; normalize before comparing.
+		let out = value.split(String.fromCharCode(92) + '.').join('.');
+		let idx = out.indexOf('"."');
+		while (idx >= 0) {
+			const start = out.lastIndexOf('"', idx - 1);
+			if (start < 0) break;
+			out = out.slice(0, start) + out.slice(idx + 2);
+			idx = out.indexOf('"."');
+		}
+		return out;
+	};
 	for (const [name, pattern] of PREDICATE_PINS) {
 		const def = indexByName.get(name);
 		expect(def !== undefined, `pinned index missing: ${name}`);
-		expect(pattern.test(def!.full), `pinned index lost its shape: ${name}`);
+		const normalized = new RegExp(unqualify(pattern.source), pattern.flags);
+		expect(normalized.test(unqualify(def!.full)), `pinned index lost its shape: ${name}`);
 	}
 	console.log(
 		`✓ file checks: sha256=${sha.slice(0, 12)}… tables=${tableBlocks.length} indexes=${indexDefs.length} checks=${allChecks.length} fks=${fks.length} uuidv7=${uuidv7Count}`
@@ -692,50 +800,36 @@ async function dbChecks(): Promise<void> {
 			'A7 FK leading-index gaps'
 		);
 
-		// A8 - migration ledger vs the journal (single baseline). One ledger
-		// row per journal entry; the ordered latest row's hash equals the
-		// newest SQL file's sha256; EVERY entry's file hash is present in the
-		// ledger (the per-tag loop keeps the middle stable when appends are
-		// later folded back in); the baseline hash stays pinned as present;
-		// the latest row's created_at equals the journal's last `when`
-		// (created_at is what the migrator compares, so a ledger that agrees
-		// on hashes but not on timestamps silently skips or replays).
-		const migs =
-			await sql`select hash, created_at from drizzle.__drizzle_migrations order by created_at desc`;
+		// A8 - migration ledger vs Drizzle v1 migration folders. The v1
+		// migrator matches the full folder name (`name`, 14-digit UTC + slug),
+		// not a journal timestamp. One ledger row per folder; the newest row's
+		// name and sha256(migration.sql) must match the newest folder; every
+		// folder hash must be present; the pinned baseline hash stays in the
+		// ledger. The append policy (exactly one folder per registered schema
+		// addition) is asserted in fileChecks, so a stray folder fails there
+		// even without a database; this check cross-checks the ledger.
+		const migs = await sql<
+			{ hash: string; name: string | null }[]
+		>`select hash, name from drizzle.__drizzle_migrations order by id desc`;
 		expect(
-			migs.length === journal.entries.length,
-			`A8 drizzle.__drizzle_migrations rows=${migs.length}, journal entries=${journal.entries.length}`
+			migs.length === MIGRATION_FOLDERS.length,
+			`A8 drizzle.__drizzle_migrations rows=${migs.length}, folders=${MIGRATION_FOLDERS.length}`
 		);
-		const latestTag = journal.entries.at(-1)?.tag;
-		expect(latestTag != null, 'A8 journal has no entries');
-		const fileSha = (tag: string) =>
-			createHash('sha256')
-				.update(readFileSync(fileURLToPath(new URL(`../drizzle/${tag}.sql`, import.meta.url))))
-				.digest('hex');
-		const latestSha = fileSha(latestTag!);
 		expect(
-			migs[0]?.hash === latestSha,
-			`A8 latest migration hash ${migs[0]?.hash} != sha256(${latestTag}.sql) ${latestSha}`
+			migs[0]?.name === LATEST.name,
+			`A8 latest ledger name ${migs[0]?.name} != folder ${LATEST.name}`
 		);
-		// The migrator decides "already applied" by comparing this timestamp,
-		// so a stamp with the wrong created_at passes the hash checks above and
-		// still skips or replays the baseline. Pin it to the journal.
-		const latestWhen = journal.entries.at(-1)?.when;
 		expect(
-			Number(migs[0]?.created_at) === latestWhen,
-			`A8 latest migration created_at ${migs[0]?.created_at} != journal when ${latestWhen}`
+			migs[0]?.hash === LATEST.hash,
+			`A8 latest migration hash ${migs[0]?.hash} != sha256(${LATEST.name}/migration.sql) ${LATEST.hash}`
 		);
 		const ledgerHashes = new Set(migs.map((row) => row.hash));
-		for (const entry of journal.entries) {
-			expect(ledgerHashes.has(fileSha(entry.tag)), `A8 ledger is missing sha256 for ${entry.tag}`);
+		for (const folder of MIGRATION_FOLDERS) {
+			expect(ledgerHashes.has(folder.hash), `A8 ledger is missing sha256 for ${folder.name}`);
 		}
 		expect(
 			migs.some((row) => row.hash === sha),
 			`A8 baseline hash ${sha} missing from the ledger`
-		);
-		expect(
-			journal.entries[0]?.tag === '0000_baseline',
-			`A8 journal tag = ${journal.entries[0]?.tag}`
 		);
 
 		// Phase B - constraint teeth, one rolled-back transaction.
@@ -820,6 +914,61 @@ begin
 		get stacked diagnostics c = constraint_name;
 		if c <> 'notes_lang_check' then raise exception 'FAIL notes.lang: wrong constraint %', c; end if;
 	end;
+
+	-- Cover URL policy (notes + drafts): a protocol-relative or backslash
+	-- cover reads as site-internal but loads a third party, so both are
+	-- rejected; NULL, '/i/<key>' and https:// pass.
+	begin
+		insert into notes (content_format, lang, title, slug, cover_image)
+			values ('markdown', 'en', 'c1v-cover-a', 'c1v-cover-a', '//evil.example/x.png');
+		raise exception 'FAIL notes_cover_image_check accepted a protocol-relative cover';
+	exception when check_violation then
+		get stacked diagnostics c = constraint_name;
+		if c <> 'notes_cover_image_check' then raise exception 'FAIL notes.cover_image: wrong constraint %', c; end if;
+	end;
+
+	begin
+		insert into notes (content_format, lang, title, slug, cover_image)
+			values ('markdown', 'en', 'c1v-cover-b', 'c1v-cover-b', concat('/', chr(92), 'evil.png'));
+		raise exception 'FAIL notes_cover_image_check accepted a backslash cover';
+	exception when check_violation then
+		get stacked diagnostics c = constraint_name;
+		if c <> 'notes_cover_image_check' then raise exception 'FAIL notes.cover_image backslash: wrong constraint %', c; end if;
+	end;
+
+	begin
+		insert into drafts (ref_type, title, cover_image) values ('note', 'c1v-cover', '//evil.example/x.png');
+		raise exception 'FAIL drafts_cover_image_check accepted a protocol-relative cover';
+	exception when check_violation then
+		get stacked diagnostics c = constraint_name;
+		if c <> 'drafts_cover_image_check' then raise exception 'FAIL drafts.cover_image: wrong constraint %', c; end if;
+	end;
+
+	begin
+		insert into drafts (ref_type, title, cover_image) values ('note', 'c1v-cover', concat('/', chr(92), 'evil.png'));
+		raise exception 'FAIL drafts_cover_image_check accepted a backslash cover';
+	exception when check_violation then
+		get stacked diagnostics c = constraint_name;
+		if c <> 'drafts_cover_image_check' then raise exception 'FAIL drafts.cover_image backslash: wrong constraint %', c; end if;
+	end;
+
+	insert into notes (content_format, lang, title, slug, cover_image, cover_alt)
+		values ('markdown', 'en', 'c1v-cover-ok', 'c1v-cover-ok', '/i/c1v-cover.png', 'c1v');
+	insert into drafts (ref_type, title, cover_image)
+		values ('note', 'c1v-cover-ok', 'https://cdn.example/c1v-cover.png');
+
+	begin
+		insert into comments (post_id, text, lang) values (p, 'c1v-comment-lang', 'xx');
+		raise exception 'FAIL comments_lang_check accepted xx';
+	exception when check_violation then
+		get stacked diagnostics c = constraint_name;
+		if c <> 'comments_lang_check' then raise exception 'FAIL comments.lang: wrong constraint %', c; end if;
+	end;
+
+	-- Positive controls: NULL (= unlabelled, read as any language) and a
+	-- whitelisted value both pass; only the whitelist is enforced.
+	insert into comments (post_id, text) values (p, 'c1v-comment-null-lang');
+	insert into comments (post_id, text, lang) values (p, 'c1v-comment-zh', 'zh-cn');
 
 	begin
 		insert into notes (content_format, translation_origin, title, slug) values ('markdown', 'x', 'c1v-origin', 'c1v-origin');
@@ -918,7 +1067,7 @@ begin
 		raise exception 'FAIL photo_tags accepted a duplicate (photo_id, tag_id)';
 	exception when unique_violation then
 		get stacked diagnostics c = constraint_name;
-		if c <> 'photo_tags_photo_id_tag_id_pk' then raise exception 'FAIL photo_tags pk: wrong constraint %', c; end if;
+		if c <> 'photo_tags_pkey' then raise exception 'FAIL photo_tags pk: wrong constraint %', c; end if;
 	end;
 
 	-- Projects uniqueness.
@@ -1027,18 +1176,6 @@ begin
 		if c <> 'email_suppressions_key_version_check' then raise exception 'FAIL key_version: wrong constraint %', c; end if;
 	end;
 
-	-- Enrichment captures: (provider, source_url) key is unique.
-	begin
-		insert into enrichment_captures (provider, source_url, object_key, byte_size, width, height)
-			values ('c1v', 'https://e.example/i.png', 'c1v/obj1', 10, 1, 1);
-		insert into enrichment_captures (provider, source_url, object_key, byte_size, width, height)
-			values ('c1v', 'https://e.example/i.png', 'c1v/obj2', 10, 1, 1);
-		raise exception 'FAIL enrichment_captures_source_uniq accepted a duplicate (provider, source_url)';
-	exception when unique_violation then
-		get stacked diagnostics c = constraint_name;
-		if c <> 'enrichment_captures_source_uniq' then raise exception 'FAIL captures source: wrong constraint %', c; end if;
-	end;
-
 	-- Photos coordinate range.
 	begin
 		insert into photos (file_id, slug, latitude) values (fl, 'c1v-bad', 91);
@@ -1059,7 +1196,7 @@ begin
 		raise exception 'FAIL deleting a referenced file was allowed (file_references FK must be NO ACTION)';
 	exception when foreign_key_violation then
 		get stacked diagnostics c = constraint_name;
-		if c <> 'file_references_file_id_files_id_fk' then raise exception 'FAIL file_references FK: wrong constraint %', c; end if;
+		if c <> 'file_references_file_id_files_id_fkey' then raise exception 'FAIL file_references FK: wrong constraint %', c; end if;
 	end;
 	begin
 		delete from file_references where file_id = fl2;
@@ -1352,7 +1489,25 @@ async function main(): Promise<void> {
 	);
 }
 
+/**
+ * A refused postgres connect surfaces as an `AggregateError` whose `message`
+ * is EMPTY, which printed as bare `✗ verify-baseline failed:` with no clue.
+ * Unwrap the per-address causes so the failure names the real problem.
+ */
+function describeError(error: unknown): string {
+	if (error instanceof AggregateError) {
+		const inner = error.errors
+			.map((cause) => (cause instanceof Error ? cause.message || String(cause) : String(cause)))
+			.filter(Boolean);
+		return inner.length > 0
+			? `${error.message || 'AggregateError'}: ${inner.join('; ')}`
+			: error.message || 'AggregateError';
+	}
+	if (error instanceof Error) return error.message || error.name || String(error);
+	return String(error);
+}
+
 main().catch((error) => {
-	console.error('✗ verify-baseline failed:', error instanceof Error ? error.message : error);
+	console.error('✗ verify-baseline failed:', describeError(error));
 	process.exitCode = 1;
 });

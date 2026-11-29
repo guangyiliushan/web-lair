@@ -22,7 +22,7 @@
 		 * label; the label stays as the cell's `sr-only` name.
 		 */
 		header?: Snippet<[ListColumn]>;
-		/** Rendered in place of the body when there is nothing to list. */
+		/** Rendered below the head when there is nothing to list. */
 		empty: Snippet;
 		/** Row count + pager. */
 		footer?: Snippet;
@@ -64,27 +64,26 @@
 								{@render header?.(col)}
 							</div>
 						{:else}
-							{col.label}
+							<span class="block truncate">{col.label}</span>
 						{/if}
 					</Table.Head>
 				{/each}
 			</Table.Row>
 		</Table.Header>
-		<Table.Body>
-			{#if rows.length === 0}
-				<Table.Row class="hover:bg-transparent">
-					<Table.Cell colspan={columns.length} class="p-0 whitespace-normal">
-						{@render empty()}
-					</Table.Cell>
-				</Table.Row>
-			{:else}
+		{#if rows.length > 0}
+			<Table.Body>
 				{#each rows as item, index (rowKey(item))}
 					<Table.Row class="align-middle">
 						{@render row(item, index)}
 					</Table.Row>
 				{/each}
-			{/if}
-		</Table.Body>
+			</Table.Body>
+		{/if}
 	</Table.Root>
+	<!-- Outside the grid on purpose: a `colspan` spanning hidden columns would
+	     create their grid slots anyway and steal width from the flexible column. -->
+	{#if rows.length === 0}
+		{@render empty()}
+	{/if}
 	{#if footer}{@render footer()}{/if}
 </div>

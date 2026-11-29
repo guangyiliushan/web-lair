@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readLocaleMessages } from '$lib/i18n/messages-files';
 
 /**
  * The System section is deleted, not parked. Its four fields had zero consumers, so
@@ -45,9 +46,7 @@ describe('System section removal', () => {
 
 	it('drops every admin_settings_system* key in all three locales', () => {
 		for (const locale of LOCALES) {
-			const messages = JSON.parse(
-				readFileSync(new URL(`../../../../../messages/${locale}.json`, import.meta.url), 'utf8')
-			) as Record<string, string>;
+			const messages = readLocaleMessages(locale);
 			expect(
 				Object.keys(messages).filter((key) => key.startsWith('admin_settings_system')),
 				locale

@@ -31,6 +31,20 @@ export function keysFromContent(content: string | null | undefined): string[] {
 }
 
 /**
+ * Content plus out-of-body media URLs (a note cover) in ONE reference scope:
+ * the column is a first-class mention, so purge/audit see it exactly like a
+ * body image.
+ */
+export function keysFromContentWithMedia(
+	content: string | null | undefined,
+	...media: Array<string | null | undefined>
+): string[] {
+	return keysFromContent(
+		[content ?? '', ...media.filter((url): url is string => !!url)].join('\n')
+	);
+}
+
+/**
  * `keysFromContent` over a per-locale jsonb body map (pages): every locale's
  * markdown is scanned and the key sets union (the mention scan
  * flattens the same way).

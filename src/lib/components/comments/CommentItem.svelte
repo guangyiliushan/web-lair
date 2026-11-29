@@ -291,7 +291,9 @@
 {/snippet}
 
 <li
-	class="border-b border-border/40 py-5 last:border-b-0"
+	id={`comment-${root.id}`}
+	tabindex="-1"
+	class="border-b border-border/40 py-5 last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
 	data-comment-id={root.id}
 	data-slot="comment-item"
 >
@@ -331,7 +333,13 @@
 							“{root.anchor.quote}”
 						</span>
 						{#if root.anchor.orphaned}
-							<Badge variant="secondary">{m.comment_orphan_title()}</Badge>
+							{#if root.anchor.orphanReason === 'cross-language'}
+								<Badge variant="secondary" data-slot="comment-orphan-reason">
+									{m.comment_orphan_other_language()}
+								</Badge>
+							{:else}
+								<Badge variant="secondary">{m.comment_orphan_title()}</Badge>
+							{/if}
 						{:else if root.anchor.targetId}
 							<a
 								class="wl-accent-link rounded-sm underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
@@ -348,7 +356,7 @@
 	{#if root.replies.length > 0}
 		<ul class="mt-3 ml-4 flex flex-col gap-4 border-l border-border/40 pl-4 sm:ml-6">
 			{#each root.replies as reply (reply.id)}
-				<li data-comment-id={reply.id}>
+				<li id={`comment-${reply.id}`} tabindex="-1" data-comment-id={reply.id}>
 					<article class="flex gap-3">
 						{@render avatar(reply.avatar, reply.author)}
 						<div class="min-w-0 flex-1">

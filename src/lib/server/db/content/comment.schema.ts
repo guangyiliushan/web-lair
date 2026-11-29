@@ -45,6 +45,9 @@ export const comments = pgTable(
 		mail: text('mail'),
 		url: text('url'),
 		text: text('text').notNull(),
+		// Editorial language of the comment body. NULL means "unlabelled"
+		// and is read as "any language"; existing rows are never backfilled.
+		lang: text('lang'),
 		state: text('state').notNull().default('pending'),
 		reviewedBy: text('reviewed_by').references(() => user.id, { onDelete: 'set null' }),
 		reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
@@ -84,6 +87,10 @@ export const comments = pgTable(
 			sql`num_nonnulls(${table.postId}, ${table.noteId}, ${table.pageId}) = 1`
 		),
 		check('comments_state_check', sql`${table.state} in ('pending', 'approved', 'rejected')`),
+		check(
+			'comments_lang_check',
+			sql`${table.lang} is null or ${table.lang} in ('en', 'zh-cn', 'ja')`
+		),
 		// The two removal markers must agree (mirrors user_profiles.deleted_at).
 		check(
 			'comments_deleted_at_check',
@@ -114,6 +121,11 @@ export const comments = pgTable(
 		index('comments_page_thread_idx')
 			.on(table.pageId, table.parentCommentId, table.pin, table.createdAt)
 			.where(sql`${table.pageId} is not null`),
+		// Language-filtered page comments: live rows only, so the partial
+		// predicate keeps tombstones out of the read path.
+		index('comments_page_lang_idx')
+			.on(table.pageId, table.lang)
+			.where(sql`${table.pageId} is not null and ${table.isDeleted} = false`),
 		index('comments_reviewed_by_idx')
 			.on(table.reviewedBy)
 			.where(sql`${table.reviewedBy} is not null`),

@@ -98,6 +98,9 @@
 <svelte:head><title>{m.admin_nav_photos()} - Lair Admin</title></svelte:head>
 
 <div class="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
+	<!-- The page title lives in the sticky admin header; this keeps the
+	     heading outline starting at level 1 without changing the layout. -->
+	<h1 class="sr-only">{m.admin_nav_photos()}</h1>
 	{#if actionData.saved}
 		<div
 			class="rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
@@ -277,6 +280,15 @@
 								<Badge variant="secondary" class="absolute top-2 right-2 z-10 text-xs">
 									<IconEyeOff class="mr-1 size-3" />
 									{m.admin_photos_hidden()}
+								</Badge>
+							{/if}
+							{#if row.provenance?.aiOrigin}
+								<Badge
+									variant="secondary"
+									class="absolute top-2 left-2 z-10 text-xs"
+									title={m.admin_files_ai_origin_title()}
+								>
+									{m.admin_files_ai_origin()}
 								</Badge>
 							{/if}
 							<button

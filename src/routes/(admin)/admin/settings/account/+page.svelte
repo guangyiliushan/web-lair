@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { PageProps } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { authClient } from '$lib/auth-client';
 	import { Button } from '$lib/components/ui/button';
 	import IconShieldLock from '@tabler/icons-svelte-runes/icons/shield-lock';
@@ -171,6 +172,8 @@
 		}
 	});
 </script>
+
+<SeoHead title={`${m.admin_settings_account()} - Lair Admin`} noindex />
 
 <div class="space-y-8">
 	<!-- Section: Two-step verification (real feature · B3) -->

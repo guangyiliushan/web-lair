@@ -1,0 +1,10 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"ai_disclosure_ai_full": "AI 生成",
+	"ai_disclosure_assist": "AI 支援執筆",
+	"ai_disclosure_intro": "当サイトの一部の文章では AI を使用する場合があります。記事ヘッダーの表示は、作者が表明した AI 関与の程度を示します。",
+	"ai_disclosure_link": "AI 表示について",
+	"ai_disclosure_mostly_ai": "主に AI 生成",
+	"ai_disclosure_policy": "表示は作者の申告です。呼び出しごとの記録は管理画面の台帳に保存され、記事には書き出されません。",
+	"ai_disclosure_title": "AI 表示について"
+}

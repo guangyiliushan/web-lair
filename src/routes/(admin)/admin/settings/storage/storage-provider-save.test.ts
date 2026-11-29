@@ -120,15 +120,16 @@ vi.mock('$lib/server/db', () => ({
 	db: {
 		$count: vi.fn(async () => state.fileCount),
 		insert: vi.fn(),
-		// Derive the ledger timestamp from the real journal: a hardcoded value
-		// goes stale on every appended migration (merge lesson).
+		// Derive the ledger timestamp from the real v1 migration folders: a
+		// hardcoded value goes stale on every appended migration.
 		execute: vi.fn(async () => {
-			const { readFileSync } = await import('node:fs');
-			const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')) as {
-				entries: { when: number }[];
-			};
+			const { readMigrationFolders } = await import('$lib/server/db/migration-folders');
+			const folders = readMigrationFolders();
 			return [
-				{ applied: journal.entries.length, latest: Math.max(...journal.entries.map((e) => e.when)) }
+				{
+					applied: folders.length,
+					latest: Math.max(...folders.map((folder) => folder.when ?? 0))
+				}
 			];
 		})
 	}

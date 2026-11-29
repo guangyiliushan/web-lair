@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"unsubscribe_already": "This address was already unsubscribed.",
+	"unsubscribe_body": "Stop sending emails to {email}?",
+	"unsubscribe_button": "Unsubscribe",
+	"unsubscribe_done": "You are unsubscribed.",
+	"unsubscribe_invalid": "This link is invalid.",
+	"unsubscribe_title": "Unsubscribe"
+}

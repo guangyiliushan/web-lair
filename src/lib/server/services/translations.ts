@@ -4,7 +4,7 @@ import { drafts, notes, postTags, posts, tags, translations } from '$lib/server/
 import { getOption, OPTION_LANGS } from '$lib/server/config/options-registry';
 import { enqueueJob } from '$lib/server/jobs/queue';
 import { pgErrorCode } from '$lib/server/db/pg-error';
-import { keysFromContent, syncFileReferences } from './file-references';
+import { keysFromContentWithMedia, syncFileReferences } from './file-references';
 import { isPlaceholderSlug, tempSlug } from './post-drafts';
 import { plainTextLength } from '$lib/server/ai/protect';
 import { sourceHash as computeSourceHash } from '$lib/server/ai/translate';
@@ -370,7 +370,13 @@ export async function acceptTranslation(
 			const noteGroup = !isPost
 				? (
 						await tx
-							.select({ group: notes.translationGroup, slug: notes.slug, topicId: notes.topicId })
+							.select({
+								group: notes.translationGroup,
+								slug: notes.slug,
+								topicId: notes.topicId,
+								coverImage: notes.coverImage,
+								coverAlt: notes.coverAlt
+							})
 							.from(notes)
 							.where(eq(notes.id, row.sourceNoteId!))
 							.limit(1)
@@ -458,6 +464,10 @@ export async function acceptTranslation(
 							translatedFromNoteId: row.sourceNoteId,
 							translationOrigin: row.origin,
 							topicId: noteGroup?.topicId ?? null,
+							// A cover is language-neutral: the target starts from the
+							// source's image (overridable per language afterwards).
+							coverImage: noteGroup?.coverImage ?? null,
+							coverAlt: noteGroup?.coverAlt ?? null,
 							status: 'draft',
 							updatedAt: new Date()
 						})
@@ -508,6 +518,8 @@ export async function acceptTranslation(
 				contentFormat: row.contentFormat,
 				summary: row.summary,
 				topicId: !isPost ? (noteGroup?.topicId ?? null) : null,
+				coverImage: !isPost ? (noteGroup?.coverImage ?? null) : null,
+				coverAlt: !isPost ? (noteGroup?.coverAlt ?? null) : null,
 				updatedAt: new Date()
 			};
 			let draftId: string;
@@ -535,7 +547,11 @@ export async function acceptTranslation(
 					.returning({ id: drafts.id });
 				draftId = createdDraft.id;
 			}
-			await syncFileReferences(tx, { type: 'draft', id: draftId }, keysFromContent(row.content));
+			await syncFileReferences(
+				tx,
+				{ type: 'draft', id: draftId },
+				keysFromContentWithMedia(row.content, noteGroup?.coverImage)
+			);
 
 			if (isPost) {
 				await tx
@@ -1141,25 +1157,4 @@ export async function listCandidatesForGroup(
 		// Nullable in the schema; every insert path writes it.
 		updatedAt: row.updatedAt as Date
 	}));
-}
-
-/** Publish guard: an AI-generated target row must be accepted first. */
-export async function assertTranslationAccepted(
-	executor: DbExecutor,
-	targetId: string,
-	arc: 'post' | 'note'
-) {
-	const [row] = await executor
-		.select({ id: translations.id, status: translations.status })
-		.from(translations)
-		.where(
-			and(
-				arc === 'post'
-					? eq(translations.targetPostId, targetId)
-					: eq(translations.targetNoteId, targetId),
-				ne(translations.status, 'accepted')
-			)
-		)
-		.limit(1);
-	return row === undefined;
 }

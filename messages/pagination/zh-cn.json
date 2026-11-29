@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"pagination_next": "下一页",
+	"pagination_page": "第 {page} / {total} 页",
+	"pagination_previous": "上一页"
+}

@@ -1,54 +1,30 @@
 name: release-image
 
-# Publishes the app image to GHCR when a `v*` tag is pushed, or by hand through
-# `workflow_dispatch`. Two native runners build one platform each — `ubuntu-24.04`
-# for amd64, `ubuntu-24.04-arm` for arm64 — so the release path never runs arm64
-# code under emulation. Both legs are pinned to the same Ubuntu generation on
-# purpose: `ubuntu-latest` had moved to 26.04 (Docker 29 + containerd image
-# store) while the arm runner is still 24.04 (Docker 28 + classic store), and one
-# release must not mix Docker generations or `.Size` semantics.
+# Publishes the app image to GHCR on a `v*` tag push or by manual dispatch.
+# Two native runners build one platform each (amd64 on ubuntu-24.04, arm64 on
+# ubuntu-24.04-arm); nothing runs under emulation. Every job pins the same
+# Ubuntu generation and buildx version because layer layout and the measured
+# image size depend on the builder that produces them. Dependabot does not
+# bump `with:` inputs: the buildx pin moves by hand, with a baseline re-record.
 #
-# Buildx is pinned across both legs and the merge job (`version: v0.35.0`): the
-# legs produce the per-arch images and the merge job assembles the manifest list,
-# so a builder skew could change layer media types or attestations behind a tag
-# that is already published. v0.35.0 is the buildx shipped with the Docker
-# Desktop 29.6.2 that recorded the local baseline. Dependabot bumps `uses:` refs,
-# not `with:` inputs, so this pin moves by hand - deliberately, together with a
-# baseline re-record, never as a drive-by.
-#
-# Every leg builds with `load: true` and then has to pass `deploy/verify-image.sh`,
-# `deploy/verify-contract.sh` and `deploy/image-size-check.sh --mode release
-# --arch <arch>` against that local image before it pushes anything. The legs
-# have no database, so the contract's `ready-200` state reports SKIP there; the
+# Each leg builds locally, passes verify-image.sh, verify-contract.sh and the
+# per-arch size gate on that exact image, then pushes by digest only. The legs
+# have no database, so the contract's `ready-200` state is skipped there; the
 # merge job runs the same verifier against the published digest with a one-off
-# postgres. Legs push by digest only; the merge job is the single writer of the
-# human-readable tag and it builds the manifest list from the two verified
-# digests. A red leg therefore fails the run before any tag exists, and the
-# installer consumes `@sha256` rather than a mutable tag.
+# postgres. The merge job is the only writer of the tags and assembles the
+# manifest list from the two verified digests, so a red leg leaves no tag
+# behind and installers can pin `@sha256`.
 #
-# Not a required check: it only runs on tags and manual dispatch, so it never
-# shows up on a pull request (`image / build` stays the PR-time advisory gate).
-#
-# Failure and rerun semantics:
-# * A red leg fails the run before any tag exists. Legs only ever push by
-#   digest, so a leg that dies in build, verify, size gate or push leaves at
-#   most an untagged manifest behind (garbage collected by the registry), and
-#   `merge` is skipped because it needs both legs. The tag is written in one
-#   `imagetools create` at the end, never incrementally.
-# * Rerunning the same ref is the recovery path: the tag names come from the
-#   ref (`v*` tag name) or the dispatch input, not from the run, so a rerun
-#   republishes the same tags. `imagetools create` pushes the index once and
-#   then updates each tag; a failure between those updates can leave one tag
-#   new and one old. The read-back below fails the run, so a partial update is
-#   never reported as a release; the concurrency group keeps two runs of the
-#   same ref from interleaving their writes.
+# Rerunning the same ref republishes the same tag names. `imagetools create`
+# updates the index and then each tag; the read-back at the end fails the run
+# unless both tags resolve to the verified list, so a partial update is never
+# reported as a release. Not a required check: it never runs on a pull request.
 
 on:
   push:
     tags: ['v*']
   # `workflow_dispatch` only offers the default branch, so a release cut from a
-  # branch goes through a tag push. `tag` overrides the generated
-  # `manual-<run_number>` name when filled in.
+  # branch goes through a tag push. `tag` replaces the default `manual-<run_number>`.
   workflow_dispatch:
     inputs:
       tag:
@@ -56,9 +32,8 @@ on:
         required: false
         type: string
 
-# One release per ref, never cancelled mid-flight: the merge job reads both leg
-# digests after the legs finish, and killing a run between the two pushes would
-# leave untagged manifests behind. A second run on the same ref queues instead.
+# One release per ref, never cancelled mid-flight: a run killed between the two
+# pushes would leave untagged manifests behind. A second run on the same ref queues.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -67,12 +42,11 @@ permissions:
   contents: read
 
 jobs:
-  # Resolves the three values every later job needs (image repository, image tag,
-  # contract labels) in one place, so the build legs and the merge job cannot
-  # disagree about what they are publishing.
+  # Resolves the image repository, the tag and the contract labels once, so the
+  # build legs and the merge job cannot disagree about what they publish.
   prepare:
     name: prepare
-    # Pinned, not `ubuntu-latest`: the release legs must agree on Docker.
+    # Pinned, not `ubuntu-latest`: every job must agree on the Docker generation.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -83,15 +57,13 @@ jobs:
       contract_version: ${{ steps.contract.outputs.version }}
       contract_sha256: ${{ steps.contract.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The contract is the truth for where the image lives; the repository this
-      # workflow runs in is only the fallback when the contract has not landed
-      # yet, so a fork or a rename does not silently publish somewhere the
-      # installer will never look. A contract that exists but cannot name its
-      # repository is a broken contract, not a fallback case.
+      # The contract names the image repository; this repository is only the
+      # fallback for a dispatch build before the contract exists. A contract
+      # that names no repository is an error, not a fallback case.
       - name: resolve image and tag
         id: meta
         env:
@@ -161,12 +133,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "publishing $image:$tag and $image:$sha_tag"
 
-      # LABEL values are read from the contract and hashed here, once, so both
-      # legs stamp byte-identical labels. A tagged release requires the contract:
-      # the four labels are the installer's only machine-readable cross-check,
-      # and a tag with empty labels would look healthy while giving the installer
-      # nothing to verify. A manual dispatch may still run before the contract
-      # lands; it keeps the warning so the gap stays visible on the run.
+      # The label values are read from the contract once so both legs stamp
+      # byte-identical labels. A tagged release requires the contract; a manual
+      # dispatch may run before it lands and keeps the warning visible.
       - name: read contract labels
         id: contract
         env:
@@ -228,16 +197,15 @@ jobs:
     name: build (${{ matrix.arch }})
     needs: prepare
     runs-on: ${{ matrix.runner }}
-    # A cold build is ~8 min on the deployment host; a slow arm runner plus the
-    # verify probes fits well inside this. The cap exists for a hung install.
+    # A cold build takes about eight minutes; the cap is for a hung install.
     timeout-minutes: 90
     permissions:
       contents: read
-      # Per job, not workflow level: only the publishing jobs get it.
+      # Granted per job: only the publishing jobs get it.
       packages: write # push the leg manifest to the private GHCR package
     strategy:
-      # A red leg must not cancel the other one: both digests are useful
-      # evidence, and the merge job is gated on `needs` anyway.
+      # A red leg must not cancel the other one: both digests are evidence,
+      # and the merge job is gated on `needs` anyway.
       fail-fast: false
       matrix:
         include:
@@ -249,11 +217,11 @@ jobs:
             platform: linux/arm64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # Same builder on both legs (header note): the per-arch numbers are
           # compared against one baseline.
@@ -262,20 +230,19 @@ jobs:
           # (zizmor cache-poisoning on a publishing workflow).
           cache-binary: false
 
-      # `GITHUB_TOKEN` is minted per run and expires with it — the only
-      # credential this publish path holds. `packages: write` above is what lets
-      # it write to the private package.
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      # `GITHUB_TOKEN` is minted per run and expires with it; `packages: write`
+      # above is what lets it write to the private package.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Build once into the local image store so the gates run against the exact
-      # bytes that would ship. `cache-to` writes mode=max because the push build
-      # below reuses every layer, including the intermediate ones.
+      # Build into the local image store so the gates run against the exact
+      # bytes that would ship. The push build below reuses every layer from the
+      # cache, so `cache-to` writes mode=max.
       - name: build image (local, unpushed)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -289,10 +256,8 @@ jobs:
           cache-from: type=gha,scope=release-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=release-${{ matrix.arch }}
 
-      # The four contract labels must be on the
-      # image the gates verify. `prepare` computed them once; a dropped build arg
-      # or a Dockerfile edit would otherwise ship an image with empty labels that
-      # no gate notices.
+      # `prepare` computed the four contract labels; a dropped build arg or a
+      # Dockerfile edit would otherwise ship an image with empty labels unnoticed.
       - name: assert contract labels on the built image
         env:
           IMAGE_REF: web-lair-release:${{ matrix.arch }}
@@ -328,29 +293,25 @@ jobs:
             console.log(`${process.env.ARCH}: contract labels on the built image match prepare`);
           '
 
-      # Runtime gate: entry graph, `lair` ops surface, sharp + exiftool native
-      # modules, and a real start with production deps. On the arm runner this is
-      # also the proof that the native prebuilds resolve for arm64.
+      # Runtime gate: entry graph, the `lair` ops surface, the native modules and
+      # a real start with production deps. On arm64 this also proves the native
+      # prebuilds resolve.
       - name: verify image
         env:
           IMAGE_REF: web-lair-release:${{ matrix.arch }}
         run: bash deploy/verify-image.sh "$IMAGE_REF"
 
-      # The runtime contract, on the same local image the gates above measured:
-      # process identity, declared port, entry graph, the four readiness states
-      # and SIGTERM handling. A leg has no database, so `ready-200` reports SKIP
-      # here on purpose; `merge` runs the same script against the published
-      # digest with a throwaway postgres and exercises that state for real.
+      # Runtime contract on the same local image: process identity, port, entry
+      # graph, readiness states and SIGTERM. `ready-200` is SKIP here (no
+      # database); the merge job exercises it against the published digest.
       - name: verify contract
         env:
           IMAGE_REF: web-lair-release:${{ matrix.arch }}
         run: bash deploy/verify-contract.sh "$IMAGE_REF"
 
-      # Per-architecture baseline: arm64 and amd64 compile different native
-      # modules, so one byte figure cannot police both legs. `--mode release`
-      # enforces a real baseline; an arch still in `arch_pending` is the first
-      # measurement run and must write its reading (the artifact below) or the
-      # gate fails, so the exemption cannot become a permanent report-only gate.
+      # Per-architecture size gate: amd64 and arm64 compile different native
+      # modules, so one figure cannot police both. An arch still in
+      # `arch_pending` must write its reading or the gate fails.
       - name: size gate
         env:
           IMAGE_REF: web-lair-release:${{ matrix.arch }}
@@ -359,14 +320,12 @@ jobs:
           bash deploy/image-size-check.sh --mode release --arch "$ARCH" \
             --write-measurement "$RUNNER_TEMP/size-$ARCH.json" "$IMAGE_REF"
 
-      # The reading travels as an artifact, not just a log line: a provisional
-      # arch is only exempt because this file carries the number that replaces
-      # the placeholder, and the merge job reports both legs from these files.
-      # One name per arch + overwrite: a rerun of the same run replaces the
-      # immutable v4 artifact instead of 409ing on the fixed name.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        # `always()`: a red size gate is exactly when the reading matters, and
-        # the merge job's receipt is built from this file.
+      # The reading travels as an artifact: a provisional arch is only exempt
+      # because this file carries the number that replaces the placeholder, and
+      # the merge job reports both legs from these files. `overwrite` lets a
+      # rerun of the same run replace the immutable artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # `always()`: a red size gate is exactly when the reading matters.
         if: always()
         with:
           name: size-${{ matrix.arch }}
@@ -375,18 +334,11 @@ jobs:
           overwrite: true
           retention-days: 7
 
-      # Second build, expected to be a full cache hit: same context, same build
-      # args, same platform. Its only job is to hand the manifest to the
-      # registry by digest, which keeps a platform image from ever being
-      # addressable under a tag — the merge job owns the tag. The assertion
-      # below is what turns "expected to be a cache hit" into a checked fact.
-      #
-      # The cache-hit premise is only true if the context is byte-identical to
-      # the one the verify build saw. Every step between the two builds is
-      # therefore required to keep probe files out of the workspace; this check
-      # is the enforcement, because a stray `> labels.json` here is invisible to
-      # actionlint and only shows up as a diff_ids mismatch that reads like a
-      # flaky cache.
+      # Second build, expected to be a full cache hit (same context, args and
+      # platform). Its only job is to hand the manifest to the registry by
+      # digest, so no platform image is ever addressable under a tag. The
+      # cache-hit premise needs a byte-identical context: probe files must stay
+      # in $RUNNER_TEMP, and the step below enforces that.
       - name: assert the build context is unchanged
         run: |
           set -euo pipefail
@@ -400,7 +352,7 @@ jobs:
 
       - name: push by digest
         id: push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -419,13 +371,10 @@ jobs:
             CONTRACT_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=release-${{ matrix.arch }}
 
-      # The push is a second buildx invocation; its only link to the verified
-      # image is the GHA cache. Compare the manifest in the registry with the
-      # local image the gates measured: same runtime config, same layer diff
-      # ids. A cache miss then fails the leg instead of publishing bytes that
-      # `verify-image.sh` and the size gate never saw. (`created`/`history`
-      # timestamps are excluded on purpose - they legitimately differ between
-      # two builds of the same content.)
+      # The push build's only link to the verified image is the GHA cache, so
+      # compare the registry manifest with the local image: same runtime config
+      # and layer diff ids. A cache miss fails the leg instead of publishing
+      # bytes the gates never saw. `created`/`history` legitimately differ.
       - name: assert pushed manifest matches the verified image
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -474,9 +423,9 @@ jobs:
             console.log(`pushed manifest ${process.env.DIGEST} matches the verified image (config + layers)`);
           '
 
-      # The digest travels to the merge job as a file rather than a job output:
-      # a matrix job's outputs are last-leg-wins, which would silently publish a
-      # two-platform manifest list built from one platform.
+      # The digest travels to the merge job as a file: a matrix job's outputs
+      # are last-leg-wins, which would publish a two-platform list built from
+      # one platform.
       - name: record leg digest
         env:
           ARCH: ${{ matrix.arch }}
@@ -500,7 +449,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.arch }}
           path: digests/digest-${{ matrix.arch }}
@@ -511,26 +460,22 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # Runs only when both legs are green: `needs: [prepare, build]` means a failed
-  # or skipped leg skips this job outright, and `fail-fast: false` above only
-  # preserves the surviving leg's evidence - it never lets a partial matrix
-  # through. This is where the tag is born, so a failed leg leaves no tag.
+  # Runs only when both legs are green: a failed or skipped leg skips this job,
+  # and `fail-fast: false` only preserves the surviving leg's evidence. The tag
+  # is born here, so a failed leg leaves no tag.
   merge:
     name: merge manifest
     needs: [prepare, build]
-    # Same pinned generation as the legs: the manifest assertions below run on
-    # this runner's Docker, so a floating `ubuntu-latest` was a moving part in
-    # the release path.
+    # Same pinned generation as the legs: the manifest assertions run on this
+    # runner's Docker.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       packages: write # create the manifest list; the merge job's only write
-    # One throwaway database for the `ready-200` state. The service publishes
-    # 5432 on the runner; `deploy/verify-contract.sh` rewrites a loopback DSN to
-    # `host.docker.internal` and passes `--add-host=...:host-gateway`, which is
-    # how the probe container reaches it. Pinned by digest like every other
-    # image this workflow pulls.
+    # One throwaway database for the `ready-200` state. verify-contract.sh
+    # rewrites a loopback DSN to `host.docker.internal` and adds the host
+    # gateway to the probe container. Pinned by digest like every other image.
     services:
       postgres:
         image: postgres:18-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
@@ -548,27 +493,21 @@ jobs:
     steps:
       # The contract verifier is a repository script, so this job needs the
       # checkout even though everything it compares comes from artifacts.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # One artifact per leg, downloaded into its own directory. Keeping the
-      # artifacts separate (instead of `merge-multiple`) is what lets the next
-      # step prove that each digest came from the leg that claims it: a
-      # flattened download cannot tell an amd64 digest from an arm64 one.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      # One artifact per leg, in its own directory, so the next step can prove
+      # each digest came from the leg that claims it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digests-*
           path: artifacts
           merge-multiple: false
 
-      # Pre-flight for the only step that writes a tag. Both legs must have
-      # uploaded exactly one digest file, and that file must hold a sha256
-      # digest, before the registry is touched at all. `needs` already skips
-      # this job when a leg is red; this closes the other hole - a leg that
-      # reported success but produced nothing actionable - so a bad run fails
-      # here with the platform named instead of publishing a one-platform
-      # "multi-arch" tag.
+      # Pre-flight for the only step that writes a tag: both legs must have
+      # uploaded exactly one well-formed digest before the registry is touched.
+      # `needs` covers a red leg; this covers a green leg that produced nothing.
       - name: assert both legs present and collect digests
         run: |
           set -euo pipefail
@@ -610,22 +549,17 @@ jobs:
           fi
           ls -l digests
 
-      # Size measurements arrive separately from the digests but under the same
-      # `artifacts/` root, each in its own `size-<arch>` directory: the summary
-      # below reads the arch from the file it came from instead of trusting a
-      # flattened directory listing.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      # Size measurements arrive as separate artifacts, one `size-<arch>`
+      # directory each; the summary reads the arch from its own file.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: size-*
           path: artifacts
           merge-multiple: false
 
-      # `needs: [prepare, build]` means both legs passed their size gate, and a
-      # green leg always uploaded its reading (the gate fails if it cannot write
-      # the file, the upload fails if the file is missing). Reading them here is
-      # what turns the two per-leg gate results into one release receipt: the
-      # table carries the delta against the enforced baseline, and the follow-up
-      # lines are the exact baseline edit that closes a provisional arch.
+      # Both legs passed their size gate and uploaded a reading; this turns the
+      # two results into one release receipt, including the baseline edit that
+      # closes a provisional arch.
       - name: summarize size measurements
         run: |
           set -euo pipefail
@@ -679,25 +613,21 @@ jobs:
             console.log(lines.join("\n"));
           '
 
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # The manifest list is assembled by this job's buildx; pin it to the
           # same version as the two build legs (header note).
           version: v0.35.0
           cache-binary: false
 
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Rerunning a release is normal (a flaky arm runner, a registry hiccup) and
-      # must not require deleting a tag by hand: the tag names come from the ref,
-      # so the rerun republishes the same names and `imagetools create` replaces
-      # the manifest list in a single registry update. Recording what is about to
-      # be replaced turns "idempotent" from a claim into something the run log
-      # shows - on a first release both tags are reported as absent.
+      # Rerunning a release is normal and republishes the same tag names; this
+      # records what the run replaces (on a first release, both are absent).
       - name: note the tags being published
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -713,10 +643,8 @@ jobs:
             fi
           done
 
-      # `imagetools create` reads both manifests from the registry. Prove they
-      # are there first: a leg digest that never landed (expired push, wrong
-      # repository) then fails this step by name instead of midway through the
-      # tag write.
+      # Prove both leg manifests are in the registry before the tag write, so a
+      # digest that never lands fails here by name.
       - name: assert leg manifests exist in the registry
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -731,10 +659,9 @@ jobs:
             echo "found linux/$arch at $IMAGE@$digest"
           done
 
-      # Reads the contract labels back off each child manifest — the object the
-      # installer will pull. `prepare` computed the values; the build legs
-      # asserted their local images; this closes the chain at the registry, where
-      # a manifest could still have been replaced or pushed without the labels.
+      # Reads the contract labels back off each registry manifest: `prepare`
+      # computed them and the legs asserted their local images; this closes the
+      # chain at the registry.
       - name: assert contract labels on both leg manifests
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -769,14 +696,9 @@ jobs:
             '
           done
 
-      # The runtime contract, with a database, on the published object: the legs
-      # verified their local images without one (`ready-200` SKIP), so this is
-      # the only place that state runs, and it runs against bytes pulled from the
-      # registry by digest rather than the local build. Placed before the tag
-      # write, like every other assertion in this job, so a contract failure
-      # leaves no tag behind. `$IMAGE@digest-amd64`: the index is a pointer list
-      # and the arm64 manifest cannot execute natively here, so the amd64 leg
-      # manifest is the object this runner can actually prove.
+      # The runtime contract with a database, on the published amd64 digest (the
+      # only leg this runner can execute). Placed before the tag write so a
+      # contract failure leaves no tag behind.
       - name: verify contract (published digest, with a database)
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -804,10 +726,9 @@ jobs:
           docker pull "$IMAGE@$digest" >/dev/null
           bash deploy/verify-contract.sh "$IMAGE@$digest"
 
-      # The only step in the workflow that names a tag. Both legs are referenced
-      # by digest, so the tag can only ever point at the exact manifests that
-      # passed their gates; the two `-t` flags are applied in one update, which
-      # is what makes a rerun an overwrite rather than a second tag.
+      # The only step that names a tag. Both legs are referenced by digest and
+      # both tags are applied in one update, so a rerun overwrites instead of
+      # adding a second tag.
       - name: create manifest list
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -829,12 +750,8 @@ jobs:
             -t "$IMAGE:$SHA_TAG" \
             "$IMAGE@$amd64" "$IMAGE@$arm64"
 
-      # Reads the manifest list back and refuses to report success unless both
-      # expected platforms are present *and* point at the leg digests that were
-      # verified above — an `imagetools create` that dropped a leg is worse than
-      # one that failed. Both tag names are read and compared: a create that
-      # updated only the first `-t` would otherwise pass here and leave the SHA
-      # tag pointing at an older list.
+      # Reads both tags back and refuses to succeed unless they resolve to the
+      # same manifest list with exactly the two verified leg digests.
       - name: verify manifest list and write summary
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}

@@ -1,6 +1,7 @@
 /**
- * Mermaid execution side: the pipeline emits `<pre class="mermaid">` mount
- * points on both sides; this module upgrades them to SVGs in the browser.
+ * Mermaid execution side: both pipelines emit `<div class="mermaid">` mount
+ * points (the editor node and rendered markdown alike); this module upgrades
+ * them to SVGs in the browser.
  * Client-side only, library imported lazily — pages without diagrams never
  * pay for the chunk.
  *

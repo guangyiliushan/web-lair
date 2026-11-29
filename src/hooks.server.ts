@@ -10,10 +10,15 @@ import { db } from '$lib/server/db';
 import { userProfiles } from '$lib/server/db/account/user-profile.schema';
 import { eq } from 'drizzle-orm';
 import { adminContextFor } from '$lib/server/authz';
-import { ADMIN_BASE_PATH, getAdminConfig, isAdminPath } from '$lib/server/config/admin';
+import {
+	ADMIN_BASE_PATH,
+	getAdminConfig,
+	isAdminPath,
+	logAdminSetupTokenSource
+} from '$lib/server/config/admin';
 import { assertBootEnv, warnReadyTokenMissing } from '$lib/server/config/env-contract';
 import { shouldAttemptTailscaleSignIn } from '$lib/server/security/tailscale-auth';
-import { isSignUpRequest } from '$lib/server/auth-gate';
+import { signUpGate } from '$lib/server/auth-gate';
 import { isMailDeliveryAvailableLive } from '$lib/server/mail/transport';
 import { isCsrfForbidden } from '$lib/server/security/csrf';
 import { isSubscriptionToken } from '$lib/server/services/subscription-token';
@@ -31,6 +36,11 @@ import { createRequestLogHandle } from '$lib/server/observability/request-log';
  * gets one machine-readable line (`{"evt":"boot","readyTokenMissing":true}`)
  * instead of a container that will not start.
  *
+ * `logAdminSetupTokenSource` reports where the one-time setup token came from
+ * (`file` mounted secret, `env` fallback, or `none`) and never the value: a
+ * deployment that thinks it mounted a secret, but silently fell back to the
+ * environment, is exactly what that line exists to expose.
+ *
  * The list itself lives in `$lib/server/config/env-contract`, next to the
  * contract test that keeps it equal to the `enforcedBy: boot` entries installers
  * are told to provide.
@@ -39,6 +49,7 @@ export const init: ServerInit = () => {
 	if (!dev && !building) {
 		assertBootEnv();
 		warnReadyTokenMissing();
+		logAdminSetupTokenSource();
 	}
 };
 
@@ -110,24 +121,24 @@ function clientAddress(event: Parameters<Handle>[0]['event']): string {
 }
 
 const handleBetterAuth: Handle = async ({ event, resolve }) => {
-	if (isSignUpRequest({ method: event.request.method, pathname: event.url.pathname })) {
-		// Probe SMTP here: a swallowed send error would create an account that
-		// can never be verified.
-		if (!(await isMailDeliveryAvailableLive())) {
-			return new Response(JSON.stringify({ code: 'mail_unavailable' }), {
-				status: 503,
-				headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
-			});
-		}
-	}
+	// Probe SMTP only for a sign-up: the gate's thunk is what keeps the mailbox
+	// dial out of every request (a swallowed send error would create an account
+	// that can never be verified).
+	const gate = await signUpGate(
+		{ method: event.request.method, pathname: event.url.pathname },
+		isMailDeliveryAvailableLive
+	);
+	if (gate) return gate;
 
 	const session = await auth.api.getSession({ headers: event.request.headers });
 	event.locals.admin = null;
 
 	if (session) {
-		const profile = await db.query.userProfiles.findFirst({
-			where: eq(userProfiles.userId, session.user.id)
-		});
+		const [profile] = await db
+			.select()
+			.from(userProfiles)
+			.where(eq(userProfiles.userId, session.user.id))
+			.limit(1);
 
 		// Block the app surface for soft-deleted accounts, but keep /api/* reachable
 		// so the session can still be terminated (sign-out, password change, ...).

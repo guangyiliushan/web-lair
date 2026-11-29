@@ -45,7 +45,7 @@ overwriteGetLocale(() => 'zh-cn');
 const CAT_ID = '11111111-1111-1111-1111-111111111111';
 const DEFAULT_ID = '22222222-2222-2222-2222-222222222222';
 
-const NO_DEFAULT_COPY = '尚无默认分类，请先初始化默认分类再保存';
+const NO_DEFAULT_COPY = '尚无默认分类，请先在分类管理中设为默认再保存';
 
 function selectChain(): Record<string, unknown> {
 	const chain: Record<string, unknown> = {};

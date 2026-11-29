@@ -10,11 +10,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<SeoHead path="/photos/map" />
-
-<svelte:head>
-	<title>{m.photos_map_title()}</title>
-</svelte:head>
+<SeoHead path="/photos/map" title={m.photos_map_title()} />
 
 <div class="mx-auto mt-14 max-w-6xl px-4 lg:mt-20 lg:px-0">
 	<div class="min-w-0">

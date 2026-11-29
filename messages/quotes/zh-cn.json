@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"quotes_back": "返回摘录",
+	"quotes_empty": "还没有摘录。",
+	"quotes_title": "摘录"
+}

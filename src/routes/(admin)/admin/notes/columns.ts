@@ -34,7 +34,7 @@ export const cols: Record<
 		hideBelow: 'md',
 		control: true
 	},
-	meta: { id: 'meta', label: m.admin_list_col_meta(), width: 'w-28', hideBelow: 'xl' },
+	meta: { id: 'meta', label: m.admin_list_col_meta(), width: 'w-32', hideBelow: 'xl' },
 	views: {
 		id: 'views',
 		label: m.admin_list_col_views(),

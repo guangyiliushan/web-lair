@@ -1,0 +1,29 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"notes_back_to_all": "Back to notes",
+	"notes_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"match": {
+				"countPlural=one": "{count} note",
+				"countPlural=other": "{count} notes"
+			},
+			"selectors": ["countPlural"]
+		}
+	],
+	"notes_empty": "No notes yet.",
+	"notes_filter_all": "All",
+	"notes_filter_empty": "No notes match these filters.",
+	"notes_filter_years": "Years",
+	"notes_locked": "Locked",
+	"notes_locked_hint": "This note is locked. Enter the password to read it.",
+	"notes_pinned": "Pinned",
+	"notes_title": "Notes",
+	"notes_topic_empty": "No notes in this topic yet.",
+	"notes_topic_heading": "Topic",
+	"notes_unlock_limited": "Too many failed attempts. Please try again later.",
+	"notes_unlock_prompt": "Password",
+	"notes_unlock_submit": "Unlock",
+	"notes_unlock_unavailable": "This note cannot be unlocked.",
+	"notes_unlock_wrong": "Wrong password."
+}

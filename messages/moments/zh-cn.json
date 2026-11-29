@@ -1,0 +1,14 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"moments_back": "返回微记",
+	"moments_empty": "还没有微记。",
+	"moments_kind_all": "全部",
+	"moments_kind_heading": "类型",
+	"moments_kind_life": "生活",
+	"moments_kind_media": "书影",
+	"moments_kind_other": "其他",
+	"moments_kind_tech": "技术",
+	"moments_title": "微记",
+	"moments_vote_down": "反对",
+	"moments_vote_up": "赞同"
+}

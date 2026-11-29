@@ -17,17 +17,25 @@
 		type PickerItem
 	} from '$lib/media/editor-uploads';
 	import { uploadErrorCopy } from '$lib/components/markdown/editor/upload-feedback';
+	import { isSafeCoverUrl } from '$lib/utils/excerpt';
 
 	type Tab = 'url' | 'photos' | 'files';
 	type PickerSource = 'photos' | 'files';
 
 	type Props = {
 		open: boolean;
+		/**
+		 * `insert` writes markdown at the caret; `cover` hands one image URL
+		 * back to the caller (a note hero) and stops after the first upload.
+		 */
+		purpose?: 'insert' | 'cover';
 		/** tailAttrs = inner `{...}` text for `![...](...) {...}`; '' when unknown. */
 		onInsert: (url: string, alt: string, tailAttrs: string) => void;
 	};
 
-	let { open = $bindable(), onInsert }: Props = $props();
+	let { open = $bindable(), purpose = 'insert', onInsert }: Props = $props();
+
+	const isCover = $derived(purpose === 'cover');
 
 	let tab = $state<Tab>('url');
 	let urlInput = $state<HTMLInputElement | null>(null);
@@ -40,8 +48,11 @@
 
 	const previewUrl = $derived(url.trim());
 	const previewFailed = $derived(previewUrl !== '' && failedUrl === previewUrl);
+	// A cover follows the stored-cover policy (site path or https); body images
+	// keep the wider insert grammar (http and data: payloads included).
 	const canInsert = $derived(
-		previewUrl.length > 0 && /^(https?:\/\/|data:image\/|\/)/.test(previewUrl)
+		previewUrl.length > 0 &&
+			(isCover ? isSafeCoverUrl(previewUrl) : /^(https?:\/\/|data:image\/|\/)/.test(previewUrl))
 	);
 
 	// ── Picker tabs (photos / assets) ──
@@ -146,8 +157,13 @@
 				const result = await uploadEditorImage(file);
 				if (batch !== uploadBatch) return; // the dialog closed mid-batch
 				// Uploads insert immediately; the dialog stays open so a batch
-				// can continue - each success lands at the caret.
+				// can continue - each success lands at the caret. A cover is a
+				// single choice, so the first success closes the dialog.
 				onInsert(result.url, altFromName(file.name), tailAttrsOf(result));
+				if (isCover) {
+					closeDialog();
+					return;
+				}
 			} catch (error) {
 				if (batch !== uploadBatch) return;
 				failed = true;
@@ -305,9 +321,11 @@
 			<Dialog.Header>
 				<Dialog.Title class="flex items-center gap-2">
 					<IconPhoto class="size-4" />
-					{m.image_dialog_title()}
+					{isCover ? m.image_cover_dialog_title() : m.image_dialog_title()}
 				</Dialog.Title>
-				<Dialog.Description>{m.image_dialog_description()}</Dialog.Description>
+				<Dialog.Description>
+					{isCover ? m.image_cover_dialog_description() : m.image_dialog_description()}
+				</Dialog.Description>
 			</Dialog.Header>
 
 			<Tabs.Root value={tab} onValueChange={handleTabChange} class="flex min-h-72 flex-col gap-4">
@@ -323,6 +341,11 @@
 						<Input
 							id="image-url"
 							bind:ref={urlInput}
+							type="url"
+							inputmode="url"
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck={false}
 							placeholder="https://example.com/image.png"
 							bind:value={url}
 							onkeydown={(e) => {
@@ -372,7 +395,7 @@
 				{#if tab === 'url'}
 					<Button disabled={!canInsert} onclick={handleInsertUrl}>
 						<IconPhoto data-icon="inline-start" />
-						{m.image_insert()}
+						{isCover ? m.image_cover_confirm() : m.image_insert()}
 					</Button>
 				{/if}
 			</Dialog.Footer>

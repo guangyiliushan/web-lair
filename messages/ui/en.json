@@ -1,0 +1,10 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"ui_close_menu": "Close menu",
+	"ui_language": "Language",
+	"ui_open_menu": "Open menu",
+	"ui_theme_dark": "Dark",
+	"ui_theme_light": "Light",
+	"ui_theme_system": "System",
+	"ui_toggle_theme": "Toggle theme"
+}

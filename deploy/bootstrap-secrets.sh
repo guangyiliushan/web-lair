@@ -65,6 +65,16 @@ INVENTORY=(
 	"RESTIC_CONFIG_PASSWORD|base64-32|backup"
 )
 
+# name|target: a generated value the backup pipeline needs in a second file
+# too. The backrest hook runs pg_dump inside the container reading
+# deploy/backup.env, and deploy/compose-prod.sh refuses to deploy when that
+# copy differs from .env - so the installer mirrors the value (including
+# --rotate) instead of leaving the operator to copy it by hand. Two fields on
+# purpose: the sync must not look like an inventory row.
+MIRROR=(
+	"POSTGRES_PASSWORD|backup"
+)
+
 command -v openssl >/dev/null 2>&1 || { echo "[secrets] openssl is required" >&2; exit 2; }
 command -v sha256sum >/dev/null 2>&1 || { echo "[secrets] sha256sum is required" >&2; exit 2; }
 
@@ -128,6 +138,36 @@ backup_file() {
 	cp -p "$file" "${file}.bak.$(date +%s)"
 }
 
+# Write $name's value to its mirror target when the copies differ (same
+# KEY="value" form as set_value: compose's env_file parser and the shell
+# sources strip the quotes, and compose-prod compares the unquoted values).
+# An empty $value with $dry=true reports the fresh-value case: a value about to
+# be generated always differs from whatever the mirror holds. Never prints a
+# value - names and targets only.
+sync_mirror() {
+	local name=$1 value=$2 dry=$3 mrow mname mtarget mfile label
+	for mrow in "${MIRROR[@]}"; do
+		IFS='|' read -r mname mtarget <<<"$mrow"
+		[ "$mname" = "$name" ] || continue
+		mfile=$ENV_FILE
+		label=".env"
+		if [ "$mtarget" = "backup" ]; then
+			mfile=$BACKUP_FILE
+			label="deploy/backup.env"
+		fi
+		if [ -n "$value" ] && [ "$(get_value "$mfile" "$name")" = "$value" ]; then
+			continue
+		fi
+		if [ "$dry" = true ]; then
+			echo "[secrets] would sync $name -> $label"
+			continue
+		fi
+		backup_file "$mfile"
+		set_value "$mfile" "$name" "$value"
+	done
+	return 0
+}
+
 is_rotate_requested() {
 	local name=$1 candidate
 	for candidate in "${ROTATE[@]:-}"; do
@@ -184,12 +224,14 @@ for row in "${INVENTORY[@]}"; do
 		KEPT=$((KEPT + 1))
 		fingerprint=$(printf '%s' "$existing" | sha256sum | cut -c1-8)
 		RECEIPT_ENTRIES+=("{\"name\":\"$name\",\"target\":\"$target_label\",\"action\":\"kept\",\"sha256Prefix\":\"$fingerprint\"}")
+		sync_mirror "$name" "$existing" "$DRY_RUN"
 		continue
 	fi
 
 	if [ "$DRY_RUN" = true ]; then
 		echo "[secrets] would generate $name -> $target_label"
 		RECEIPT_ENTRIES+=("{\"name\":\"$name\",\"target\":\"$target_label\",\"action\":\"would-generate\"}")
+		sync_mirror "$name" "" true
 		GENERATED=$((GENERATED + 1))
 		continue
 	fi
@@ -210,12 +252,22 @@ for row in "${INVENTORY[@]}"; do
 			;;
 	esac
 
+	previous=$(get_value "$file" "$name")
 	backup_file "$file"
 	set_value "$file" "$name" "$value"
 	fingerprint=$(printf '%s' "$value" | sha256sum | cut -c1-8)
-	RECEIPT_ENTRIES+=("{\"name\":\"$name\",\"target\":\"$target_label\",\"action\":\"$([ "$(get_value "$file" "$name")" = "$value" ] && echo generated || echo rotated)\",\"sha256Prefix\":\"$fingerprint\"}")
+	# The receipt action compares the PRE-write value: a real previous value
+	# means this write rotated it, an absent/placeholder one means it was
+	# generated. (Comparing a read-back AFTER set_value always returns the
+	# new value, which made the 'rotated' branch unreachable.)
+	action=generated
+	if [ -n "$previous" ] && ! is_placeholder "$previous" && [ "$previous" != "$value" ]; then
+		action=rotated
+	fi
+	RECEIPT_ENTRIES+=("{\"name\":\"$name\",\"target\":\"$target_label\",\"action\":\"$action\",\"sha256Prefix\":\"$fingerprint\"}")
 	GENERATED=$((GENERATED + 1))
-	unset value
+	sync_mirror "$name" "$value" false
+	unset value previous
 done
 
 if [ "$DRY_RUN" = true ]; then
@@ -234,4 +286,4 @@ chmod 600 "$RECEIPT_FILE"
 
 echo "[secrets] generated $GENERATED, kept $KEPT; receipt: ${RECEIPT_FILE#"$APP_DIR"/}"
 echo "[secrets] offline copies (password manager): SECRETS_KEYS, RESTIC_PASSWORD, RESTIC_CONFIG_PASSWORD"
-echo "[secrets] after /admin/setup succeeds, remove ADMIN_SETUP_TOKEN from .env and restart the app"
+echo "[secrets] after /admin/setup succeeds, remove the setup token: delete ADMIN_SETUP_TOKEN from .env (or the mounted /run/secrets/admin-setup-token) and restart the app"

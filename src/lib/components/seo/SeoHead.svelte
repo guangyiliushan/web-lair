@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { isLocaleFreePath } from '$lib/config/locale-surfaces';
 	import { localizeHref, locales } from '$lib/paraglide/runtime';
 
 	/**
@@ -16,17 +17,38 @@
 	}
 
 	interface Props {
-		/** Neutral path of this page (no locale prefix). */
-		path: string;
+		/** Document title; every route must set one (see scripts/check-titles.ts). */
+		title: string;
+		/**
+		 * Neutral path of this page (no locale prefix) for the canonical link.
+		 * Omit on language-free or non-indexable surfaces (auth, admin, demo):
+		 * without it no canonical/hreflang pair is emitted.
+		 */
+		path?: string;
+		/** Keep this page out of search indexes (auth, admin, transient states). */
+		noindex?: boolean;
 		/** Published alternates, self included. Defaults to `path` per locale. */
 		alternates?: Alternate[];
 		/** Optional Open Graph title (the text half of #62). */
 		ogTitle?: string;
 		/** Optional Open Graph description. */
 		ogDescription?: string | null;
+		/** Optional share image (site-internal path or absolute https URL). */
+		image?: string | null;
+		/** Alt text for the share image. */
+		imageAlt?: string | null;
 	}
 
-	let { path, alternates, ogTitle, ogDescription }: Props = $props();
+	let {
+		title,
+		path,
+		noindex = false,
+		alternates,
+		ogTitle,
+		ogDescription,
+		image,
+		imageAlt
+	}: Props = $props();
 
 	/**
 	 * Absolute-URL origin: the (site) layout provides ORIGIN when configured
@@ -40,22 +62,47 @@
 		return `${publicOrigin}${href}`;
 	}
 
-	const canonical = $derived(absolute(localizeHref(path)));
+	/** og:image must be absolute; stored covers are either /i/ or https. */
+	const imageUrl = $derived(image ? (/^https?:\/\//i.test(image) ? image : absolute(image)) : null);
+
+	/**
+	 * Language-free surfaces (home, auth, account, admin, demo — see
+	 * locale-surfaces.ts) answer one URL for every locale: localizing the
+	 * canonical would advertise a /{lang} twin that does not exist.
+	 */
+	const localeFree = $derived(path !== undefined && isLocaleFreePath(path));
+
+	const canonical = $derived(
+		path === undefined ? null : absolute(localeFree ? path : localizeHref(path))
+	);
+
 	const altLinks = $derived(
-		(alternates ?? locales.map((lang) => ({ lang, path }))).map((alt) => ({
-			lang: alt.lang,
-			href: absolute(localizeHref(alt.path, { locale: alt.lang as (typeof locales)[number] }))
-		}))
+		path === undefined || noindex || localeFree
+			? []
+			: (alternates ?? locales.map((lang) => ({ lang, path }))).map((alt) => ({
+					lang: alt.lang,
+					href: absolute(localizeHref(alt.path, { locale: alt.lang as (typeof locales)[number] }))
+				}))
 	);
 </script>
 
 <svelte:head>
-	<link rel="canonical" href={canonical} />
+	<title>{title}</title>
+	{#if noindex}
+		<meta name="robots" content="noindex,nofollow" />
+	{/if}
+	{#if canonical}
+		<link rel="canonical" href={canonical} />
+	{/if}
 	{#if ogTitle}
 		<meta property="og:title" content={ogTitle} />
 		<meta property="og:type" content="article" />
-		<meta property="og:url" content={canonical} />
+		<meta property="og:url" content={canonical ?? absolute(page.url.pathname)} />
 		{#if ogDescription}<meta property="og:description" content={ogDescription} />{/if}
+	{/if}
+	{#if imageUrl}
+		<meta property="og:image" content={imageUrl} />
+		{#if imageAlt}<meta property="og:image:alt" content={imageAlt} />{/if}
 	{/if}
 	{#each altLinks as alt (alt.lang)}
 		<link rel="alternate" hreflang={alt.lang} href={alt.href} />

@@ -69,7 +69,11 @@ function makeChain(result: unknown[]) {
 		{
 			get(_target, prop) {
 				if (prop === 'then') {
-					return (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
+					// Pass the reject arm through: a queued rejection must surface
+					// at the await (not as an unhandled rejection that hangs the
+					// awaiting test).
+					return (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+						Promise.resolve(result).then(resolve, reject);
 				}
 				return (...args: unknown[]) => {
 					if (prop === 'where') state.whereArgs.push(args[0]);
@@ -149,13 +153,74 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: null,
 			isTranslation: false
 		});
-		expect(selectMock).toHaveBeenCalledTimes(3);
+		expect(selectMock).toHaveBeenCalledTimes(4);
 		// hreflang set: the translation group's visible languages in locale order.
 		expect(data.seo.path).toBe('/posts/current-slug');
 		expect(data.seo.alternates).toEqual([
 			{ lang: 'en', path: '/posts/current-slug' },
 			{ lang: 'zh-cn', path: '/posts/current-slug-zh' }
 		]);
+	});
+
+	it('maps the related reading list to localized hrefs and trims the summary', async () => {
+		state.selectResults = [
+			[postRow],
+			[{ lang: 'en', slug: 'current-slug' }],
+			[],
+			[
+				{ slug: 'next-zh', title: '下一站', summary: ' 摘要 ', lang: 'zh-cn' },
+				{ slug: 'next-en', title: 'Next', summary: null, lang: 'en' }
+			]
+		];
+
+		const data = (await load(makeEvent('current-slug'))) as {
+			related: {
+				slug: string;
+				title: string;
+				summary: string | null;
+				lang: string;
+				href: string;
+			}[];
+		};
+
+		expect(data.related).toEqual([
+			{
+				slug: 'next-zh',
+				title: '下一站',
+				summary: '摘要',
+				lang: 'zh-cn',
+				href: '/zh-cn/posts/next-zh'
+			},
+			{ slug: 'next-en', title: 'Next', summary: null, lang: 'en', href: '/en/posts/next-en' }
+		]);
+	});
+
+	it('leaves the related list empty when nothing is picked (the section hides)', async () => {
+		state.selectResults = [[postRow], [{ lang: 'en', slug: 'current-slug' }]];
+
+		const data = (await load(makeEvent('current-slug'))) as { related: unknown[] };
+
+		expect(data.related).toEqual([]);
+	});
+
+	it('degrades to an empty related list when that read fails (the article still renders)', async () => {
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		state.selectResults = [
+			[postRow],
+			[{ lang: 'en', slug: 'current-slug' }],
+			[],
+			Promise.reject(new Error('relation "post_related_posts" does not exist')) as never
+		];
+
+		const data = (await load(makeEvent('current-slug'))) as {
+			related: unknown[];
+			post: { slug: string };
+		};
+
+		expect(data.post.slug).toBe('current-slug');
+		expect(data.related).toEqual([]);
+		expect(errorSpy).toHaveBeenCalled();
+		errorSpy.mockRestore();
 	});
 
 	it('closes the composer but keeps existing approved comments when comments are off', async () => {
@@ -289,7 +354,7 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			isTranslation: true
 		});
-		expect(selectMock).toHaveBeenCalledTimes(4);
+		expect(selectMock).toHaveBeenCalledTimes(5);
 		// The source read is pinned to the FK id, the same translation group and
 		// public visibility — not a sibling row or a hidden draft.
 		const sourceSql = dialect.sqlToQuery(state.whereArgs[1] as never);
@@ -323,7 +388,7 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			isTranslation: true
 		});
-		expect(selectMock).toHaveBeenCalledTimes(4);
+		expect(selectMock).toHaveBeenCalledTimes(5);
 	});
 
 	it('keeps explicit translation values and skips the source read', async () => {
@@ -346,7 +411,7 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			isTranslation: true
 		});
-		expect(selectMock).toHaveBeenCalledTimes(3);
+		expect(selectMock).toHaveBeenCalledTimes(4);
 	});
 
 	it('falls back to undisclosed when the source row is missing or invisible', async () => {

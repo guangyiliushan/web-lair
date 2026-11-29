@@ -32,6 +32,7 @@ import { connect as tlsConnect } from 'node:tls';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Sql } from 'postgres';
+import { readMigrationFolders } from '../src/lib/server/db/migration-folders.ts';
 import {
 	storageConfigForProvider,
 	type S3StorageConfig
@@ -154,12 +155,18 @@ const DISK_MIN_FREE_BYTES = 1024 ** 3;
  * install contract marks it `required: false` and the current keyring
  * (`SECRETS_KEYS` + `SECRETS_KEY_ACTIVE`) required. An install that has not
  * rotated reports the gap instead of silently passing.
+ *
+ * `ADMIN_SETUP_TOKEN` is likewise absent: it is a one-time bootstrap
+ * credential (`required: false`, `lifecycle: install`), it may arrive as a
+ * mounted file secret this probe cannot see, and it is removed once setup
+ * succeeds. A post-setup `install verify` therefore must not report a missing
+ * token. `CONTRACT_SENSITIVE_ENV` still lists it, so a value that does leak
+ * into a probe detail is scrubbed.
  */
 export const CONTRACT_REQUIRED_ENV = [
 	'DATABASE_URL',
 	'ORIGIN',
 	'BETTER_AUTH_SECRET',
-	'ADMIN_SETUP_TOKEN',
 	'READY_TOKEN',
 	'SECRETS_KEYS',
 	'SECRETS_KEY_ACTIVE',
@@ -425,13 +432,12 @@ const probeDb: Probe = async ({ env }) => {
 	return { status: 'pass', detail: 'select 1' };
 };
 
-const JOURNAL_PATH = fileURLToPath(new URL('../drizzle/meta/_journal.json', import.meta.url));
-
-/** One migration file this image ships: its journal tag and the hash of its SQL. */
+/** One migration folder this image ships: its full folder name and SQL hash. */
 export interface MigrationFile {
+	/** Full v1 folder name (`YYYYMMDDHHMMSS_slug`). */
 	tag: string;
 	hash: string;
-	/** Journal `when` (epoch ms): when drizzle-kit generated this migration. */
+	/** Folder timestamp (epoch ms), or null when the name is not v1-shaped. */
 	when: number | null;
 }
 
@@ -443,25 +449,18 @@ export interface AppliedMigration {
 }
 
 /**
- * Read the image's journal and hash every file it names. The journal lives in
- * `drizzle/meta/`, so the SQL files sit one directory above it. Throws when the
- * journal is missing or malformed; the probe turns that into a skip.
+ * Read the migration folders this image ships. Drizzle v1 has no journal:
+ * every `drizzle/<timestamp>_<slug>/migration.sql` is one migration and the
+ * folder name is its identity.
  */
-export function readMigrationFiles(journalPath: string = JOURNAL_PATH): MigrationFile[] {
-	const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-		entries?: { tag?: unknown; when?: unknown }[];
-	};
-	if (!Array.isArray(journal.entries)) throw new Error('journal.entries is not an array');
-	const sqlDir = path.resolve(path.dirname(journalPath), '..');
-	return journal.entries.map((entry, index) => {
-		if (typeof entry.tag !== 'string' || entry.tag === '')
-			throw new Error(`journal entry ${index} has no tag`);
-		return {
-			tag: entry.tag,
-			hash: sha256Hex(readFileSync(path.join(sqlDir, `${entry.tag}.sql`))),
-			when: typeof entry.when === 'number' && Number.isFinite(entry.when) ? entry.when : null
-		};
-	});
+export function readMigrationFiles(
+	drizzleDir = fileURLToPath(new URL('../drizzle', import.meta.url))
+): MigrationFile[] {
+	return readMigrationFolders(drizzleDir).map((folder) => ({
+		tag: folder.name,
+		hash: folder.hash,
+		when: folder.when
+	}));
 }
 
 /**
@@ -492,7 +491,7 @@ export function classifyMigrations(
 		return {
 			status: 'skip',
 			reason: 'migrations_unavailable',
-			detail: 'image journal has no entries'
+			detail: 'image has no migration folders'
 		};
 	if (!applied)
 		return { status: 'fail', code: 'db_behind', detail: `applied=none expected=${latest.tag}` };
@@ -549,8 +548,8 @@ async function readLatestApplied(env: Env): Promise<AppliedMigration | null> {
 }
 
 export interface MigrationsProbeOptions {
-	/** Journal to compare against; defaults to the one shipped in this image. */
-	journalPath?: string;
+	/** Migration folder to compare against; defaults to the one shipped in this image. */
+	drizzleDir?: string;
 	/** Newest ledger row; defaults to a query against `DATABASE_URL`. */
 	readApplied?: (env: Env) => Promise<AppliedMigration | null>;
 }
@@ -566,12 +565,12 @@ export function createMigrationsProbe(options: MigrationsProbeOptions = {}): Pro
 	return async ({ env }) => {
 		let files: MigrationFile[];
 		try {
-			files = readMigrationFiles(options.journalPath);
+			files = readMigrationFiles(options.drizzleDir);
 		} catch (error) {
 			return {
 				status: 'skip',
 				reason: 'migrations_unavailable',
-				detail: `journal unreadable: ${scrub(messageOf(error), env)}`
+				detail: `migration folders unreadable: ${scrub(messageOf(error), env)}`
 			};
 		}
 		let applied: AppliedMigration | null;
@@ -663,7 +662,7 @@ async function readStorageCredentials(env: Env): Promise<SigV4Credentials | null
 	]);
 	const sql = postgres(url, { max: 1, connect_timeout: 5, idle_timeout: 5 });
 	try {
-		return await resolveStorageCredentials(drizzle(sql) as never, {
+		return await resolveStorageCredentials(drizzle({ client: sql }) as never, {
 			getEnv: (name) => env[name]
 		});
 	} finally {

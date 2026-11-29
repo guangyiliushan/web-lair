@@ -55,6 +55,17 @@ describe('ImageInsertDialog - three-source picker', () => {
 		expect(onInsert).toHaveBeenCalledWith('https://cdn.example/pic.png', 'demo', '');
 	});
 
+	it('cover purpose relabels the dialog and rejects non-https links', async () => {
+		const onInsert = vi.fn();
+		await render(ImageInsertDialog, { open: true, purpose: 'cover', onInsert });
+		await expect.element(page.getByText('选择头图')).toBeInTheDocument();
+		await page.getByLabelText('图片地址').fill('http://cdn.example/pic.png');
+		await expect.element(page.getByRole('button', { name: '设为头图' })).toBeDisabled();
+		await page.getByLabelText('图片地址').fill('https://cdn.example/pic.png');
+		await page.getByRole('button', { name: '设为头图' }).click();
+		expect(onInsert).toHaveBeenCalledWith('https://cdn.example/pic.png', '', '');
+	});
+
 	it('loads the gallery tab on switch and inserts with the tail dims on click', async () => {
 		const fetchMock = vi.fn(async () => okJson({ items: [pickerItem()] }));
 		vi.stubGlobal('fetch', fetchMock);

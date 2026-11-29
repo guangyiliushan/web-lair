@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_SECTIONS } from '$lib/server/settings/tiers';
+import { readLocaleMessages } from '$lib/i18n/messages-files';
 
 /**
  * Search indexing lives in Site, shows the two real routes,
@@ -15,9 +16,7 @@ const SEARCH_ROUTE = new URL('../search/', import.meta.url);
 const LOCALES = ['en', 'ja', 'zh-cn'];
 const MESSAGES = LOCALES.map((locale) => ({
 	locale,
-	messages: JSON.parse(
-		readFileSync(new URL(`../../../../../../messages/${locale}.json`, import.meta.url), 'utf8')
-	) as Record<string, string>
+	messages: readLocaleMessages(locale) as Record<string, string>
 }));
 
 /** The schema module plus every migration, joined: `search_documents` must not return. */

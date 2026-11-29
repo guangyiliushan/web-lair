@@ -1,4 +1,4 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import { notificationDeliveries } from '../db/system/notification-delivery.schema.ts';
 import type { JobsDb } from '../jobs/types.ts';
 import { isNotificationEventType, type NotificationEventType } from './events.ts';
@@ -157,6 +157,51 @@ export async function enqueueNotification(
 		// savepoint rolled back and the caller keeps its transaction.
 		log(
 			`[notify] enqueue failed for ${eventType} ${input.eventKey}: ${redactNotificationError(error)}`
+		);
+		return 'failed';
+	}
+}
+
+/**
+ * Withdraw the owner alerts for comments that just left the review queue
+ * (approved, rejected or retracted by their author):
+ * - `queued` rows are DELETED. They were never sent, and sending them now
+ *   would surface a comment the moderator already acted on;
+ * - `sent` / `failed` rows keep their audit line (event type, key, status,
+ *   timestamps) but lose the payload, which carries the author name and an
+ *   excerpt of the text.
+ * Best-effort by contract: the caller's decision has already landed, so a
+ * failure here is logged and reported, never thrown.
+ *
+ * Takes the whole id set so a bulk review stays two statements instead of two
+ * per row.
+ */
+export async function withdrawCommentNotification(
+	executor: NotificationOutboxDb,
+	commentIds: string | string[],
+	deps: { log?: (line: string) => void } = {}
+): Promise<'withdrawn' | 'failed'> {
+	const log = deps.log ?? ((line: string) => console.log(line));
+	const ids = Array.isArray(commentIds) ? commentIds : [commentIds];
+	if (ids.length === 0) return 'withdrawn';
+	const eventKeys = ids.map((id) => `comment:${id}`);
+	const scope = and(
+		eq(notificationDeliveries.eventType, 'comment.pending'),
+		inArray(notificationDeliveries.eventKey, eventKeys)
+	);
+	try {
+		await executor
+			.delete(notificationDeliveries)
+			.where(and(scope, eq(notificationDeliveries.status, 'queued')));
+		await executor
+			.update(notificationDeliveries)
+			.set({ payload: {} })
+			.where(and(scope, ne(notificationDeliveries.status, 'queued')));
+		return 'withdrawn';
+	} catch (error) {
+		log(
+			`[notify] withdraw failed for comment.pending ${eventKeys.slice(0, 3).join(', ')}` +
+				`${eventKeys.length > 3 ? ` (+${eventKeys.length - 3} more)` : ''}: ${redactNotificationError(error)}`
 		);
 		return 'failed';
 	}

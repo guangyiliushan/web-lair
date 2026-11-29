@@ -15,7 +15,17 @@ const { state, dbMock, guardMock, getOptionMock } = vi.hoisted(() => {
 		userRow: { defaultLang: null as string | null }
 	};
 	const dbMock = {
-		query: { user: { findFirst: vi.fn(async () => state.userRow) } },
+		// `load` reads the stored preference through the core select builder:
+		// drizzle v1 spreads relations into a separate `relational()` handle,
+		// so `db.query.user.findFirst` no longer exists.
+		select: vi.fn(() => {
+			const chain = {
+				from: () => chain,
+				where: () => chain,
+				limit: async () => [state.userRow]
+			};
+			return chain;
+		}),
 		update: vi.fn((table: unknown) => ({
 			set: (values: Record<string, unknown>) => ({
 				where: async (where: unknown) => {

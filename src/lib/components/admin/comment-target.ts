@@ -22,6 +22,8 @@ export interface CommentTargetRow {
 	pageId: string | null;
 	pageTitle: Partial<Record<string, string>> | null;
 	pageSlug: string | null;
+	/** Comment language: page threads carry it; post/note rows are NULL. */
+	lang: string | null;
 }
 
 export interface CommentTargetDisplay {
@@ -86,7 +88,9 @@ export function commentTargetDisplay(entry: CommentTargetRow): CommentTargetDisp
 		return {
 			label: LABELS.page(),
 			title: firstText(entry.pageTitle) ?? missingTitle(entry.pageId),
-			href: entry.pageSlug ? `/${entry.pageSlug}` : null
+			// The page row carries every locale: link the comment's own
+			// language version so the admin cookie locale cannot hijack it.
+			href: entry.pageSlug ? frontHref(`/${entry.pageSlug}`, entry.lang) : null
 		};
 	}
 	return null;

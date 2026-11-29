@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount } from 'svelte';
 import MarkdownRenderer from '$lib/components/markdown/editor/MarkdownRenderer.svelte';
 import LifecycleFixture from '$lib/components/markdown/testing/embed-lifecycle-fixture.svelte';
@@ -24,7 +25,36 @@ async function mountRenderer(source: string): Promise<HTMLElement> {
 
 const unmountFns: Array<() => void> = [];
 
+function jsonResponse(body: unknown, status = 200): Response {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { 'content-type': 'application/json' }
+	});
+}
+
+const TWEET_PAYLOAD = {
+	id: '1234567890',
+	text: 'Hello from X',
+	createdAt: '2009-02-21T16:55:22.000Z',
+	lang: 'en',
+	user: {
+		name: 'Pathfinder Sports',
+		screenName: 'pathfinderSport',
+		avatarUrl: 'https://pbs.twimg.com/profile_images/71248884/icon_normal.jpg'
+	},
+	favoriteCount: 7532,
+	replyCount: 14516,
+	media: [
+		{
+			kind: 'photo',
+			url: 'https://pbs.twimg.com/media/example.jpg',
+			alt: 'A test image'
+		}
+	]
+};
+
 afterEach(() => {
+	vi.unstubAllGlobals();
 	while (unmountFns.length > 0) unmountFns.pop()!();
 });
 
@@ -48,6 +78,8 @@ describe('embed card mounting (spec 3.4/7)', () => {
 		const host = await mountRenderer('![video](https://youtu.be/aaaaaaaaaaa)');
 		try {
 			expect(host.querySelector('.embed-card-mount')).not.toBeNull();
+			expect(host.querySelector('.embed-card-hit')).toBeNull();
+			expect(host.querySelector('a.embed-title.embed-link')).not.toBeNull();
 			expect(host.querySelector('iframe')).toBeNull();
 			const loadButton = host.querySelector('button.embed-load') as HTMLButtonElement | null;
 			expect(loadButton, 'a facade must offer an explicit click-to-load control').not.toBeNull();
@@ -62,51 +94,122 @@ describe('embed card mounting (spec 3.4/7)', () => {
 		}
 	});
 
-	it('extracts the id from the /i/web/status form too', async () => {
+	it('loads the /i/web/status form as a static tweet after the click', async () => {
+		const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ ...TWEET_PAYLOAD, id: '42' }));
+		vi.stubGlobal('fetch', fetchMock);
 		const host = await mountRenderer('![t](https://x.com/i/web/status/42)');
 		try {
 			const loadButton = host.querySelector('button.embed-load') as HTMLButtonElement | null;
 			expect(loadButton).not.toBeNull();
+			expect(fetchMock).not.toHaveBeenCalled();
 			loadButton!.click();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			expect(host.querySelector('iframe')?.getAttribute('src')).toContain('id=42&');
+			await expect.poll(() => host.querySelector('.tweet-card'), { timeout: 5000 }).not.toBeNull();
+			expect(host.querySelector('iframe')).toBeNull();
+			const requestUrl = String(fetchMock.mock.calls[0][0]);
+			expect(requestUrl).toContain('/api/tweet-meta?url=');
+			expect(requestUrl).toContain(encodeURIComponent('https://x.com/i/web/status/42'));
 		} finally {
 			unmountFns.pop()?.();
 		}
 	});
 
-	it('offers the tweet facade and loads the embed iframe only on click', async () => {
+	it('loads a static, theme-aware tweet instead of the fixed twitter iframe', async () => {
+		const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(TWEET_PAYLOAD));
+		vi.stubGlobal('fetch', fetchMock);
 		const host = await mountRenderer('![t](https://x.com/someone/status/1234567890)');
 		try {
 			expect(host.querySelector('.embed-card-mount')).not.toBeNull();
 			expect(host.querySelector('iframe')).toBeNull();
-			// nothing may contact twitter before the explicit click (spec 6)
+			expect(fetchMock).not.toHaveBeenCalled();
 			expect(
 				performance
 					.getEntriesByType('resource')
 					.some((entry) => entry.name.includes('platform.twitter.com'))
 			).toBe(false);
+
 			const loadButton = host.querySelector('button.embed-load') as HTMLButtonElement | null;
 			expect(
 				loadButton,
 				'a tweet facade must offer an explicit click-to-load control'
 			).not.toBeNull();
 			loadButton!.click();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			const iframe = host.querySelector('iframe');
-			expect(iframe).not.toBeNull();
-			const src = iframe!.getAttribute('src') ?? '';
-			expect(src).toContain('platform.twitter.com/embed/Tweet.html');
-			expect(src).toContain('id=1234567890');
-			expect(src).toContain('dnt=true');
-			const sandbox = iframe!.getAttribute('sandbox') ?? '';
-			expect(sandbox).toContain('allow-scripts');
-			// nothing may let the frame navigate or pop out of the page
-			expect(sandbox).not.toContain('allow-top-navigation');
-			expect(sandbox).not.toContain('allow-popups-to-escape-sandbox');
-			expect(iframe!.getAttribute('referrerpolicy')).toBe('no-referrer');
-			// the accepted trade: no resize handshake without widgets.js
-			expect(getComputedStyle(iframe!).height).toBe('550px');
+			await expect.poll(() => host.querySelector('.tweet-card'), { timeout: 5000 }).not.toBeNull();
+
+			const card = host.querySelector('.tweet-card') as HTMLElement;
+			expect(card).not.toBeNull();
+			expect(host.querySelector('iframe')).toBeNull();
+			expect(host.querySelector('.tweet-text')?.textContent).toContain('Hello from X');
+			expect(host.querySelector('.tweet-name')?.textContent).toBe('Pathfinder Sports');
+			expect(host.querySelector('.tweet-handle')?.textContent).toBe('@pathfinderSport');
+			expect(host.querySelector('.tweet-media img')?.getAttribute('src')).toContain(
+				'pbs.twimg.com/media/example.jpg'
+			);
+			expect(host.querySelector('.tweet-stat')?.textContent).toContain('7532');
+			expect(host.querySelector('.tweet-view')?.getAttribute('href')).toBe(
+				'https://x.com/someone/status/1234567890'
+			);
+			expect(card.getBoundingClientRect().height).toBeLessThan(550);
+			expect(getComputedStyle(card).fontFamily.toLowerCase()).not.toContain('jetbrains');
+			expect(fetchMock).toHaveBeenCalledOnce();
+
+			await page.viewport(360, 720);
+			await new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+			);
+			expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+			await page.viewport(1280, 720);
+		} finally {
+			unmountFns.pop()?.();
+		}
+	});
+
+	it('renders projected video media with native controls', async () => {
+		const videoPayload = {
+			...TWEET_PAYLOAD,
+			media: [
+				{
+					kind: 'video',
+					url: 'https://video.twimg.com/high.mp4',
+					poster: 'https://pbs.twimg.com/media/poster.jpg',
+					alt: 'A test video'
+				}
+			]
+		};
+		const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(videoPayload));
+		vi.stubGlobal('fetch', fetchMock);
+		const host = await mountRenderer('![t](https://x.com/someone/status/1234567890)');
+		try {
+			(host.querySelector('button.embed-load') as HTMLButtonElement).click();
+			await expect.poll(() => host.querySelector('.tweet-card'), { timeout: 5000 }).not.toBeNull();
+			const video = host.querySelector('.tweet-video') as HTMLVideoElement;
+			expect(video).not.toBeNull();
+			expect(video.controls).toBe(true);
+			expect(video.getAttribute('poster')).toContain('pbs.twimg.com/media/poster.jpg');
+			expect(video.querySelector('source')?.getAttribute('src')).toContain(
+				'video.twimg.com/high.mp4'
+			);
+			expect(video.getAttribute('aria-label')).toBe('A test video');
+		} finally {
+			unmountFns.pop()?.();
+		}
+	});
+
+	it('shows a compact error card when tweet metadata is unavailable', async () => {
+		const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+		vi.stubGlobal('fetch', fetchMock);
+		const host = await mountRenderer('![t](https://x.com/someone/status/1234567890)');
+		try {
+			const loadButton = host.querySelector('button.embed-load') as HTMLButtonElement;
+			loadButton.click();
+			await expect
+				.poll(() => host.querySelector('.embed-tweet-status'), { timeout: 5000 })
+				.not.toBeNull();
+			const status = host.querySelector('.embed-tweet-status') as HTMLElement;
+			expect(status.textContent).toContain('无法加载这条推文。');
+			expect(status.querySelector('a')?.getAttribute('href')).toBe(
+				'https://x.com/someone/status/1234567890'
+			);
+			expect(host.querySelector('iframe')).toBeNull();
 		} finally {
 			unmountFns.pop()?.();
 		}
@@ -175,19 +278,45 @@ describe('embed card mounting (spec 3.4/7)', () => {
 		);
 	});
 
-	it('routes provider favicons through the proxy and drops broken ones', async () => {
+	it('routes provider favicons through the media tile and falls back when broken', async () => {
 		const host = await mountRenderer('![repo](https://github.com/foo/bar)');
+		const media = host.querySelector('.embed-media') as HTMLElement;
+		expect(media).not.toBeNull();
 		const favicon = host.querySelector('img.embed-favicon') as HTMLImageElement;
 		expect(favicon.getAttribute('src')).toMatch(/^\/api\/favicon\?url=/);
 		expect(favicon.getAttribute('src')).toContain(encodeURIComponent('https://github.com'));
 		expect(favicon.getAttribute('referrerpolicy')).toBe('no-referrer');
 		favicon.dispatchEvent(new Event('error'));
 		expect(host.querySelector('img.embed-favicon')).toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(host.querySelector('.embed-media-initial')?.textContent).toBe('G');
 	});
 
-	it('gives generic cards a default glyph and no favicon request', async () => {
+	it('gives generic cards a media tile and a full-card link without favicon requests', async () => {
 		const host = await mountRenderer('![x](https://example.com/some/page)');
+		const card = host.querySelector('.embed-card-mount') as HTMLElement;
+		const title = host.querySelector('.embed-title') as HTMLElement;
+		const link = host.querySelector('a.embed-link') as HTMLAnchorElement;
+		expect(card).not.toBeNull();
+		expect(card.getBoundingClientRect().height).toBeGreaterThanOrEqual(103.5);
+		expect(card.classList.contains('embed-actionable')).toBe(true);
+		const media = host.querySelector('.embed-media') as HTMLElement;
+		expect(media).not.toBeNull();
+		expect(media.getBoundingClientRect().width).toBeCloseTo(56, 0);
 		expect(host.querySelector('img.embed-favicon')).toBeNull();
 		expect(host.querySelector('svg.embed-favicon-default')).not.toBeNull();
+		expect(title.tagName).toBe('SPAN');
+		expect(host.querySelector('.embed-host')?.textContent).toContain('example.com');
+		expect(link.classList.contains('embed-card-hit')).toBe(true);
+		expect(link.getAttribute('aria-label')).toBe('x');
+		expect(link.getAttribute('href')).toBe('https://example.com/some/page');
+		await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+		const mediaRect = media.getBoundingClientRect();
+		expect(
+			document.elementFromPoint(
+				mediaRect.left + mediaRect.width / 2,
+				mediaRect.top + mediaRect.height / 2
+			)
+		).toBe(link);
 	});
 });

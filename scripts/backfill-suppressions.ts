@@ -60,8 +60,8 @@ async function main(): Promise<void> {
 			}
 			const hash = createHmac('sha256', KEY!).update(email).digest('hex');
 			const result = await sql`
-				insert into email_suppressions (email_hash, reason, source, created_at)
-				values (${hash}, 'unsubscribed', 'backfill', ${row.unsubscribed_at})
+				insert into email_suppressions (email_hash, reason, source, created_at, reason_changed_at)
+				values (${hash}, 'unsubscribed', 'backfill', ${row.unsubscribed_at}, ${row.unsubscribed_at})
 				on conflict (email_hash) do nothing
 			`;
 			inserted += result.count;

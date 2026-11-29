@@ -37,6 +37,13 @@ function mountMarkdown(md: string): HTMLElement {
 	return mountHtml(`<div class="prose max-w-none">${renderMarkdownToHtmlSync(md)}</div>`);
 }
 
+/** The same context, with the article classes the publish renderer supplies. */
+function mountArticleMarkdown(md: string): HTMLElement {
+	return mountHtml(
+		`<article class="markdown-body prose max-w-none">${renderMarkdownToHtmlSync(md)}</article>`
+	);
+}
+
 afterEach(() => {
 	host?.remove();
 	host = undefined;
@@ -167,6 +174,35 @@ describe('standard markdown (L0/L1) paints', () => {
 		expect(el?.getAttribute('src')).toBe('https://example.com/pic.png');
 		expect(el?.getAttribute('alt')).toBe('替代文本');
 	});
+
+	it('linked images shrink-wrap their anchor in paragraphs, tight lists and table cells', () => {
+		const root = mountArticleMarkdown(
+			[
+				'[![段落图](/demo/sample-1.svg) {width=120 height=80}](https://example.com)',
+				'',
+				'- [![列表图](/demo/sample-1.svg) {width=120 height=80}](https://example.com)',
+				'',
+				'| [![表格标题图](/demo/sample-1.svg) {width=120 height=80}](https://example.com) |',
+				'| --- |',
+				'| [![表格单元图](/demo/sample-1.svg) {width=120 height=80}](https://example.com) |'
+			].join('\n')
+		);
+		const links = [...root.querySelectorAll<HTMLAnchorElement>('a:has(> img)')];
+		expect(links.map((link) => link.parentElement?.tagName)).toEqual(['P', 'LI', 'TH', 'TD']);
+
+		for (const link of links) {
+			const image = link.querySelector('img') as HTMLImageElement;
+			const linkRect = link.getBoundingClientRect();
+			const imageRect = image.getBoundingClientRect();
+			expect(linkRect.width).toBeCloseTo(120, 0);
+			expect(linkRect.height).toBeCloseTo(80, 0);
+			expect(linkRect.width).toBeCloseTo(imageRect.width, 0);
+			expect(linkRect.height).toBeCloseTo(imageRect.height, 0);
+			expect(getComputedStyle(link).display).toBe('inline-block');
+			expect(getComputedStyle(image).marginBlockStart).toBe('0px');
+			expect(getComputedStyle(image).marginBlockEnd).toBe('0px');
+		}
+	});
 });
 
 describe('custom extensions (L2 migration state) paint', () => {
@@ -290,6 +326,7 @@ describe('custom extensions (L2 migration state) paint', () => {
 		const h1 = root.querySelector('h1') as HTMLElement;
 		expect(h1.id).toBe('中文标题');
 		const anchor = h1.querySelector('a.md-anchor') as HTMLAnchorElement;
+		expect(h1.lastElementChild).toBe(anchor);
 		expect(anchor.getAttribute('href')).toBe('#%E4%B8%AD%E6%96%87%E6%A0%87%E9%A2%98');
 		// layout.css hides the anchor until the heading is hovered
 		expect(getComputedStyle(anchor).opacity).toBe('0');
@@ -340,6 +377,21 @@ describe('custom extensions (L2 migration state) paint', () => {
 		const second = lines[1].getBoundingClientRect();
 		expect(first.height).toBeGreaterThan(0);
 		expect(second.top).toBeGreaterThanOrEqual(first.bottom - 1);
+	});
+
+	it('mermaid mounts on a div in prose, not a pre (editor parity)', () => {
+		const root = mountArticleMarkdown('```mermaid\ngraph TD;\n  A --> B\n```');
+		const mount = root.querySelector('.mermaid');
+		expect(mount, '.mermaid mount point').not.toBeNull();
+		// The editor mounts its diagrams on a div. A pre here would inherit
+		// prose's code typography (14px, 1.714em block margins), so the same
+		// diagram would paint a different box on the published page.
+		expect(mount!.tagName).toBe('DIV');
+		const style = getComputedStyle(mount!);
+		expect(style.fontSize).toBe('16px');
+		expect(style.marginBlockStart).toBe('0px');
+		expect(style.marginBlockEnd).toBe('0px');
+		expect(style.whiteSpace).toBe('pre');
 	});
 
 	it('embed placeholder cards keep a working no-JS link (spec 3.4/7)', () => {

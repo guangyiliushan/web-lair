@@ -1,4 +1,4 @@
-import { subscriptionByToken, unsubscribe } from '$lib/server/services/subscriptions';
+import { subscriptionByUnsubscribeToken, unsubscribe } from '$lib/server/services/subscriptions';
 import { isSubscriptionToken } from '$lib/server/services/subscription-token';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -9,7 +9,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
 	// which SvelteKit's form CSRF check rejects).
 	setHeaders({ 'referrer-policy': 'strict-origin', 'cache-control': 'no-store' });
 	const token = url.searchParams.get('token') ?? '';
-	const row = isSubscriptionToken(token) ? await subscriptionByToken(token) : null;
+	const row = isSubscriptionToken(token) ? await subscriptionByUnsubscribeToken(token) : null;
 	return {
 		token,
 		status: row?.status ?? ('invalid' as const),

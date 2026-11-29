@@ -176,6 +176,14 @@
 							<div
 								class="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground/70"
 							>
+								{#if entry.lang}
+									<!-- Page threads are per-language; the reviewer sees
+									     which version this comment belongs to. -->
+									<span
+										class="inline-flex items-center rounded-sm bg-muted px-1 py-0.5 text-[10px] text-muted-foreground uppercase"
+										data-slot="comment-lang">{entry.lang}</span
+									>
+								{/if}
 								<span class="inline-flex items-center gap-1">
 									<IconClock class="size-3" />
 									{formatDate(entry.createdAt)}

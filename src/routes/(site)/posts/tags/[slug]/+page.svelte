@@ -10,7 +10,7 @@
 	const posts = $derived(data.posts);
 </script>
 
-<SeoHead path={`/posts/tags/${tag.slug}`} />
+<SeoHead path={`/posts/tags/${tag.slug}`} title={`${tag.name} - ${m.nav_posts()}`} />
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
 	<header>

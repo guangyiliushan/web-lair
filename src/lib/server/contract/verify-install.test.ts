@@ -128,41 +128,51 @@ function checkOf(report: InstallVerifyReport, id: CheckId): CheckResult {
 const MIGRATION_FIXTURES: string[] = [];
 
 /**
- * Materialise a throwaway image: `drizzle/meta/_journal.json` plus one SQL file
- * per tag under `drizzle/`, hashed the way drizzle-kit stamps the ledger.
- * `whens` overrides the journal timestamps (default: the entry index).
+ * Materialise a throwaway v1 image: one `drizzle/<timestamp>_<slug>/migration.sql`
+ * per logical tag, hashed the way drizzle-kit stamps the ledger. `whens`
+ * overrides the folder timestamps (default: a fixed base + index seconds).
  */
 function migrationImage(
 	tags: string[],
 	whens?: number[]
-): { journalPath: string; hashes: Map<string, string>; whens: Map<string, number> } {
+): {
+	drizzleDir: string;
+	hashes: Map<string, string>;
+	whens: Map<string, number>;
+	name: (tag: string) => string;
+} {
 	const root = mkdtempSync(path.join(tmpdir(), 'lair-migrations-'));
 	MIGRATION_FIXTURES.push(root);
-	const meta = path.join(root, 'drizzle', 'meta');
-	mkdirSync(meta, { recursive: true });
+	const drizzle = path.join(root, 'drizzle');
+	mkdirSync(drizzle, { recursive: true });
 	const stamps = new Map<string, number>();
-	tags.forEach((tag, idx) => stamps.set(tag, whens?.[idx] ?? idx));
-	writeFileSync(
-		path.join(meta, '_journal.json'),
-		JSON.stringify({
-			version: '7',
-			dialect: 'postgresql',
-			entries: tags.map((tag, idx) => ({
-				idx,
-				version: '7',
-				when: stamps.get(tag),
-				tag,
-				breakpoints: true
-			}))
-		})
-	);
+	const names = new Map<string, string>();
+	tags.forEach((tag, idx) => {
+		const when = whens?.[idx] ?? 1_700_000_000_000 + idx * 1000;
+		stamps.set(tag, when);
+		const iso = new Date(when)
+			.toISOString()
+			.replace(/[-:TZ.]/g, '')
+			.slice(0, 14);
+		const slug = tag.replace(/^\d+_/, '');
+		names.set(tag, `${iso}_${slug}`);
+	});
 	const hashes = new Map<string, string>();
 	for (const [idx, tag] of tags.entries()) {
-		const sql = `-- ${tag}\nselect ${idx};\n`;
-		writeFileSync(path.join(root, 'drizzle', `${tag}.sql`), sql);
+		const sql = `-- ${tag}
+select ${idx};
+`;
+		const dir = path.join(drizzle, names.get(tag)!);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(path.join(dir, 'migration.sql'), sql);
 		hashes.set(tag, createHash('sha256').update(sql).digest('hex'));
 	}
-	return { journalPath: path.join(meta, '_journal.json'), hashes, whens: stamps };
+	return {
+		drizzleDir: drizzle,
+		hashes,
+		whens: stamps,
+		name: (tag: string) => names.get(tag)!
+	};
 }
 
 /** The journals a pre-squash image ships, oldest first. */
@@ -352,6 +362,29 @@ describe('required derivation', () => {
 		// compose-layer names never reach the app container.
 		expect(CONTRACT_REQUIRED_ENV).not.toContain('SECRETS_KEY');
 		expect(CONTRACT_REQUIRED_ENV).not.toContain('POSTGRES_PASSWORD');
+		// The one-time setup token is `required: false`: it may be a mounted
+		// file secret this probe cannot see, and the operator removes it after
+		// /admin/setup. A post-setup verify must not call the install broken.
+		expect(CONTRACT_REQUIRED_ENV).not.toContain('ADMIN_SETUP_TOKEN');
+	});
+
+	it('passes config after the one-time setup token has been retired', async () => {
+		const retired = await LIVE_PROBES.config({
+			env: without(COMPLETE_ENV, 'ADMIN_SETUP_TOKEN')
+		});
+		expect(retired).toEqual({
+			status: 'pass',
+			detail: `present=${CONTRACT_REQUIRED_ENV.length} required`
+		});
+
+		const report = await runVerify({
+			env: without(COMPLETE_ENV, 'ADMIN_SETUP_TOKEN'),
+			probes: probesOf({ status: 'pass' })
+		});
+		expect(report.ok).toBe(true);
+		expect(exitCodeFor(report)).toBe(0);
+		// Sensitive, though: a value that does reach a detail is still scrubbed.
+		expect(CONTRACT_SENSITIVE_ENV).toContain('ADMIN_SETUP_TOKEN');
 	});
 
 	it('reports every required name that is absent, one by one', async () => {
@@ -729,7 +762,7 @@ describe('migrations probe', () => {
 	it('passes a single-baseline image whose ledger carries the baseline hash', async () => {
 		const image = migrationImage(['0000_baseline']);
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => ({
 				hash: image.hashes.get('0000_baseline') ?? '',
 				createdAt: image.whens.get('0000_baseline') ?? null
@@ -737,7 +770,7 @@ describe('migrations probe', () => {
 		});
 		await expect(probe({ env: {} })).resolves.toEqual({
 			status: 'pass',
-			detail: 'applied=0000_baseline entries=1'
+			detail: `applied=${image.name('0000_baseline')} entries=1`
 		});
 	});
 
@@ -745,7 +778,7 @@ describe('migrations probe', () => {
 		const image = migrationImage(LEGACY_TAGS);
 		const newest = LEGACY_TAGS.at(-1)!;
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => ({
 				hash: image.hashes.get(newest) ?? '',
 				createdAt: image.whens.get(newest) ?? null
@@ -753,15 +786,16 @@ describe('migrations probe', () => {
 		});
 		await expect(probe({ env: {} })).resolves.toEqual({
 			status: 'pass',
-			detail: 'applied=0008_notification_deliveries entries=9'
+			detail: `applied=${image.name(newest)} entries=9`
 		});
 	});
 
 	it('reports db_behind with both tags when the ledger stops on an earlier file', async () => {
 		const image = migrationImage(LEGACY_TAGS);
 		const older = '0007_storage_secrets';
+		const newest = LEGACY_TAGS.at(-1)!;
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => ({
 				hash: image.hashes.get(older) ?? '',
 				createdAt: image.whens.get(older) ?? null
@@ -770,7 +804,7 @@ describe('migrations probe', () => {
 		await expect(probe({ env: {} })).resolves.toEqual({
 			status: 'fail',
 			code: 'db_behind',
-			detail: 'applied=0007_storage_secrets expected=0008_notification_deliveries'
+			detail: `applied=${image.name(older)} expected=${image.name(newest)}`
 		});
 	});
 
@@ -782,13 +816,13 @@ describe('migrations probe', () => {
 		const foreign = createHash('sha256').update('-- stamped by a newer build\n').digest('hex');
 		const appliedAt = 1_700_000_200_000;
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => ({ hash: foreign, createdAt: appliedAt })
 		});
 		await expect(probe({ env: {} })).resolves.toEqual({
 			status: 'fail',
 			code: 'db_ahead',
-			detail: `applied=${foreign.slice(0, 12)} created=${new Date(appliedAt).toISOString()} image_newest=0001_newer when=${new Date(whens[1]).toISOString()}`
+			detail: `applied=${foreign.slice(0, 12)} created=${new Date(appliedAt).toISOString()} image_newest=${image.name('0001_newer')} when=${new Date(whens[1]).toISOString()}`
 		});
 		// A seconds-resolution ledger is promoted, not compared against ms.
 		expect(toEpochMs('1700000200')).toBe(appliedAt);
@@ -798,7 +832,7 @@ describe('migrations probe', () => {
 		const image = migrationImage(LEGACY_TAGS);
 		const foreign = createHash('sha256').update('-- stamped by a different build\n').digest('hex');
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			// Applied before this image's newest migration was generated: the
 			// two histories share no hash and no ordering.
 			readApplied: async () => ({
@@ -810,7 +844,7 @@ describe('migrations probe', () => {
 		expect(outcome).toEqual({
 			status: 'fail',
 			code: 'schema_mismatch',
-			detail: `applied=${foreign.slice(0, 12)} expected=0008_notification_deliveries ledger hash is not a file in this image`
+			detail: `applied=${foreign.slice(0, 12)} expected=${image.name(LEGACY_TAGS.at(-1)!)} ledger hash is not a file in this image`
 		});
 		// A missing-entry count would be a lie: the two histories share no hash.
 		expect(outcome.detail).not.toContain('missing=');
@@ -820,7 +854,7 @@ describe('migrations probe', () => {
 		const image = migrationImage(LEGACY_TAGS);
 		const foreign = createHash('sha256').update('-- stamped, undated\n').digest('hex');
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => ({ hash: foreign, createdAt: null })
 		});
 		await expect(probe({ env: {} })).resolves.toMatchObject({
@@ -829,20 +863,20 @@ describe('migrations probe', () => {
 		});
 	});
 
-	it('skips when the image journal cannot be read', async () => {
+	it('skips when the image migration folders cannot be read', async () => {
 		const probe = createMigrationsProbe({
-			journalPath: path.join(tmpdir(), 'lair-absent-journal', '_journal.json'),
+			drizzleDir: path.join(tmpdir(), 'lair-absent-drizzle'),
 			readApplied: async () => ({ hash: 'never read', createdAt: null })
 		});
 		const outcome = await probe({ env: {} });
 		expect(outcome).toMatchObject({ status: 'skip', reason: 'migrations_unavailable' });
-		expect(outcome.detail).toContain('journal unreadable');
+		expect(outcome.detail).toContain('migration folders unreadable');
 	});
 
 	it('skips when the ledger cannot be read', async () => {
 		const image = migrationImage(['0000_baseline']);
 		const probe = createMigrationsProbe({
-			journalPath: image.journalPath,
+			drizzleDir: image.drizzleDir,
 			readApplied: async () => {
 				throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
 			}

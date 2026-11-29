@@ -16,9 +16,20 @@ export {
 
 export {
 	renderMarkdownToHtmlSync,
+	renderMarkdownDocumentSync,
 	clearRendererCache,
 	buildSanitizeSchema
 } from '$lib/components/markdown/editor/markdown-config';
+
+export { default as LinkCard } from '$lib/components/markdown/link-card/LinkCard.svelte';
+export { parseFrontMatter, stripFrontMatter } from '$lib/components/markdown/frontmatter';
+export type {
+	FrontMatterResult,
+	FrontMatterError,
+	FrontMatterNotice,
+	FrontMatterSyntax,
+	FrontMatterValue
+} from '$lib/components/markdown/frontmatter';
 
 export type {
 	MarkdownFeatureFlags,

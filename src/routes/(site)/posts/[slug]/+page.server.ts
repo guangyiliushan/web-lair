@@ -17,6 +17,7 @@ import {
 } from '$lib/server/services/comments-actions';
 import { renderDiscussion } from '$lib/server/services/comment-render';
 import { visiblePostCondition } from '$lib/server/services/post-visibility';
+import { readRelatedForPublic } from '$lib/server/services/related-posts';
 import { resolveTaxonomyName } from '$lib/server/services/taxonomy';
 import { findSlugTargetId } from '$lib/server/services/slug-resolver';
 import { formatDate } from '$lib/utils/i18n';
@@ -157,6 +158,15 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		.innerJoin(tags, eq(postTags.tagId, tags.id))
 		.where(inArray(postTags.postId, [row.id]))
 		.orderBy(tags.name);
+	// "Read next": visible targets only, the reader's language first. It is an
+	// optional section, so a failed read (missing table, DB hiccup) degrades to
+	// an empty list and the section hides - never taking the article down.
+	const related = await readRelatedForPublic(db, { postId: row.id, lang, now }).catch(
+		(error: unknown) => {
+			console.error('[posts] related read failed', error);
+			return [];
+		}
+	);
 	const ordered = siblings
 		.filter((sibling) => localeOrder.includes(sibling.lang))
 		.sort((a, b) => localeOrder.indexOf(a.lang) - localeOrder.indexOf(b.lang));
@@ -265,6 +275,15 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 				row.updatedAt.getTime() - row.publishedAt.getTime() > 60_000
 		},
 		provenance,
+		related: related.map((entry) => ({
+			slug: entry.slug,
+			title: entry.title,
+			summary: entry.summary?.trim() || null,
+			lang: entry.lang,
+			href: localizeHref(`/posts/${entry.slug}`, {
+				locale: entry.lang as (typeof locales)[number]
+			})
+		})),
 		html,
 		viewer: {
 			emailVerified,

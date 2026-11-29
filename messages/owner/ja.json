@@ -1,0 +1,11 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"owner_status_idle": "アイドル",
+	"owner_status_last_used": "最後の使用",
+	"owner_status_live_desk": "Live Desk",
+	"owner_status_no_activity": "アクティビティデータなし",
+	"owner_status_offline": "オフライン",
+	"owner_status_online": "オンライン",
+	"owner_status_unknown": "ステータス利用不可",
+	"owner_status_using": "使用中"
+}

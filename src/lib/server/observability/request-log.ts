@@ -1,4 +1,5 @@
 import { randomFillSync } from 'node:crypto';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit';
 
 declare global {
@@ -124,6 +125,29 @@ export interface RequestLogOptions {
 }
 
 /**
+ * Status to print for a request whose `resolve` threw.
+ *
+ * Three shapes reach the catch below, and only one of them is a server fault:
+ *
+ * - `redirect()` is ordinary control flow — a form POST answered with 303, the
+ *   tailnet hand-off with 307. The edge records the 3xx; printing 500 would turn
+ *   every signed-out `/admin` visit into a phantom server error and page whoever
+ *   watches 5xx.
+ * - `error(status)` is a deliberate refusal (404, 403, 429) that already carries
+ *   the status the edge will log.
+ * - Anything else is the unknown failure this line exists for: 500.
+ *
+ * Kit's own `isRedirect`/`isHttpError` are used rather than `instanceof` against
+ * the classes: the framework branches the same way in its renderer, and the
+ * predicates keep working if a second copy of the kit module is ever resolved.
+ */
+function statusOfThrown(error: unknown): number {
+	if (isRedirect(error)) return error.status;
+	if (isHttpError(error)) return error.status;
+	return 500;
+}
+
+/**
  * Attach the correlation id to the response and emit the request line.
  *
  * Mount it as the OUTERMOST hook so it also covers responses that never reach a
@@ -131,7 +155,8 @@ export interface RequestLogOptions {
  * negotiation and session lookup rather than just rendering. The `catch` is
  * there for the same reason: a request whose `resolve` throws is exactly the
  * one whose line matters most for a post-mortem, so it is logged before the
- * error propagates to `handleError` (which prints the same id).
+ * error propagates to `handleError` (which prints the same id). The status on
+ * that line is the thrown value's own when it carries one, 500 otherwise.
  */
 export function createRequestLogHandle(options: RequestLogOptions = {}): Handle {
 	const now = options.now ?? (() => performance.now());
@@ -158,7 +183,7 @@ export function createRequestLogHandle(options: RequestLogOptions = {}): Handle 
 		try {
 			response = await resolve(event);
 		} catch (error) {
-			log(formatRequestLog(entry(500)));
+			log(formatRequestLog(entry(statusOfThrown(error))));
 			throw error;
 		}
 

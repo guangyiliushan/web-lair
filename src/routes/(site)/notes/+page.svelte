@@ -20,7 +20,7 @@
 	const chipIdle = `${chipBase} text-muted-foreground hover:bg-muted hover:text-foreground`;
 </script>
 
-<SeoHead path={listPath} />
+<SeoHead path={listPath} title={m.notes_title()} />
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
 	<div class="min-w-0">
@@ -71,30 +71,45 @@
 
 		{#if data.pinnedNote}
 			<Card.Root
-				class="mt-5 rounded-lg border bg-card/50 p-5 transition-all duration-200 hover:-translate-y-px hover:bg-card/70 hover:shadow-[0_2px_16px_rgba(0,0,0,0.05)] dark:border-white/5 dark:bg-white/4 dark:hover:bg-white/6"
+				class="mt-5 overflow-hidden rounded-lg border bg-card/50 p-0 transition-all duration-200 hover:-translate-y-px hover:bg-card/70 hover:shadow-[0_2px_16px_rgba(0,0,0,0.05)] dark:border-white/5 dark:bg-white/4 dark:hover:bg-white/6"
 			>
-				<a href={siteHref(`/notes/${data.pinnedNote.slug}`)} class="block">
-					<Card.Header class="p-0">
-						<div class="mb-2 text-xs font-medium tracking-[1px] text-primary">
-							{m.notes_pinned()}
-						</div>
-						<Card.Title class="flex items-center gap-2 text-lg font-medium">
-							{data.pinnedNote.title}
-							{#if data.pinnedNote.locked}
-								<LockMark class="size-4 text-muted-foreground" />
-							{/if}
-						</Card.Title>
-					</Card.Header>
-					{#if data.pinnedNote.excerpt}
-						<Card.Content class="mt-2 p-0">
-							<p class="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-								{data.pinnedNote.excerpt}
-							</p>
-						</Card.Content>
+				<a
+					href={siteHref(`/notes/${data.pinnedNote.slug}`)}
+					class="block rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+				>
+					{#if data.pinnedNote.image}
+						<img
+							src={data.pinnedNote.image}
+							alt=""
+							loading="eager"
+							fetchpriority="high"
+							decoding="async"
+							class="aspect-video w-full object-cover"
+						/>
 					{/if}
-					<Card.Footer class="mt-3 p-0 text-xs">
-						<span class="whitespace-nowrap text-muted-foreground">{data.pinnedNote.date}</span>
-					</Card.Footer>
+					<div class="p-5">
+						<Card.Header class="p-0">
+							<div class="mb-2 text-xs font-medium tracking-[1px] text-primary">
+								{m.notes_pinned()}
+							</div>
+							<Card.Title class="flex items-center gap-2 text-lg font-medium">
+								{data.pinnedNote.title}
+								{#if data.pinnedNote.locked}
+									<LockMark class="size-4 text-muted-foreground" />
+								{/if}
+							</Card.Title>
+						</Card.Header>
+						{#if data.pinnedNote.excerpt}
+							<Card.Content class="mt-2 p-0">
+								<p class="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+									{data.pinnedNote.excerpt}
+								</p>
+							</Card.Content>
+						{/if}
+						<Card.Footer class="mt-3 p-0 text-xs">
+							<span class="whitespace-nowrap text-muted-foreground">{data.pinnedNote.date}</span>
+						</Card.Footer>
+					</div>
 				</a>
 			</Card.Root>
 		{/if}

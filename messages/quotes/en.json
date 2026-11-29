@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"quotes_back": "Back to quotes",
+	"quotes_empty": "No quotes yet.",
+	"quotes_title": "Quotes"
+}

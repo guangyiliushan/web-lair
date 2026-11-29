@@ -39,7 +39,7 @@ const content = readFileSync(join(here, 'seed-demo', 'demo-post.md'), 'utf8').tr
 
 async function main(): Promise<void> {
 	const client = postgres(DATABASE_URL as string);
-	const db = drizzle(client);
+	const db = drizzle({ client: client });
 
 	// Category: looked up by slug, created when missing (--force leaves categories alone)
 	const existingCategory = await db

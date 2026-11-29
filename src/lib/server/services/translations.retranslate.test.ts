@@ -36,6 +36,7 @@ vi.mock('./post-drafts', () => ({
 }));
 vi.mock('./file-references', () => ({
 	keysFromContent: () => [],
+	keysFromContentWithMedia: () => [],
 	syncFileReferences: vi.fn(async () => {})
 }));
 

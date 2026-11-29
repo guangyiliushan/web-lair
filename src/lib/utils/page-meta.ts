@@ -22,6 +22,7 @@ export const PAGE_RESERVED_SLUGS: ReadonlySet<string> = new Set([
 	'files', // platform-reserved (asset surfaces live under /admin/files)
 	'forgot-password',
 	'i',
+	'invitation', // accept links mail /invitation/<id>; never a page slug
 	'ja',
 	'login',
 	'llms.txt', // root llms file; SLUG_RE already rejects dots

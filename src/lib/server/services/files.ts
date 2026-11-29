@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq, exists, inArray, like, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { comments, drafts, files, notes, pages, photos, posts } from '$lib/server/db/content';
-import type { FileStatus } from '$lib/server/db/content/file.schema';
+import type {
+	FileAiOrigin,
+	FileProvenance,
+	FileProvenanceSource,
+	FileStatus
+} from '$lib/server/db/content/file.schema';
 import { fileReferences } from '$lib/server/db/system';
 import { pgErrorCode } from '$lib/server/db/pg-error';
 import { getOption } from '$lib/server/config/options-registry';
@@ -12,6 +17,7 @@ import {
 	type ObjectStoragePort
 } from '$lib/server/storage/port';
 import { processImage, readImageSize } from '$lib/server/media/variants';
+import { detectAiOrigin } from '$lib/server/media/ai-origin';
 import {
 	MAX_BATCH_COUNT,
 	MAX_UPLOAD_BYTES,
@@ -113,6 +119,14 @@ export interface UploadInput {
 	fileName: string;
 	bytes: Uint8Array;
 	uploadedBy?: string | null;
+	/**
+	 * Where these bytes came from. Recorded on the registry row as
+	 * `provenance {source, at, actorId, aiOrigin?}`; `aiOrigin` is derived
+	 * from the image metadata by the upload pipeline and cannot be supplied
+	 * by the caller. Defaults to `upload` with the caller's `uploadedBy` as
+	 * the actor.
+	 */
+	provenance?: { source: FileProvenanceSource; actorId?: string | null };
 }
 
 export interface UploadedFile {
@@ -165,6 +179,29 @@ async function findFileByHash(
 	return row ? { ...row, status: row.status as FileStatus } : null;
 }
 
+/**
+ * A dedupe hit for a row created before AI detection (or before a re-upload
+ * with richer metadata) is still an ingest: attach the signal when the row
+ * has provenance but no AI origin yet. No provenance means the row predates
+ * the column, and inventing a `source` would be worse than leaving it null.
+ */
+async function backfillAiOrigin(
+	fileId: string,
+	aiOrigin: FileAiOrigin,
+	database: FilesDb
+): Promise<void> {
+	const [row] = await database
+		.select({ provenance: files.provenance })
+		.from(files)
+		.where(eq(files.id, fileId))
+		.limit(1);
+	if (!row?.provenance || row.provenance.aiOrigin) return;
+	await database
+		.update(files)
+		.set({ provenance: { ...row.provenance, aiOrigin } })
+		.where(eq(files.id, fileId));
+}
+
 /** True when a canonical object key is registered — the /i attachment gate. */
 export async function isRegisteredKey(objectKey: string, deps: FilesDeps = {}): Promise<boolean> {
 	const { database } = await resolveDeps(deps);
@@ -204,6 +241,10 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 		throw new UploadRejected('unsupported-type', `Unsupported upload: ${input.fileName}`);
 	}
 
+	// Read the declaration before the dedupe lookup: the same bytes always
+	// carry the same metadata, and a parser failure must not fail the upload.
+	const aiOrigin = sniffed.kind === 'image' ? await detectAiOrigin(input.bytes) : null;
+
 	const { storage, database } = await resolveDeps(deps);
 
 	// Maintenance window: a provider copy enumerates the registry,
@@ -235,7 +276,19 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 			})
 			.where(eq(files.id, existing.id))
 			.returning({ id: files.id });
-		if (touched.length > 0) return { ...existing, deduplicated: true };
+		if (touched.length > 0) {
+			if (aiOrigin) {
+				await backfillAiOrigin(existing.id, aiOrigin, database).catch((error: unknown) => {
+					// Auxiliary metadata: never turn a successful dedupe into a
+					// failed upload because the enrichment write lost a race.
+					console.warn('[files] AI origin backfill failed', {
+						fileId: existing.id,
+						error: error instanceof Error ? error.name : typeof error
+					});
+				});
+			}
+			return { ...existing, deduplicated: true };
+		}
 	}
 
 	const objectKey = objectKeyFor(contentHash, sniffed.ext);
@@ -245,6 +298,14 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 	const isGif = sniffed.kind === 'image' && sniffed.ext === 'gif';
 	const processed = sniffed.kind === 'image' && !isGif ? await processImage(input.bytes) : null;
 	const gifSize = isGif ? await readImageSize(input.bytes) : null;
+
+	const actorId = input.provenance?.actorId ?? input.uploadedBy ?? null;
+	const provenance: FileProvenance = {
+		source: input.provenance?.source ?? 'upload',
+		at: new Date().toISOString(),
+		...(actorId ? { actorId } : {}),
+		...(aiOrigin ? { aiOrigin } : {})
+	};
 
 	const putKeys: string[] = [];
 	const putObject = async (key: string, data: Uint8Array, contentType: string): Promise<void> => {
@@ -279,6 +340,7 @@ export async function uploadFile(input: UploadInput, deps: FilesDeps = {}): Prom
 				height: processed?.height ?? gifSize?.height ?? null,
 				thumbhash: processed?.thumbhash ?? null,
 				palette: processed ? { ...processed.palette } : null,
+				provenance,
 				uploadedBy: input.uploadedBy ?? null
 			})
 			.returning(ROW_FIELDS);
@@ -436,6 +498,8 @@ export interface FileListRow {
 	height: number | null;
 	status: FileStatus;
 	createdAt: Date;
+	/** Null on rows that predate the column. */
+	provenance: FileProvenance | null;
 	refCount: number;
 	isInGallery: boolean;
 }
@@ -501,6 +565,7 @@ export async function listFiles(
 			height: files.height,
 			status: files.status,
 			createdAt: files.createdAt,
+			provenance: files.provenance,
 			refCount: REF_COUNT_SQL,
 			isInGallery: IN_GALLERY_SQL
 		})
@@ -906,11 +971,16 @@ async function scanMentions(database: FilesDb): Promise<MentionScan> {
 		.from(posts)
 		.limit(SCAN_LIMIT);
 	const draftRows = await database
-		.select({ id: drafts.id, content: drafts.content, payload: drafts.payload })
+		.select({
+			id: drafts.id,
+			content: drafts.content,
+			coverImage: drafts.coverImage,
+			payload: drafts.payload
+		})
 		.from(drafts)
 		.limit(SCAN_LIMIT);
 	const noteRows = await database
-		.select({ id: notes.id, content: notes.content })
+		.select({ id: notes.id, content: notes.content, coverImage: notes.coverImage })
 		.from(notes)
 		.limit(SCAN_LIMIT);
 	const pageRows = await database
@@ -934,8 +1004,14 @@ async function scanMentions(database: FilesDb): Promise<MentionScan> {
 			}
 		}
 	};
+	// Out-of-body media (a note cover) is a first-class mention: the purge
+	// guard must see it even before the reference sync backfills.
+	const withCover = (row: { id: string; content: string | null; coverImage: string | null }) => ({
+		id: row.id,
+		content: [row.content, row.coverImage].filter((part): part is string => !!part).join('\n')
+	});
 	collect('post', postRows);
-	collect('draft', draftRows);
+	collect('draft', draftRows.map(withCover));
 	// Page drafts stage their bodies in `payload.content` (per-locale jsonb;
 	// their row-level content column stays null): scan every locale too, else
 	// a page draft's images stay invisible to the audit and to the purge
@@ -952,7 +1028,7 @@ async function scanMentions(database: FilesDb): Promise<MentionScan> {
 				.map((body) => ({ id: row.id, content: body }))
 		)
 	);
-	collect('note', noteRows);
+	collect('note', noteRows.map(withCover));
 	// Page bodies are per-locale jsonb: scan every locale's body (duplicate
 	// keys across locales collapse for the in-use guard's purposes).
 	collect(

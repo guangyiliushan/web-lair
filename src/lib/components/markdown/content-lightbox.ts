@@ -11,6 +11,7 @@
 // both layout-neutral and focusable.
 import { m } from '$lib/paraglide/messages';
 import { plainImageItem, type PlainImageSource } from '$lib/components/photos/viewer-source';
+import { TWEET_CARD_MOUNT_CLASS } from '$lib/components/markdown/embed/tweet-card-mount';
 import { EMBED_MOUNT_CLASS } from '$lib/components/markdown/embed/mount-class';
 
 /** Marker attribute on the enhanced images; doubles as the re-entry guard. */
@@ -58,7 +59,7 @@ export function attachContentLightbox(
 
 	function consider(img: HTMLImageElement): void {
 		if (img.hasAttribute(CONTENT_LIGHTBOX_ATTR)) return; // already enhanced
-		if (img.closest(`a, .${EMBED_MOUNT_CLASS}`)) return; // in-link / embed internals
+		if (img.closest(`a, .${EMBED_MOUNT_CLASS}, .${TWEET_CARD_MOUNT_CLASS}`)) return; // in-link / card internals
 		if (!img.complete) {
 			// Wait for the first successful decode; broken loads never fire
 			// `load`, so a broken image is skipped by construction.

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '$lib/server/db/schema';
 import { auditChanges, listSettingsActivity } from '$lib/server/settings/activity';
 import { OwnerProfileError, saveHomeHero, saveOwnerProfile } from './owner-profile';
 
@@ -23,7 +22,7 @@ const EMAIL = 'owner-profile-integration@example.com';
 
 describe.skipIf(!url)('owner profile service on a scratch database', () => {
 	let sql: ReturnType<typeof postgres>;
-	let db: ReturnType<typeof drizzle<typeof schema>>;
+	let db: ReturnType<typeof drizzle>;
 
 	async function cleanup() {
 		await sql`delete from activities where actor_id in (${OWNER}, ${ADMIN})`;
@@ -45,7 +44,7 @@ describe.skipIf(!url)('owner profile service on a scratch database', () => {
 
 	beforeAll(async () => {
 		sql = postgres(url!, { max: 1 });
-		db = drizzle(sql, { schema });
+		db = drizzle({ client: sql });
 		await cleanup();
 		await seed();
 	});

@@ -6,6 +6,7 @@ import { zonedNaiveOf, zonedNaiveToUtc } from '$lib/server/media/exif';
 import { MAX_BATCH_COUNT, MAX_UPLOAD_BYTES } from '$lib/server/media/sniff';
 import { getCache } from '$lib/server/cache';
 import { rateLimitStrict } from '$lib/server/cache/store';
+import { readUploadBodies } from '$lib/server/storage/upload-bodies';
 import { requestAddress } from '$lib/server/security/request-address';
 import { clientAddressKey } from '$lib/utils/cidr';
 import {
@@ -154,14 +155,15 @@ export const actions: Actions = {
 			return fail(400, { message: m.admin_media_err_too_big({ name: oversized.name }) });
 
 		try {
+			// Same bounded reads as /admin/files: keep the batch peak at
+			// 2 x MAX_UPLOAD_BYTES; the gallery loop below is unchanged.
+			const bodies = await readUploadBodies(uploads);
 			const results = await uploadFiles(
-				await Promise.all(
-					uploads.map(async (file) => ({
-						fileName: file.name,
-						bytes: new Uint8Array(await file.arrayBuffer()),
-						uploadedBy: locals.user?.id ?? null
-					}))
-				)
+				bodies.map((body) => ({
+					...body,
+					uploadedBy: locals.user?.id ?? null,
+					provenance: { source: 'upload' as const, actorId: locals.user?.id ?? null }
+				}))
 			);
 			const enriched = [];
 			for (const result of results) {

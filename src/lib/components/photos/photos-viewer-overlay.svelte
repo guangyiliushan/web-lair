@@ -654,16 +654,18 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <Dialog.Root bind:open>
+	<!-- Full-bleed media shell: the shared dialog max-height leaves a strip
+	     uncovered; this override plus the html gutter rule keeps it edge-to-edge. -->
 	<Dialog.Content
 		showCloseButton={false}
-		class="fixed inset-0 top-0 left-0 z-50 h-full w-full max-w-none translate-x-0 translate-y-0 gap-0 rounded-none border-0 bg-transparent p-0 shadow-none ring-0 outline-none motion-reduce:animate-none! sm:max-w-none"
+		class="fixed inset-0 top-0 left-0 z-50 h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-transparent p-0 shadow-none ring-0 outline-none motion-reduce:animate-none! sm:max-w-none"
 		onOpenAutoFocus={handleOpenAutoFocus}
 	>
 		<Dialog.Title class="sr-only">{title}</Dialog.Title>
 		{#if alt && alt !== title}
 			<Dialog.Description class="sr-only">{alt}</Dialog.Description>
 		{/if}
-		<div class="absolute inset-0 bg-black/92" aria-hidden="true"></div>
+		<div data-photos-viewer-backdrop class="absolute inset-0 bg-black/95" aria-hidden="true"></div>
 
 		<div
 			bind:this={stageEl}

@@ -13,7 +13,7 @@
 import postgres from 'postgres';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { session, twoFactor, user } from '../src/lib/server/db/auth.schema';
+import { session, twoFactor, user } from '../src/lib/server/db/auth.schema.ts';
 
 const DB_URL = process.env.DATABASE_URL ?? '';
 if (!DB_URL) {
@@ -29,7 +29,7 @@ if (!email) {
 
 async function main() {
 	const pg = postgres(DB_URL);
-	const db = drizzle(pg);
+	const db = drizzle({ client: pg });
 
 	try {
 		const rows = await db

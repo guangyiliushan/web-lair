@@ -117,6 +117,8 @@ const openNote = {
 	temperatureC: '21.5',
 	coordinates: { latitude: 25.03, longitude: 121.56 },
 	location: 'Taipei',
+	coverImage: '/i/cover.png' as string | null,
+	coverAlt: 'Cover' as string | null,
 	publishedAt: PUBLISHED,
 	pinAt: null,
 	allowComment: true,
@@ -135,6 +137,8 @@ const lockedNote = {
 	temperatureC: null,
 	coordinates: null,
 	location: null,
+	coverImage: null,
+	coverAlt: null,
 	locked: true
 };
 
@@ -183,12 +187,14 @@ beforeEach(() => {
 		weatherCode: 61,
 		temperatureC: '21.5',
 		coordinates: { latitude: 25.03, longitude: 121.56 },
-		location: 'Taipei'
+		location: 'Taipei',
+		coverImage: '/i/cover.png',
+		coverAlt: 'Cover'
 	});
 	service.getNoteGateRecord.mockResolvedValue({ id: NOTE_ID, passwordHash: 'phc' });
 	service.listVisibleGroupVersions.mockResolvedValue([
-		{ lang: 'en', slug: 'hello' },
-		{ lang: 'zh-cn', slug: 'hello-zh' }
+		{ id: NOTE_ID, lang: 'en', slug: 'hello', isSource: true },
+		{ id: 'note-zh', lang: 'zh-cn', slug: 'hello-zh', isSource: false }
 	]);
 	service.listVisibleNoteLanguages.mockResolvedValue([]);
 	service.findSlugTargetId.mockResolvedValue(null);
@@ -213,6 +219,7 @@ describe('note detail load', () => {
 			gate: { locked: boolean; unlocked: boolean };
 			discussion: unknown;
 			seo: { path: string; alternates: unknown[] };
+			translations: { lang: string; path: string; isSource: boolean }[];
 			note: { title: string; mood: string };
 		};
 		expect(data.html).toBe('rendered:Diary **body**');
@@ -223,12 +230,52 @@ describe('note detail load', () => {
 			{ lang: 'en', path: '/notes/hello' },
 			{ lang: 'zh-cn', path: '/notes/hello-zh' }
 		]);
+		// The switcher reads the same family and marks only the group source.
+		expect(data.translations).toEqual([
+			{ lang: 'en', path: '/notes/hello', isSource: true },
+			{ lang: 'zh-cn', path: '/notes/hello-zh', isSource: false }
+		]);
 		expect(data.note.mood).toBe('good');
 		expect(service.loadThreads).toHaveBeenCalledWith({
 			targetType: 'note',
 			targetId: NOTE_ID,
 			viewerId: null
 		});
+	});
+
+	it('ships the explicit cover and its og:image for open notes', async () => {
+		const data = (await load(makeEvent())) as {
+			seo: { image: string | null; imageAlt: string | null };
+			note: { coverImage: string | null; coverAlt: string | null };
+		};
+		expect(data.note).toMatchObject({ coverImage: '/i/cover.png', coverAlt: 'Cover' });
+		expect(data.seo).toMatchObject({ image: '/i/cover.png', imageAlt: 'Cover' });
+	});
+
+	it('does not duplicate a cover that already leads the body', async () => {
+		service.findVisibleNote.mockResolvedValue({
+			...openNote,
+			content: '![cat](/i/cover.png)\n\nDiary',
+			coverImage: '/i/cover.png'
+		});
+		const data = (await load(makeEvent())) as {
+			seo: { image: string | null };
+			note: { coverImage: string | null };
+		};
+		expect(data.note.coverImage).toBeNull();
+		expect(data.seo.image).toBeNull();
+	});
+
+	it('keeps the cover out of the gated shell and re-reads it on unlock', async () => {
+		service.findVisibleNote.mockResolvedValue(lockedNote);
+		const closed = (await load(makeEvent())) as { note: { coverImage: string | null } };
+		expect(closed.note.coverImage).toBeNull();
+
+		service.verifyNoteUnlockToken.mockReturnValue(true);
+		const open = (await load(
+			makeEvent({ cookies: { get: vi.fn(() => '123.sig'), set: vi.fn() } })
+		)) as { note: { coverImage: string | null } };
+		expect(open.note.coverImage).toBe('/i/cover.png');
 	});
 
 	it('keeps a gated note closed without a valid cookie: no body, no metadata, no discussion', async () => {

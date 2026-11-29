@@ -2,7 +2,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { repoRoot } from './data-dir.ts';
 import { JOB_IMPORT_PATTERNS, isAllowedImportSpecifier } from './import-policy.ts';
 import { isSafeJobName } from './loader.ts';
-import { isCanonicalJobName } from './user-layer.ts';
+import { isAdminReservedJobName, isCanonicalJobName } from './user-layer.ts';
 import type { CompilerOptions, Node as TypeScriptNode, SourceFile } from 'typescript';
 import type { ESLint } from 'eslint';
 
@@ -55,14 +55,14 @@ const MAX_JOB_NAME_LENGTH = 64;
  */
 export function checkJobName(name: string): GateError[] {
 	const errors: GateError[] = [];
-	// `new` is reserved by the admin route (/admin/maintenance/new): a job
-	// with that name would shadow the create page and its edit link.
-	if (name === 'new') {
+	// Static admin routes under /admin/maintenance (`new`, `runs`, `audit`)
+	// win over `[name]`: a job with that name would have no reachable editor.
+	if (isAdminReservedJobName(name)) {
 		errors.push({
 			source: 'name',
 			line: null,
 			column: null,
-			message: 'job name "new" is reserved by the admin create route'
+			message: `job name "${name}" is reserved by an admin route under /admin/maintenance`
 		});
 	}
 	if (name.length > MAX_JOB_NAME_LENGTH) {

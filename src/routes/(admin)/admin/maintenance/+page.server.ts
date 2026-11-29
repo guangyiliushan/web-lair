@@ -1,12 +1,12 @@
 import { fail } from '@sveltejs/kit';
-import { and, desc, eq, like, or } from 'drizzle-orm';
+import { desc } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { activities, jobRuns } from '$lib/server/db/system';
+import { jobRuns } from '$lib/server/db/system';
 import { requireAdminRole } from '$lib/server/authz';
 import { recordActivity } from '$lib/server/audit';
 import { getOption } from '$lib/server/config/options-registry';
 import { isUuid } from '$lib/utils/uuid';
-import { formatDateTime } from '$lib/utils/i18n';
+import { formatDateTime, formatRelativeTime } from '$lib/utils/i18n';
 import { resolveDataDir } from '$lib/server/jobs/data-dir';
 import { createJobScriptsSource } from '$lib/server/jobs/script-source';
 import {
@@ -18,128 +18,63 @@ import {
 } from '$lib/server/jobs/job-schedules';
 import { enqueueJob } from '$lib/server/jobs/queue';
 import { sanitizeErrorText } from '$lib/server/jobs/error-text';
-import { RUN_STATUSES } from './maintenance-form-utils';
+import { maintenanceHeaderActions } from './maintenance-form-utils';
 import type { PageServerLoad, Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
 
 /**
- * /admin/maintenance: the jobs platform surface. Loads the
- * three regions - scripts (DB rows ∪ FS fallback ∪ registry, see
- * `script-source.ts`), the run ledger, and the job/schedule audit trail -
- * plus the latest jobs.typecheck summary. Actions cover manual runs
- * ("Run now" / "Run type check") and the schedule CRUD; the
- * editor/fork/revert/save actions live on the [name] route (lazy import).
+ * /admin/maintenance: the scripts surface - the registry ∪ user layer
+ * (see `script-source.ts`) with each card's schedules and its most recent
+ * run. The run ledger (`runs/`) and the audit trail (`audit/`) are their own
+ * routes: splitting them keeps every view short instead of stacking three
+ * unrelated regions into one page where the ledger sat below ~1600px of cards.
+ * The editor/fork/revert/save actions live on the [name] route (lazy import).
  */
 
-const RUN_PAGE_SIZE = 100;
-const AUDIT_PAGE_SIZE = 40;
-
-/** Shape `jobs.typecheck` stores into `job_runs.result` (bounded issues). */
-interface TypecheckSummaryResult {
-	ok?: boolean;
-	files?: number;
-	errors?: number;
-	issues?: { file: string; line: number | null; column: number | null; message: string }[];
-	timedOut?: boolean;
-	runnerError?: string | null;
-}
-
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async () => {
 	await requireAdminRole();
 	const dataDir = resolveDataDir();
 	// One facade per load: listing and resolution read the same source.
 	const scriptSource = createJobScriptsSource({ db, dataDir });
 	const siteTz = await getOption('site.timezone');
-	const jobFilter = (url.searchParams.get('job') ?? '').trim();
-	const statusFilter = (url.searchParams.get('status') ?? '').trim();
-	const statusIsValid = (RUN_STATUSES as readonly string[]).includes(statusFilter);
 
-	const [scripts, schedules, runs, typecheckRows, activityRows] = await Promise.all([
+	const [scripts, schedules, latestRuns] = await Promise.all([
 		scriptSource.list(),
 		listSchedules(db),
+		// DISTINCT ON gives one row per job; the ORDER BY must start with the
+		// same expression, then newest first.
 		db
-			.select({
-				id: jobRuns.id,
+			.selectDistinctOn([jobRuns.job], {
 				job: jobRuns.job,
-				trigger: jobRuns.trigger,
 				status: jobRuns.status,
-				createdAt: jobRuns.createdAt,
-				startedAt: jobRuns.startedAt,
-				finishedAt: jobRuns.finishedAt,
-				sourceHash: jobRuns.sourceHash,
-				result: jobRuns.result,
-				error: jobRuns.error
+				createdAt: jobRuns.createdAt
 			})
 			.from(jobRuns)
-			.where(
-				and(
-					jobFilter ? eq(jobRuns.job, jobFilter) : undefined,
-					statusIsValid ? eq(jobRuns.status, statusFilter) : undefined
-				)
-			)
-			.orderBy(desc(jobRuns.createdAt))
-			.limit(RUN_PAGE_SIZE + 1),
-		db
-			.select({
-				id: jobRuns.id,
-				status: jobRuns.status,
-				createdAt: jobRuns.createdAt,
-				error: jobRuns.error,
-				result: jobRuns.result
-			})
-			.from(jobRuns)
-			.where(eq(jobRuns.job, 'jobs.typecheck'))
-			.orderBy(desc(jobRuns.createdAt))
-			.limit(1),
-		db
-			.select({
-				id: activities.id,
-				createdAt: activities.createdAt,
-				event: activities.event,
-				payload: activities.payload
-			})
-			.from(activities)
-			.where(or(like(activities.event, 'job.%'), like(activities.event, 'schedule.%')))
-			.orderBy(desc(activities.createdAt))
-			.limit(AUDIT_PAGE_SIZE + 1)
+			.orderBy(jobRuns.job, desc(jobRuns.createdAt))
 	]);
 
-	// N+1 probe surfaces truncation without a count query.
-	const runsTruncated = runs.length > RUN_PAGE_SIZE;
-	const auditTruncated = activityRows.length > AUDIT_PAGE_SIZE;
-	const visibleRuns = runsTruncated ? runs.slice(0, RUN_PAGE_SIZE) : runs;
-	const visibleActivities = auditTruncated ? activityRows.slice(0, AUDIT_PAGE_SIZE) : activityRows;
+	const latestByJob = new Map(latestRuns.map((row) => [row.job, row]));
 
-	const typecheckRow = typecheckRows[0];
 	return {
 		headerTitle: m.admin_nav_maintenance(),
+		headerActions: maintenanceHeaderActions('scripts'),
 		siteTz,
-		runsTruncated,
-		auditTruncated,
-		runPageSize: RUN_PAGE_SIZE,
-		auditPageSize: AUDIT_PAGE_SIZE,
-		filters: { job: jobFilter, status: statusIsValid ? statusFilter : '' },
-		scripts,
+		scripts: scripts.map((script) => {
+			const lastRun = latestByJob.get(script.name);
+			return {
+				...script,
+				lastRun: lastRun
+					? {
+							status: lastRun.status,
+							createdLabel: formatDateTime(lastRun.createdAt, { timeZone: siteTz }),
+							relativeLabel: formatRelativeTime(lastRun.createdAt)
+						}
+					: null
+			};
+		}),
 		schedules: schedules.map((row) => ({
 			...row,
 			lastDueLabel: row.lastDueAt ? formatDateTime(row.lastDueAt, { timeZone: siteTz }) : null
-		})),
-		runs: visibleRuns.map((row) => ({
-			...row,
-			createdLabel: formatDateTime(row.createdAt, { timeZone: siteTz })
-		})),
-		typecheck: typecheckRow
-			? {
-					id: typecheckRow.id,
-					status: typecheckRow.status,
-					createdLabel: formatDateTime(typecheckRow.createdAt, { timeZone: siteTz }),
-					summary: (typecheckRow.result ?? null) as TypecheckSummaryResult | null,
-					error: typecheckRow.error
-				}
-			: null,
-		activities: visibleActivities.map((row) => ({
-			...row,
-			createdLabel: formatDateTime(row.createdAt, { timeZone: siteTz })
 		}))
 	};
 };
@@ -173,26 +108,6 @@ export const actions: Actions = {
 			payload: { name, trigger: 'manual', deduplicated: queued.deduplicated }
 		});
 		return { queued: true, name, deduplicated: queued.deduplicated };
-	},
-
-	/** Run the type check (enqueues `jobs.typecheck`). */
-	typecheck: async ({ locals }) => {
-		await requireAdminRole();
-		let queued;
-		try {
-			queued = await enqueueJob(db, 'jobs.typecheck', 'manual');
-		} catch (error) {
-			// manual=false throws and a 23505 storm throws lastError - both must
-			// answer 400, not a 500 form page; sanitized + logged.
-			console.error('[jobs] manual enqueue failed', error);
-			return fail(400, { error: sanitizeErrorText(error) });
-		}
-		await recordActivity(db, {
-			event: 'job.run',
-			actorId: locals.user?.id ?? null,
-			payload: { name: 'jobs.typecheck', trigger: 'manual', deduplicated: queued.deduplicated }
-		});
-		return { queued: true, name: 'jobs.typecheck', deduplicated: queued.deduplicated };
 	},
 
 	scheduleCreate: async ({ request, locals }) => {

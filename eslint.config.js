@@ -18,6 +18,11 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
+	{
+		// The docs site is an isolated Astro workspace package with its own
+		// eslint.config.js, `astro check` and docs gate toolchain.
+		ignores: ['docs/**']
+	},
 	js.configs.recommended,
 	ts.configs.recommended,
 	svelte.configs.recommended,

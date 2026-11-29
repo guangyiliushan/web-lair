@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { getTableName, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { MAX_BATCH_COUNT, MAX_UPLOAD_BYTES } from '$lib/server/media/sniff';
@@ -61,6 +62,7 @@ vi.mock('$lib/server/config/options-registry', () => ({ getOption: getOptionMock
 import {
 	deleteFile,
 	isRegisteredKey,
+	listFiles,
 	listPurgeCandidates,
 	purgeMedia,
 	runMediaAudit,
@@ -69,6 +71,9 @@ import {
 } from './files';
 
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
+const AI_JPEG = new Uint8Array(
+	readFileSync(new URL('../media/fixtures/ai-iptc.jpg', import.meta.url))
+);
 const HASH = createHash('sha256').update(JPEG).digest('hex');
 const BASE_KEY = `${HASH.slice(0, 2)}/${HASH}.jpg`;
 
@@ -223,6 +228,26 @@ describe('uploadFile', () => {
 		expect(updateChain.set).toHaveBeenCalledWith({ updatedAt: expect.any(Date) });
 	});
 
+	it('backfills an AI declaration when a pre-detection row is reused', async () => {
+		const provenance = { source: 'upload' as const, at: '2026-11-01T00:00:00.000Z' };
+		dbMock.select.mockReturnValueOnce(selectChain([{ ...EXISTING_ROW, provenance }]));
+		dbMock.select.mockReturnValueOnce(selectChain([{ provenance }]));
+
+		const result = await uploadFile(
+			{ fileName: 'ai.jpg', bytes: AI_JPEG, uploadedBy: 'u1' },
+			{ storage: storageMock }
+		);
+
+		expect(result.deduplicated).toBe(true);
+		expect(updateChain.set).toHaveBeenCalledTimes(2);
+		expect(updateChain.set).toHaveBeenNthCalledWith(2, {
+			provenance: expect.objectContaining({
+				source: 'upload',
+				aiOrigin: expect.objectContaining({ standard: 'iptc' })
+			})
+		});
+	});
+
 	it('refreshes the detached anchor when a detached row is reused (purge window)', async () => {
 		dbMock.select.mockReturnValueOnce(selectChain([{ ...EXISTING_ROW, status: 'detached' }]));
 
@@ -273,6 +298,108 @@ describe('uploadFile', () => {
 			uploadedBy: 'u1'
 		});
 		expect(dbMock.insert.mock.calls[0][0]).toBe(filesTable);
+	});
+
+	it('records provenance on the registry row: default upload with the actor', async () => {
+		dbMock.select.mockReturnValueOnce(selectChain([]));
+		processImageMock.mockResolvedValueOnce(PROCESSED);
+		dbMock.insert.mockReturnValueOnce(
+			insertChain([{ ...EXISTING_ROW, width: 64, height: 32, status: 'pending' }])
+		);
+
+		await uploadFile(
+			{ fileName: 'photo.jpg', bytes: JPEG, uploadedBy: 'u1' },
+			{ storage: storageMock }
+		);
+
+		const values = dbMock.insert.mock.results[0].value.values.mock.calls[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(values.provenance).toMatchObject({ source: 'upload', actorId: 'u1' });
+		// A timestamp is always written; only its shape is pinned here.
+		expect(String(values.provenance && (values.provenance as { at: string }).at)).toMatch(
+			/^\d{4}-\d{2}-\d{2}T/
+		);
+	});
+
+	it('honours an explicit import source and omits an unknown actor', async () => {
+		dbMock.select.mockReturnValueOnce(selectChain([]));
+		processImageMock.mockResolvedValueOnce(PROCESSED);
+		dbMock.insert.mockReturnValueOnce(
+			insertChain([{ ...EXISTING_ROW, width: 64, height: 32, status: 'pending' }])
+		);
+
+		await uploadFile(
+			{ fileName: 'photo.jpg', bytes: JPEG, provenance: { source: 'import' } },
+			{ storage: storageMock }
+		);
+
+		const values = dbMock.insert.mock.results[0].value.values.mock.calls[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(values.provenance).toMatchObject({ source: 'import' });
+		expect(values.provenance).not.toHaveProperty('actorId');
+	});
+
+	it('records the AI declaration read from image metadata', async () => {
+		dbMock.select.mockReturnValueOnce(selectChain([]));
+		processImageMock.mockResolvedValueOnce(PROCESSED);
+		dbMock.insert.mockReturnValueOnce(
+			insertChain([{ ...EXISTING_ROW, width: 64, height: 32, status: 'pending' }])
+		);
+
+		await uploadFile(
+			{ fileName: 'ai.jpg', bytes: AI_JPEG, uploadedBy: 'u1' },
+			{ storage: storageMock }
+		);
+
+		const values = dbMock.insert.mock.results[0].value.values.mock.calls[0][0] as Record<
+			string,
+			unknown
+		>;
+		expect(values.provenance).toMatchObject({
+			source: 'upload',
+			actorId: 'u1',
+			aiOrigin: {
+				standard: 'iptc',
+				confidence: 'declared'
+			}
+		});
+		expect((values.provenance as { aiOrigin: { value: string } }).aiOrigin.value).toContain(
+			'trainedAlgorithmicMedia'
+		);
+	});
+
+	it('lists a registry row with its provenance, and tolerates a legacy null', async () => {
+		const provenance = { source: 'import', at: '2026-11-01T00:00:00.000Z' };
+		dbMock.select.mockReturnValueOnce(
+			selectChain([
+				{
+					...EXISTING_ROW,
+					status: 'attached',
+					createdAt: new Date(),
+					provenance,
+					refCount: 1,
+					isInGallery: false
+				},
+				{
+					...EXISTING_ROW,
+					id: 'file-2',
+					status: 'attached',
+					createdAt: new Date(),
+					provenance: null,
+					refCount: 0,
+					isInGallery: false
+				}
+			])
+		);
+
+		const rows = await listFiles({}, { storage: storageMock });
+
+		expect(rows[0].provenance).toEqual(provenance);
+		expect(rows[1].provenance).toBeNull();
 	});
 
 	it('uploads the preview variant when the pipeline produced one', async () => {
@@ -575,6 +702,22 @@ describe('deleteFile', () => {
 				{ id: 'page-1', content: { en: 'no images here', ja: `図 /i/${BASE_KEY} あり` } }
 			])
 		);
+		dbMock.select.mockReturnValueOnce(selectChain([{ objectKey: BASE_KEY }]));
+
+		expect(await deleteFile('file-1', {}, { storage: storageMock })).toEqual({
+			kind: 'mentioned'
+		});
+		expect(dbMock.transaction).not.toHaveBeenCalled();
+		expect(storageMock.delete).not.toHaveBeenCalled();
+	});
+
+	it('blocks deletion when only a note cover mentions the key (out-of-body media)', async () => {
+		dbMock.select.mockReturnValueOnce(selectChain([])); // posts
+		dbMock.select.mockReturnValueOnce(selectChain([])); // drafts
+		dbMock.select.mockReturnValueOnce(
+			selectChain([{ id: 'n-1', content: 'no images here', coverImage: `/i/${BASE_KEY}@preview` }])
+		);
+		dbMock.select.mockReturnValueOnce(selectChain([])); // pages
 		dbMock.select.mockReturnValueOnce(selectChain([{ objectKey: BASE_KEY }]));
 
 		expect(await deleteFile('file-1', {}, { storage: storageMock })).toEqual({

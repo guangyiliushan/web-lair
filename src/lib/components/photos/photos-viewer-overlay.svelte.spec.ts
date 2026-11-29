@@ -179,6 +179,29 @@ describe('overlay viewer shell (3c)', () => {
 		expect(stage()).toBeTruthy();
 	});
 
+	it('covers the full viewport, including the scrollbar gutter', async () => {
+		await host({});
+		const content = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+		const backdrop = document.querySelector<HTMLElement>('[data-photos-viewer-backdrop]');
+		expect(content).not.toBeNull();
+		expect(backdrop).not.toBeNull();
+		await expect
+			.poll(() => content!.getBoundingClientRect().height, { timeout: 2000 })
+			.toBeGreaterThanOrEqual(window.innerHeight - 0.5);
+		const contentRect = content!.getBoundingClientRect();
+		const backdropRect = backdrop!.getBoundingClientRect();
+		expect(contentRect.left).toBe(0);
+		expect(contentRect.top).toBe(0);
+		expect(contentRect.width).toBeGreaterThanOrEqual(window.innerWidth - 0.5);
+		expect(backdropRect.left).toBe(0);
+		expect(backdropRect.top).toBe(0);
+		expect(backdropRect.width).toBeGreaterThanOrEqual(window.innerWidth - 0.5);
+		expect(backdropRect.height).toBeGreaterThanOrEqual(window.innerHeight - 0.5);
+		expect(getComputedStyle(content!).maxHeight).toBe('none');
+		expect(getComputedStyle(content!).overflow).toBe('hidden');
+		expect(getComputedStyle(document.documentElement).scrollbarGutter).toBe('auto');
+	});
+
 	it('the close button closes and reports the current slug once', async () => {
 		const onClosed = vi.fn<(slug: string) => void>();
 		await host({ onClosed });

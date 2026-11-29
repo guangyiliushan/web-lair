@@ -44,6 +44,19 @@ test.describe('Auth pages', () => {
 		await page.goto('/verify-email');
 		await expect(page.locator('[data-slot="card-title"]')).toHaveText('查收邮件');
 	});
+
+	test('verify-email resend reports a send without revealing the account', async ({ page }) => {
+		await page.goto('/verify-email');
+		await page.locator('input[name="email"]').fill('nobody@example.com');
+		await page.getByRole('button', { name: '重新发送验证邮件' }).click();
+
+		// The action answers { sent: true } whether or not the address exists
+		// (anti-enumeration), so this pins the end-to-end path — form → rate
+		// bucket → mail probe → success line — not the (absent) account. Mail is
+		// unconfigured in the preview env, where the transport logs instead of
+		// sending, so the probe still reports available.
+		await expect(page.getByRole('status')).toContainText('新的验证链接已发出');
+	});
 });
 
 test.describe('Route protection', () => {

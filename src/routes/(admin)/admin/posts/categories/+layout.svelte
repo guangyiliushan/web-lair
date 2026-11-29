@@ -12,6 +12,7 @@
 	import * as Field from '$lib/components/ui/field';
 	import * as Select from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '$lib/components/ui/badge';
 	import { Input } from '$lib/components/ui/input';
 	import IconFolder from '@tabler/icons-svelte-runes/icons/folder';
 	import IconHash from '@tabler/icons-svelte-runes/icons/hash';
@@ -54,7 +55,14 @@
 					<ListDetail.Row href="/admin/posts/categories/{cat.id}" selected={selectedId === cat.id}>
 						<IconFolder class="size-4 shrink-0 text-muted-foreground" />
 						<div class="min-w-0 flex-1">
-							<h3 class="truncate text-sm font-medium">{cat.name}</h3>
+							<div class="flex items-center gap-1.5">
+								<h3 class="truncate text-sm font-medium">{cat.name}</h3>
+								{#if cat.isDefault}
+									<Badge variant="secondary" class="shrink-0 text-[10px]">
+										{m.admin_categories_default_badge()}
+									</Badge>
+								{/if}
+							</div>
 							<p
 								class="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-xs text-muted-foreground"
 							>

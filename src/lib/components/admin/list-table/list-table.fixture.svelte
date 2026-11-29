@@ -24,7 +24,8 @@
 			width: 'w-28',
 			align: 'right',
 			control: true
-		}
+		},
+		cost: { id: 'cost', label: 'Estimated cost', width: 'w-20', align: 'right' }
 	} satisfies Record<string, ListColumn>;
 
 	const columns = Object.values(cols);
@@ -55,6 +56,7 @@
 		<Table.Cell class={listColumnClass(cols.status)}>{item.status}</Table.Cell>
 		<Table.Cell class={listColumnClass(cols.views)}>{item.views}</Table.Cell>
 		<Table.Cell class={listColumnClass(cols.actions)}>actions</Table.Cell>
+		<Table.Cell class={listColumnClass(cols.cost)}>0.00</Table.Cell>
 	{/snippet}
 
 	{#snippet empty()}

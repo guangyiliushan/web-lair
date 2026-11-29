@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { resolve } from '$app/paths';
 	import { formatNumber } from '$lib/utils/i18n';
@@ -167,6 +168,8 @@
 		});
 	}
 </script>
+
+<SeoHead title={`${m.admin_nav_dashboard()} - Lair Admin`} noindex />
 
 <div class="flex flex-col gap-4 p-4 sm:p-6 lg:p-8">
 	<!-- Welcome + refresh: one compact bar, not a hero block -->

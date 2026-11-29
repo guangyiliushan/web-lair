@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The actions live on three modules because a form can only post to the route that renders
  * it and the list is shared by both: `+layout.server.ts` (list load), `+page.server.ts`
- * (create) and `[id]/+page.server.ts` (update / move / delete, id from params).
+ * (create) and `[id]/+page.server.ts` (update / move / setDefault / delete, id from params).
  * Every one of them puts the admin guard FIRST (kit runs the action before its layout
  * loads, so the layout guard cannot cover one).
  * Two guards are load-bearing: `delete` refuses the fallback category and still counts
  * posts, pointing placeholder-only categories at the drafts page with the FK as the
  * backstop for the count-then-delete race; `move` re-files posts, and a blank `to` means
  * "to the fallback category" — what "clear out this category" does before a delete.
+ * `setDefault` has to clear the previous flag before raising the new one because
+ * `categories_default_uniq` allows a single `is_default` row.
  */
 const { dbMock, state } = vi.hoisted(() => ({
 	dbMock: {} as Record<string, unknown>,
@@ -22,6 +24,7 @@ const { dbMock, state } = vi.hoisted(() => ({
 		deleted: 0,
 		updated: 0,
 		lastSet: undefined as Record<string, unknown> | undefined,
+		updatedSets: [] as Record<string, unknown>[],
 		failWith: undefined as unknown
 	}
 }));
@@ -96,15 +99,17 @@ function resetDb() {
 	Object.assign(dbMock, {
 		select: vi.fn(() => makeChain(state.selectQueue.shift() ?? [])),
 		insert: vi.fn(() => ({
-			values: () => ({
-				returning: async () => [{ id: CAT_ID }]
-			})
+			values: (values: unknown) => {
+				state.inserted.push(values);
+				return { returning: async () => [{ id: CAT_ID }] };
+			}
 		})),
 		update: vi.fn(() => ({
 			set: (set: Record<string, unknown>) => ({
 				where: async () => {
 					state.updated += 1;
 					state.lastSet = set;
+					state.updatedSets.push(set);
 				}
 			})
 		})),
@@ -113,7 +118,8 @@ function resetDb() {
 				if (state.failWith) throw state.failWith;
 				state.deleted += 1;
 			}
-		}))
+		})),
+		transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(dbMock))
 	});
 }
 
@@ -123,6 +129,7 @@ beforeEach(() => {
 	state.deleted = 0;
 	state.updated = 0;
 	state.lastSet = undefined;
+	state.updatedSets = [];
 	state.failWith = undefined;
 	resetDb();
 });
@@ -161,6 +168,7 @@ describe('categories record load', () => {
 		};
 		const destructive = normal.headerActions.find((a) => a.iconName === 'trash');
 		expect(destructive?.variant).not.toBe('default');
+		expect(normal.headerActions.some((a) => a.iconName === 'star')).toBe(true);
 
 		state.selectQueue = [
 			[{ id: FALLBACK_ID, name: '未分类', slug: 'uncategorized', isDefault: true }],
@@ -171,6 +179,7 @@ describe('categories record load', () => {
 			headerActions: { iconName: string }[];
 		};
 		expect(fallback.headerActions.some((a) => a.iconName === 'trash')).toBe(false);
+		expect(fallback.headerActions.some((a) => a.iconName === 'star')).toBe(false);
 	});
 
 	it('exposes candidates for the pull-in picker', async () => {
@@ -192,8 +201,9 @@ describe('categories actions', () => {
 		await callAction(listActions as ActionSource, 'create');
 		await callAction(recordActions as ActionSource, 'update');
 		await callAction(recordActions as ActionSource, 'move');
+		await callAction(recordActions as ActionSource, 'setDefault');
 		await callAction(recordActions as ActionSource, 'delete');
-		expect(guardMock).toHaveBeenCalledTimes(4);
+		expect(guardMock).toHaveBeenCalledTimes(5);
 	});
 
 	it('stops an action when the guard rejects (no db writes)', async () => {
@@ -201,6 +211,7 @@ describe('categories actions', () => {
 			[listActions, 'create'],
 			[recordActions, 'update'],
 			[recordActions, 'move'],
+			[recordActions, 'setDefault'],
 			[recordActions, 'delete']
 		] as const) {
 			guardMock.mockImplementationOnce(() => {
@@ -225,6 +236,68 @@ describe('categories actions', () => {
 		});
 		expect(thrown?.status).toBe(303);
 		expect(thrown?.location).toBe(`/admin/posts/categories/${CAT_ID}`);
+	});
+
+	it('makes the first category the fallback when none exists', async () => {
+		state.selectQueue = [[]];
+		await callAction(listActions as ActionSource, 'create', { name: 'Tech', slug: 'tech' });
+		expect(state.inserted).toEqual([
+			{ name: 'Tech', slug: 'tech', sourceLang: 'zh-cn', isDefault: true }
+		]);
+	});
+
+	it('leaves later categories non-default', async () => {
+		state.selectQueue = [[{ id: FALLBACK_ID }]];
+		await callAction(listActions as ActionSource, 'create', { name: 'Life', slug: 'life' });
+		expect(state.inserted).toEqual([
+			{ name: 'Life', slug: 'life', sourceLang: 'zh-cn', isDefault: false }
+		]);
+	});
+});
+
+describe('categories setDefault', () => {
+	it('clears the old flag and promotes the target in one transaction', async () => {
+		state.selectQueue = [[{ isDefault: false }]];
+
+		const { result } = await callAction(recordActions as ActionSource, 'setDefault');
+
+		expect(result).toMatchObject({ success: true });
+		expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+		expect(state.updatedSets).toEqual([{ isDefault: false }, { isDefault: true }]);
+	});
+
+	it('is a no-op when the category is already the fallback', async () => {
+		state.selectQueue = [[{ isDefault: true }]];
+
+		const { result } = await callAction(recordActions as ActionSource, 'setDefault');
+
+		expect(result).toMatchObject({ success: true });
+		expect(state.updated).toBe(0);
+	});
+
+	it('404s when the category is gone', async () => {
+		state.selectQueue = [[]];
+
+		const { result } = await callAction(recordActions as ActionSource, 'setDefault');
+
+		expect(result).toMatchObject({ status: 404 });
+		expect(state.updated).toBe(0);
+	});
+
+	it('rejects a malformed route id before touching the database', async () => {
+		const { result } = await callAction(recordActions as ActionSource, 'setDefault', {}, 'nope');
+		expect(result).toMatchObject({ status: 400 });
+		expect(dbMock.transaction).not.toHaveBeenCalled();
+	});
+
+	it('409s when a concurrent promotion wins the unique index', async () => {
+		dbMock.transaction = vi.fn(async () => {
+			throw Object.assign(new Error('unique'), { cause: { code: '23505' } });
+		});
+
+		const { result } = await callAction(recordActions as ActionSource, 'setDefault');
+
+		expect(result).toMatchObject({ status: 409 });
 	});
 });
 

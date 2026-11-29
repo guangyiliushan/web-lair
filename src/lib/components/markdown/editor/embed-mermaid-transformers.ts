@@ -16,15 +16,18 @@ const MERMAID_END = new RegExp('^' + FENCE + '\\s*$');
 
 export const embedTransformer: ElementTransformer = {
 	dependencies: [EmbedNode],
-	export: (node) =>
-		$isEmbedNode(node)
-			? '![' +
-				node.getTitle() +
-				'](' +
-				node.getUrl() +
-				')' +
-				(node.getTail() ? ' {' + node.getTail() + '}' : '')
-			: null,
+	export: (node) => {
+		if (!$isEmbedNode(node)) return null;
+		if (node.getBare()) return node.getUrl();
+		return (
+			'![' +
+			node.getTitle() +
+			'](' +
+			node.getUrl() +
+			')' +
+			(node.getTail() ? ' {' + node.getTail() + '}' : '')
+		);
+	},
 	regExp: /$^/,
 	replace: () => false,
 	type: 'element'

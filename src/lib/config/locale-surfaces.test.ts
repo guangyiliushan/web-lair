@@ -11,6 +11,7 @@ describe('cookieSurfaceMatches', () => {
 			'/forgot-password/:path(.*)?',
 			'/reset-password/:path(.*)?',
 			'/verify-email/:path(.*)?',
+			'/invitation/:path(.*)?',
 			'/admin/:path(.*)?'
 		]);
 	});
@@ -45,6 +46,7 @@ describe('isLocaleFreePath', () => {
 			'/forgot-password',
 			'/reset-password',
 			'/verify-email',
+			'/invitation/abc123',
 			'/admin',
 			'/admin/posts/edit',
 			'/api/session',

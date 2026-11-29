@@ -247,13 +247,27 @@ test.describe('P3-a routing nails', () => {
 		await page.goto(`/en/posts/${SLUG_MAIN}`);
 
 		const trigger = page.getByTestId('post-ai-trigger');
+		const card = page.getByTestId('post-ai-card');
 		await expect(trigger).toBeVisible();
-		await trigger.hover();
-		await expect(page.getByTestId('post-ai-card')).toContainText('Mostly AI');
+
+		// Hover is not a stable event on this row: the meta line keeps growing
+		// while ContentPresence mounts and the translation menu hydrates, so the
+		// trigger can slide out from under the pointer and the pointerleave
+		// cancels the tooltip's open delay. A single `hover()` + assertion then
+		// waits out the full assertion timeout on a tooltip that never opened
+		// (T-02 flake). Re-issue the hover against the settled element instead of
+		// widening the retry budget: `toPass` re-runs both halves of the
+		// interaction, and the per-attempt 1s budget keeps the loop responsive.
+		await expect(async () => {
+			await trigger.hover();
+			await expect(card).toBeVisible({ timeout: 1_000 });
+			await expect(card).toContainText('Mostly AI', { timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
+
 		// The card shows the writing claim and the help detail only — do not
 		// assert a visuals row; that field is retired.
-		await expect(page.getByTestId('post-ai-card')).not.toContainText('visuals');
-		await expect(page.getByTestId('post-ai-card')).toContainText('ideas, wording');
+		await expect(card).not.toContainText('visuals');
+		await expect(card).toContainText('ideas, wording');
 	});
 
 	test('an unprefixed content URL redirects to the canonical one (307)', async ({ page }) => {

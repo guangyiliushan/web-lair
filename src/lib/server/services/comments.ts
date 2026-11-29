@@ -9,7 +9,11 @@ import { evaluateCommentModeration, recordModerationEvents } from './comment-mod
 import { getCache } from '$lib/server/cache';
 import { rateLimit, rateLimitStrict, type CacheStore } from '$lib/server/cache/store';
 import { getOption } from '$lib/server/config/options-registry';
-import { enqueueNotification, type NotificationOutboxDb } from '$lib/server/notifications/outbox';
+import {
+	enqueueNotification,
+	withdrawCommentNotification,
+	type NotificationOutboxDb
+} from '$lib/server/notifications/outbox';
 import { normalizeCountry, normalizeRegion } from '$lib/server/security/geoip';
 import { clientAddressKey, ipMatchesCidrs } from '$lib/utils/cidr';
 import { locales } from '$lib/paraglide/runtime';
@@ -111,6 +115,10 @@ function targetColumn(targetType: CommentTargetType): PgColumn {
 const commentColumns = {
 	id: comments.id,
 	text: comments.text,
+	// Page threads are per-language; NULL is the legacy/unlabelled row and
+	// reads as "any language": switching languages never
+	// hides an old comment. Post/note rows keep writing NULL.
+	lang: comments.lang,
 	author: comments.author,
 	avatar: comments.avatar,
 	state: comments.state,
@@ -136,6 +144,7 @@ const commentColumns = {
 export interface CommentRow {
 	id: string;
 	text: string;
+	lang: string | null;
 	author: string | null;
 	avatar: string | null;
 	state: string;
@@ -179,6 +188,12 @@ export interface LoadThreadsInput {
 	targetId: string;
 	/** Signed-in reader id; null for guests. */
 	viewerId: string | null;
+	/**
+	 * Page locale. Page threads are read in one language; NULL rows are
+	 * legacy/unlabelled and read as "any language". Posts/notes never pass it
+	 * (their rows stay NULL and every language version shares the thread).
+	 */
+	lang?: string | null;
 	/** Offer the per-comment country label; default off. */
 	showCountry?: boolean;
 }
@@ -219,6 +234,7 @@ export async function loadDiscussion(input: LoadDiscussionInput): Promise<Discus
 		truncated: rows.truncated,
 		viewerId: input.viewerId,
 		blocks: input.blocks,
+		lang: input.lang,
 		showCountry: input.showCountry
 	});
 }
@@ -230,7 +246,14 @@ interface ThreadRows {
 }
 
 async function fetchThreadRows(input: LoadThreadsInput): Promise<ThreadRows> {
-	const condition = visibleCommentCondition(input.targetType, input.targetId, input.viewerId);
+	const visibility = visibleCommentCondition(input.targetType, input.targetId, input.viewerId);
+	// One language filter for both phases: the roots a page renders and every
+	// reply under them. A non-NULL language never matches a different
+	// language, so a thread can never mix languages on one screen.
+	const langVisible = input.lang
+		? or(eq(comments.lang, input.lang), isNull(comments.lang))
+		: undefined;
+	const condition = langVisible ? (and(visibility, langVisible) as SQL<unknown>) : visibility;
 
 	const rootRowsFetched = await db
 		.select(commentColumns)
@@ -265,6 +288,12 @@ export interface AssemblyOptions {
 	viewerId?: string | null;
 	/** When present, segment anchors are resolved and marks are produced. */
 	blocks?: AnchorBlock[];
+	/**
+	 * Page language the body was rendered in. An anchor stamped with another
+	 * language is folded (it describes a different language version), even if
+	 * its quote happens to appear in this body.
+	 */
+	lang?: string | null;
 	/**
 	 * Render the per-comment country label. The row must ALSO carry the
 	 * commenter's own opt-in in `meta.showCountry`; region/city never render.
@@ -330,9 +359,17 @@ export function assembleDiscussion(
 			orphaned: false,
 			targetId: null
 		};
-		if (!options.blocks) return { view: { ...view, orphaned: true }, mark: null };
+		// A page body is rendered in exactly one language: an anchor authored
+		// against another language version must never be resolved against this
+		// one (identical quotes in another locale would fake a match).
+		if (options.lang && raw.lang !== options.lang) {
+			return { view: { ...view, orphaned: true, orphanReason: 'cross-language' }, mark: null };
+		}
+		if (!options.blocks)
+			return { view: { ...view, orphaned: true, orphanReason: 'changed' }, mark: null };
 		const resolved = resolveAnchor(options.blocks, raw);
-		if (!resolved) return { view: { ...view, orphaned: true }, mark: null };
+		if (!resolved)
+			return { view: { ...view, orphaned: true, orphanReason: 'changed' }, mark: null };
 		return {
 			view,
 			mark: {
@@ -660,6 +697,7 @@ export async function submitComment(input: SubmitCommentInput): Promise<SubmitCo
 				postId: comments.postId,
 				noteId: comments.noteId,
 				pageId: comments.pageId,
+				lang: comments.lang,
 				state: comments.state,
 				isDeleted: comments.isDeleted,
 				rootCommentId: comments.rootCommentId
@@ -683,6 +721,27 @@ export async function submitComment(input: SubmitCommentInput): Promise<SubmitCo
 		) {
 			return { kind: 'parent-unavailable' };
 		}
+		// Page threads are per-language: replying is only possible to a thread
+		// the current language actually renders. A parent (or its root) stamped
+		// with another language is invisible here, so a crafted parentId must
+		// answer the same as any other hidden parent.
+		if (input.targetType === 'page') {
+			const parentLang = parent.lang ?? null;
+			if (parentLang !== null && parentLang !== input.lang) {
+				return { kind: 'parent-unavailable' };
+			}
+			if (parent.rootCommentId) {
+				const [root] = await db
+					.select({ lang: comments.lang })
+					.from(comments)
+					.where(eq(comments.id, parent.rootCommentId))
+					.limit(1);
+				const rootLang = root?.lang ?? null;
+				if (!root || (rootLang !== null && rootLang !== input.lang)) {
+					return { kind: 'parent-unavailable' };
+				}
+			}
+		}
 		parentCommentId = parent.id;
 		rootCommentId = parent.rootCommentId ?? parent.id;
 	}
@@ -690,13 +749,9 @@ export async function submitComment(input: SubmitCommentInput): Promise<SubmitCo
 	// Segment anchor: authoritative re-derivation against the CURRENT
 	// body. The client supplies only ord/range/exact; hash, occurrence and the
 	// quote context are recomputed here, so a stale or forged payload cannot
-	// define them. Pages stay deferred (their single row carries all locales).
+	// define them. Pages resolve against the body of the page's own language.
 	let anchorValue: CommentAnchor | null = null;
 	if (input.anchor) {
-		if (input.targetType === 'page') {
-			warnAnchorRejected(input.targetType, input.targetId, 'pages-deferred');
-			return { kind: 'stale-anchor' };
-		}
 		// Charge the anchor-validation budget BEFORE the renderer runs: the official
 		// rate-limiter patterns check before the protected work, and this path is
 		// the only one that pays a full document render before the main window.
@@ -804,6 +859,9 @@ export async function submitComment(input: SubmitCommentInput): Promise<SubmitCo
 					author: authorName,
 					avatar: normalizeCommentAvatar(input.avatar),
 					text,
+					// Page comments carry the page language they were written
+					// on; post/note threads stay unlabelled (NULL = any).
+					lang: input.targetType === 'page' ? input.lang : null,
 					state,
 					isOwnerReply: autoApprove,
 					parentCommentId,
@@ -902,8 +960,14 @@ async function loadTargetBody(input: SubmitCommentInput, now: Date): Promise<str
 			.limit(1);
 		return row?.content ?? null;
 	}
-	// Pages: segment comments deferred - never validated here.
-	return null;
+	// Pages: the anchor is validated against the body of the request language
+	// (strict per-language serving - the same body the route renders).
+	const [row] = await db
+		.select({ content: pages.content, externalUrl: pages.externalUrl })
+		.from(pages)
+		.where(eq(pages.id, input.targetId))
+		.limit(1);
+	return row ? servablePageBody(row, input.lang) : null;
 }
 
 /* ── Reader self-service: edit / soft-delete ────────────────────────────── */
@@ -957,6 +1021,7 @@ export async function editComment(input: EditCommentInput): Promise<EditCommentR
 		.select({
 			id: comments.id,
 			text: comments.text,
+			author: comments.author,
 			state: comments.state,
 			isDeleted: comments.isDeleted,
 			readerId: comments.readerId
@@ -1028,6 +1093,29 @@ export async function editComment(input: EditCommentInput): Promise<EditCommentR
 		.returning({ id: comments.id });
 	if (updated.length === 0) return { kind: 'unavailable' }; // raced a delete or a rejection
 
+	// The pending alert embeds the old text. An edit that returns the comment
+	// to the queue must replace that summary; an edit that clears the queue
+	// (owner auto-approve / machine rejection) must withdraw it. Best-effort,
+	// like the original enqueue: a notification failure never rolls back the
+	// reader's edit.
+	try {
+		await withdrawCommentNotification(db as unknown as NotificationOutboxDb, row.id);
+		if (state === 'pending') {
+			await enqueueNotification(db as unknown as NotificationOutboxDb, {
+				eventType: 'comment.pending',
+				eventKey: `comment:${row.id}`,
+				title: 'New comment awaiting review',
+				body: `${row.author ?? 'Reader'}: ${text}`,
+				url: env.ORIGIN ? `${env.ORIGIN.replace(/\/$/, '')}/admin/comments` : null
+			});
+		}
+	} catch (error) {
+		console.warn(
+			'[comments] edited comment notification refresh failed',
+			error instanceof Error ? error.name : 'unknown'
+		);
+	}
+
 	return { kind: 'updated', state };
 }
 
@@ -1082,6 +1170,11 @@ export async function deleteComment(input: DeleteCommentInput): Promise<DeleteCo
 		)
 		.returning({ id: comments.id });
 	if (updated.length === 0) return { kind: 'unavailable' };
+
+	// A retracted comment must not stay in the owner's review inbox. Best
+	// effort by contract: the delete already landed, and the outbox helper
+	// reports its own failure instead of throwing.
+	await withdrawCommentNotification(db as unknown as NotificationOutboxDb, input.commentId);
 
 	return { kind: 'deleted' };
 }

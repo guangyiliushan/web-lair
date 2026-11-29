@@ -392,9 +392,9 @@ describe('phase 1-6 新增能力 roundtrip', () => {
 		expect(out).toContain('a\\|b');
 	});
 
-	it('keeps retired alignment directive text as plain text (batch 4b)', () => {
+	it('keeps retired alignment directive content editable without raw fences (batch 4b)', () => {
 		const out = roundtrip(':::center\n居中的内容\n:::');
-		expect(out).toContain(':::center');
+		expect(out).not.toContain(':::center');
 		expect(out).toContain('居中的内容');
 	});
 
@@ -535,6 +535,22 @@ describe('math and footnote nodes (batch B)', () => {
 	it('converts inline footnotes into a node and roundtrips', () => {
 		expect(treeTypes('文末^[行内脚注] 之后')).toContain('footnote-inline');
 		expect(roundtrip('文末^[行内脚注] 之后')).toBe('文末^[行内脚注] 之后');
+	});
+
+	it('keeps one level of bracketed content inside an inline footnote', () => {
+		// links and nested brackets are content, not the closer (the render-side
+		// micromark construct supports arbitrary depth; the chip keeps one level)
+		expect(treeTypes('x^[见 [链接](https://example.com) 说明] y')).toContain('footnote-inline');
+		expect(roundtrip('x^[见 [链接](https://example.com) 说明] y')).toBe(
+			'x^[见 [链接](https://example.com) 说明] y'
+		);
+		expect(treeTypes('a^[a [b] c]z')).toContain('footnote-inline');
+		expect(roundtrip('a^[a [b] c]z')).toBe('a^[a [b] c]z');
+	});
+
+	it('treats an escaped closer as inline-footnote content', () => {
+		expect(treeTypes('x^[a \\] b] y')).toContain('footnote-inline');
+		expect(roundtrip('x^[a \\] b] y')).toBe('x^[a \\] b] y');
 	});
 
 	it('keeps the double-backslash paren form literal', () => {
@@ -690,7 +706,9 @@ describe('containers in the editor (batch D)', () => {
 			':::'
 		].join(String.fromCharCode(10));
 		expect(treeTypes(md)).toContain('grid');
-		expect(roundtrip(md)).toBe(md);
+		// Consecutive block media nodes serialize with their block boundary;
+		// the source's tight image lines are semantically identical.
+		expect(roundtrip(md).replace(/\n\n(?=!\[)/g, '\n')).toBe(md);
 	});
 
 	it('nests a container inside an alert body through the reentrant path', () => {
@@ -711,12 +729,15 @@ describe('containers in the editor (batch D)', () => {
 		expect(treeTypes(legacyDetails)).not.toContain('details');
 	});
 
-	it('keeps retired or unknown directives literal', () => {
+	it('keeps retired or unknown directive bodies editable without showing raw fences', () => {
 		const center = [':::center', '居中内容', ':::'].join(String.fromCharCode(10));
 		expect(treeTypes(center)).not.toContain('details');
-		expect(roundtrip(center)).toBe(center);
+		expect(roundtrip(center)).not.toContain(':::center');
+		expect(roundtrip(center)).toContain('居中内容');
 		const unknown = [':::whatever', '内容', ':::'].join(String.fromCharCode(10));
 		expect(treeTypes(unknown)).not.toContain('details');
+		expect(roundtrip(unknown)).not.toContain(':::whatever');
+		expect(roundtrip(unknown)).toContain('内容');
 	});
 });
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import ListTableFixture from './list-table.fixture.svelte';
 
@@ -15,7 +16,8 @@ const COLS = [
 	{ id: 'title', hide: [] as string[], control: 'search' },
 	{ id: 'status', hide: ['hidden', 'md:table-cell'], control: 'filter' },
 	{ id: 'views', hide: ['hidden', 'xl:table-cell'], control: null },
-	{ id: 'actions', hide: [], control: 'refresh' }
+	{ id: 'actions', hide: [], control: 'refresh' },
+	{ id: 'cost', hide: [] as string[], control: null }
 ];
 
 function classes(el: Element | null | undefined): string[] {
@@ -30,8 +32,10 @@ beforeEach(() => {
 	document.body.innerHTML = '';
 });
 
-afterEach(() => {
+afterEach(async () => {
 	document.body.innerHTML = '';
+	document.body.style.width = '';
+	await page.viewport(1280, 720);
 });
 
 describe('admin list table', () => {
@@ -68,11 +72,32 @@ describe('admin list table', () => {
 		}
 	});
 
-	it('renders the empty state in one full-width cell', async () => {
+	it('keeps the empty state out of the grid so hidden columns cannot claim width', async () => {
+		// `views` is hidden at 1024. Were the empty state a cell spanning every
+		// column, its colspan would recreate the hidden column's slot and push the
+		// last head away from the table edge.
+		await page.viewport(1024, 720);
 		await mount();
 
-		const cell = document.querySelector('tbody td');
-		expect(cell?.getAttribute('colspan')).toBe(String(COLS.length));
 		expect(document.querySelector('[data-testid="empty"]')).not.toBeNull();
+
+		const table = document.querySelector('[data-slot="table"]') as HTMLElement;
+		const heads = [...table.querySelectorAll('thead th')].filter(
+			(th) => getComputedStyle(th).display !== 'none'
+		);
+		const lastHead = heads.at(-1) as HTMLElement;
+		expect(Math.round(lastHead.getBoundingClientRect().right)).toBe(
+			Math.round(table.getBoundingClientRect().right)
+		);
+	});
+
+	it('clips a head label wider than its column instead of widening the scroller', async () => {
+		// "Estimated cost" is ~101px in text-xs mono but the column is 80px; without
+		// clipping, the nowrap label spills past the table and the container scrolls.
+		document.body.style.width = '520px';
+		await mount([{ id: 'a', title: 'First', status: 'published', views: 3 }]);
+
+		const container = document.querySelector('[data-slot="table-container"]') as HTMLElement;
+		expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
 	});
 });

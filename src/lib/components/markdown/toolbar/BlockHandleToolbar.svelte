@@ -7,6 +7,10 @@
 	import type { LexicalEditor } from 'lexical';
 	import { getLexicalNearestNodeFromDOM } from '$lib/components/markdown/editor/lexical-action';
 	import {
+		CODE_EDIT_EVENT,
+		type CodeEditEventDetail
+	} from '$lib/components/markdown/editor/code-block-edit';
+	import {
 		getBlockElement,
 		insertBlockAfter,
 		turnBlockInto,
@@ -69,6 +73,7 @@
 	let top = $state(0);
 	let left = $state(0);
 	let nodeKey = $state<string | null>(null);
+	let isCodeBlock = $state(false);
 	let gripMenuOpen = $state(false);
 
 	// ── Refs (mutable, not reactive) ──
@@ -93,6 +98,7 @@
 				activeBlockElement = null;
 				visible = false;
 				nodeKey = null;
+				isCodeBlock = false;
 			}
 		}, HIDE_DELAY);
 	}
@@ -121,6 +127,7 @@
 			activeBlockElement = null;
 			visible = false;
 			nodeKey = null;
+			isCodeBlock = false;
 			return;
 		}
 
@@ -138,6 +145,7 @@
 		editor.read(() => {
 			const node = getLexicalNearestNodeFromDOM(element);
 			nodeKey = node?.getKey() ?? null;
+			isCodeBlock = node?.getType() === 'code';
 		});
 
 		visible = true;
@@ -194,6 +202,15 @@
 		deleteBlocks(editor, nodeKey);
 		visible = false;
 		nodeKey = null;
+		isCodeBlock = false;
+	}
+
+	function handleCodeSettings() {
+		if (!nodeKey) return;
+		const detail: CodeEditEventDetail = { key: nodeKey };
+		editor
+			.getRootElement()
+			?.dispatchEvent(new CustomEvent<CodeEditEventDetail>(CODE_EDIT_EVENT, { detail }));
 	}
 
 	// ── Lifecycle ──
@@ -282,6 +299,12 @@
 			<!-- ACTIONS -->
 			<DropdownMenu.Group>
 				<DropdownMenu.Label>{m.editor_actions()}</DropdownMenu.Label>
+				{#if isCodeBlock}
+					<DropdownMenu.Item onclick={handleCodeSettings}>
+						<IconCodeDots />
+						{m.editor_code_settings()}
+					</DropdownMenu.Item>
+				{/if}
 				<DropdownMenu.Item onclick={handleDuplicate}>
 					<IconCopy />
 					{m.editor_copy_block()}

@@ -3,6 +3,7 @@
 	import { page } from '$app/stores';
 	import type { ActionData, PageServerData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import * as Card from '$lib/components/ui/card';
 	import * as Field from '$lib/components/ui/field';
 	import { Input } from '$lib/components/ui/input';
@@ -21,6 +22,8 @@
 			: ''
 	);
 </script>
+
+<SeoHead title={`${m.nav_sign_in()} - Lair`} noindex />
 
 <div class="flex w-full flex-col items-center justify-center">
 	<Card.Root class="w-full max-w-md">

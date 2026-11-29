@@ -26,6 +26,18 @@ const { dbMock, state } = vi.hoisted(() => ({
 }));
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
+// The SSRF guard does a real DNS lookup; the provider fixture points at a
+// fake host, so the guard is stubbed here (its own behavior is covered by
+// ssrf-guard.test.ts). Without this, the module's real resolver fails closed
+// in a hermetic unit run and testProvider reports ok:false.
+const ssrfMocks = vi.hoisted(() => ({
+	isPrivateHost: vi.fn(() => false),
+	resolvePublicAddresses: vi.fn(async () => [{ address: '93.184.216.34', family: 4 }])
+}));
+vi.mock('$lib/server/security/ssrf-guard', () => ({
+	isPrivateHost: ssrfMocks.isPrivateHost,
+	resolvePublicAddresses: ssrfMocks.resolvePublicAddresses
+}));
 vi.mock('$lib/server/authz', () => ({
 	requireAdminRole: vi.fn(async () => {}),
 	requireOwnerRole: vi.fn(async () => {})

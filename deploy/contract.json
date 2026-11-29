@@ -399,10 +399,18 @@
 			{
 				"name": "ADMIN_SETUP_TOKEN",
 				"layer": "app",
-				"required": true,
+				"required": false,
 				"sensitive": true,
 				"lifecycle": "install",
-				"enforcedBy": "installer"
+				"enforcedBy": "optional"
+			},
+			{
+				"name": "ADMIN_SETUP_TOKEN_FILE",
+				"layer": "app",
+				"required": false,
+				"sensitive": false,
+				"lifecycle": "install",
+				"enforcedBy": "optional"
 			},
 			{
 				"name": "READY_TOKEN",

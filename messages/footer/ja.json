@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"footer_about": "について",
+	"footer_aria_label": "フッター",
+	"footer_bottom_aria": "フッター下部",
+	"footer_contact": "お問い合わせ",
+	"footer_copyright": "© {year} Powered by SvelteKit",
+	"footer_email": "メールを送る",
+	"footer_gallery": "ギャラリー",
+	"footer_guestbook": "ゲストブック",
+	"footer_monitor": "モニター",
+	"footer_more": "もっと",
+	"footer_online_visitors": "{count}人が閲覧中",
+	"footer_rss": "RSS フィード",
+	"footer_sitemap": "サイトマップ",
+	"footer_subscribe": "購読",
+	"footer_tagline": "ハングリーであれ、愚かであれ。"
+}

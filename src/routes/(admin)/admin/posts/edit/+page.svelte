@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { deserialize, enhance } from '$app/forms';
+	import { applyAction, deserialize, enhance } from '$app/forms';
 	import {
 		afterNavigate,
 		beforeNavigate,
@@ -30,6 +30,11 @@
 		type DrawerAction
 	} from '$lib/components/admin/translation-drawer.svelte';
 	import { drawerStateFor } from '$lib/utils/translation-drawer-state';
+	import {
+		buildLangCells,
+		chipDotClass as chipDotClassFor,
+		type LangCell
+	} from '$lib/utils/translation-lang-cells';
 	import { MarkdownEditor } from '$lib/components/markdown';
 	import { formatDateTime } from '$lib/utils/i18n';
 	import { editorPayload } from '$lib/utils/editor-payload';
@@ -178,7 +183,7 @@
 	);
 	// The row the drawer can open: presence is the only place that knows it, and
 	// an accept into a new language shows up there on the next refresh.
-	const drawerTargetId = $derived(translationPresence[drawerLang]?.postId ?? null);
+	const drawerTargetId = $derived(translationPresence[drawerLang]?.targetId ?? null);
 	// Only a real draft can be retranslated: a `private`/`trash` target and a
 	// published one are refused by the service, so the button must not appear.
 	const canRetranslate = $derived(translationPresence[drawerLang]?.status === 'draft');
@@ -1052,45 +1057,17 @@
 	/** Language of the group source - the one that owns the shared slug. */
 	const sourceLang = $derived(data.source?.lang ?? data.post?.lang ?? lang);
 
-	type LangCell = {
-		lang: string;
-		kind: 'current' | 'sibling' | 'missing';
-		id: string | null;
-		status: string | null;
-	};
+	const langCells = $derived.by<LangCell[]>(() =>
+		buildLangCells({
+			langs: data.langs,
+			currentLang: data.post?.lang ?? lang,
+			sourceLang,
+			presence: translationPresence,
+			current: { id: data.post?.id ?? null, status: data.post?.status ?? null }
+		})
+	);
 
-	/**
-	 * One chip per supported language. The family source always leads; the
-	 * remaining languages follow alphabetically so the bar never reorders itself
-	 * as translations are added.
-	 */
-	const langCells = $derived.by<LangCell[]>(() => {
-		const currentLang = data.post?.lang ?? lang;
-		const order = [...data.langs];
-		// A legacy row outside the option list still gets its own chip.
-		if (!order.includes(currentLang)) order.push(currentLang);
-		if (!order.includes(sourceLang)) order.push(sourceLang);
-		order.sort((a, b) => {
-			if (a === sourceLang) return -1;
-			if (b === sourceLang) return 1;
-			return a.localeCompare(b, 'en');
-		});
-		return order.map<LangCell>((l) => {
-			if (l === currentLang) {
-				return {
-					lang: l,
-					kind: 'current',
-					id: data.post?.id ?? null,
-					status: data.post?.status ?? null
-				};
-			}
-			const presence = translationPresence[l];
-			return presence
-				? { lang: l, kind: 'sibling', id: presence.postId, status: presence.status }
-				: { lang: l, kind: 'missing', id: null, status: null };
-		});
-	});
-
+	/** The chip's copy: language, role marker (source) and status. */
 	function langCellLabel(cell: LangCell): string {
 		if (cell.kind === 'missing') return `${cell.lang}·${m.admin_posts_edit_lang_missing()}`;
 		const status =
@@ -1110,15 +1087,11 @@
 
 	/** The ruler's dot reads the same state the drawer will open on. */
 	function chipDotClass(cell: LangCell): string {
-		const state = drawerStateFor({
+		return chipDotClassFor({
 			lang: cell.lang,
 			presence: translationPresence,
 			candidates: translationCandidates
 		});
-		if (state === 'failed') return 'bg-destructive';
-		if (state === 'candidate' || state === 'published') return 'bg-primary-text';
-		if (state === 'queued' || state === 'draft') return 'bg-muted-foreground/50';
-		return '';
 	}
 
 	// Writing-provenance choices - one source for the Select items and the
@@ -1171,6 +1144,63 @@
 			if (stashTimer) clearTimeout(stashTimer);
 		};
 	});
+
+	// ── Related posts ("read next") ──────────────────────────────────────
+	// The list is local until submitted: the author's order becomes the stored
+	// `position`, and saving it never runs the draft's load again (that would
+	// replay the server copy over the unsaved working copy).
+	let relatedDraft = $state<string[] | null>(null);
+	const relatedOrder = $derived(relatedDraft ?? data.related.map((row) => row.id));
+	const relatedUnselected = $derived(
+		data.relatedCandidates.filter((row) => !relatedOrder.includes(row.id))
+	);
+	const relatedById = $derived.by(() => {
+		const rows: Record<string, { id: string; title: string; lang: string; status: string }> = {};
+		for (const row of data.relatedCandidates) rows[row.id] = row;
+		// A stored pick keeps its row even when it dropped out of the candidate
+		// list (e.g. it moved to the trash after it was picked).
+		for (const row of data.related) rows[row.id] = row;
+		return rows;
+	});
+	const relatedForm = $derived(form as { relatedSaved?: boolean; relatedError?: string } | null);
+
+	// The edit route is reused when open-target / switchLang changes the post
+	// id, so `dataKey` changes without a remount. Clear the local related
+	// selection on a different post; a version bump from autosave must NOT
+	// clear it (the author may be mid-reorder).
+	let relatedOwnerId = $state(untrack(() => data.post?.id ?? 'new'));
+	$effect(() => {
+		const id = data.post?.id ?? 'new';
+		if (id === relatedOwnerId) return;
+		relatedOwnerId = id;
+		relatedDraft = null;
+	});
+
+	function toggleRelated(id: string, checked: boolean) {
+		const order = relatedOrder;
+		if (checked) {
+			if (order.includes(id) || order.length >= data.maxRelated) return;
+			relatedDraft = [...order, id];
+			return;
+		}
+		relatedDraft = order.filter((entry) => entry !== id);
+	}
+
+	function moveRelated(id: string, delta: number) {
+		const order = [...relatedOrder];
+		const index = order.indexOf(id);
+		const next = index + delta;
+		if (index < 0 || next < 0 || next >= order.length) return;
+		[order[index], order[next]] = [order[next], order[index]];
+		relatedDraft = order;
+	}
+
+	/** `applyAction` surfaces the flash; no invalidateAll (see the note above). */
+	function relatedResult() {
+		return async ({ result }: FormResultInput) => {
+			await applyAction(result);
+		};
+	}
 </script>
 
 <svelte:head>
@@ -1620,6 +1650,134 @@
 								</div>
 							{/if}
 						</Field.Field>
+
+						<!-- Related posts: the author's ordered "read next" list. Its
+						     own form - saving it never touches the draft payload. -->
+						{#if postId}
+							<Field.Field class="mt-3">
+								<h3 class="text-xs font-medium text-muted-foreground">
+									{m.admin_posts_edit_related_title()}
+								</h3>
+								<p class="mt-1 text-xs text-muted-foreground">
+									{m.admin_posts_edit_related_desc()}
+								</p>
+								{#if data.relatedCandidates.length === 0}
+									<p class="mt-2 text-sm text-muted-foreground">
+										{m.admin_posts_edit_related_empty()}
+									</p>
+								{:else}
+									<form
+										method="POST"
+										action="?/related"
+										use:enhance={relatedResult}
+										class="mt-2"
+										data-testid="post-related-form"
+									>
+										<input type="hidden" name="id" value={postId} />
+										{#each relatedOrder as id (id)}
+											<input type="hidden" name="relatedId" value={id} />
+										{/each}
+
+										{#if relatedOrder.length > 0}
+											<ol class="flex flex-col gap-1" data-testid="post-related-selected">
+												{#each relatedOrder as id, index (id)}
+													{@const entry = relatedById[id]}
+													{#if entry}
+														<li
+															class="flex items-center gap-2 rounded-md border border-border/70 bg-background/40 px-2 py-1"
+														>
+															<span class="w-4 text-center text-[11px] text-muted-foreground">
+																{index + 1}
+															</span>
+															<span class="min-w-0 flex-1 truncate text-sm">{entry.title}</span>
+															<span class="shrink-0 text-[11px] text-muted-foreground">
+																{entry.lang} · {entry.status}
+															</span>
+															<Button
+																type="button"
+																size="icon-sm"
+																variant="ghost"
+																disabled={index === 0}
+																onclick={() => moveRelated(id, -1)}
+																aria-label={m.admin_posts_edit_related_up()}
+																title={m.admin_posts_edit_related_up()}
+															>
+																<IconChevronUp class="size-3.5" />
+															</Button>
+															<Button
+																type="button"
+																size="icon-sm"
+																variant="ghost"
+																disabled={index === relatedOrder.length - 1}
+																onclick={() => moveRelated(id, 1)}
+																aria-label={m.admin_posts_edit_related_down()}
+																title={m.admin_posts_edit_related_down()}
+															>
+																<IconChevronDown class="size-3.5" />
+															</Button>
+															<Button
+																type="button"
+																size="icon-sm"
+																variant="ghost"
+																onclick={() => toggleRelated(id, false)}
+																aria-label={m.admin_posts_edit_related_remove()}
+																title={m.admin_posts_edit_related_remove()}
+															>
+																<IconX class="size-3.5" />
+															</Button>
+														</li>
+													{/if}
+												{/each}
+											</ol>
+										{/if}
+
+										{#if relatedUnselected.length > 0}
+											<div
+												class="mt-2 flex flex-col gap-0.5 border-t border-border/60 pt-2"
+												data-testid="post-related-candidates"
+											>
+												{#each relatedUnselected as candidate (candidate.id)}
+													<label
+														class="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 text-sm hover:bg-muted/40"
+													>
+														<input
+															type="checkbox"
+															class="size-3.5"
+															disabled={relatedOrder.length >= data.maxRelated}
+															onchange={(event) =>
+																toggleRelated(candidate.id, event.currentTarget.checked)}
+														/>
+														<span class="min-w-0 flex-1 truncate">{candidate.title}</span>
+														<span class="shrink-0 text-[11px] text-muted-foreground">
+															{candidate.lang} · {candidate.status}
+														</span>
+													</label>
+												{/each}
+											</div>
+										{/if}
+
+										<div class="mt-2 flex flex-wrap items-center gap-2">
+											<Button type="submit" size="sm" variant="outline">
+												{m.admin_posts_edit_related_save()}
+											</Button>
+											<span class="text-[11px] text-muted-foreground">
+												{m.admin_posts_edit_related_limit({ count: data.maxRelated })}
+											</span>
+											{#if relatedForm?.relatedSaved}
+												<span class="text-[11px] text-emerald-600 dark:text-emerald-400">
+													{m.admin_posts_edit_related_saved()}
+												</span>
+											{/if}
+											{#if relatedForm?.relatedError}
+												<span role="alert" class="text-[11px] text-destructive">
+													{relatedForm.relatedError}
+												</span>
+											{/if}
+										</div>
+									</form>
+								{/if}
+							</Field.Field>
+						{/if}
 
 						<!-- Inline category creation -->
 						{#if categoryFormOpen}

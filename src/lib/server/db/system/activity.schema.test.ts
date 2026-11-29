@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NOTIFICATION_EVENT_TYPES } from '../../notifications/events';
+import { readSchemaSql } from '$lib/server/db/migration-folders';
 
 /**
  * Producer teeth for `activities_event_check`: the CHECK admits exactly one dot, so a violating
@@ -11,10 +11,9 @@ import { NOTIFICATION_EVENT_TYPES } from '../../notifications/events';
  * in the baseline; scope is quoted literals only, and template literals or imported constants are
  * NOT visible here - the durable fix is typing `ActivityInput.event`.
  */
-const BASELINE = readFileSync(
-	fileURLToPath(new URL('../../../../../drizzle/0000_baseline.sql', import.meta.url)),
-	'utf8'
-);
+// The whole append-built schema: the newest folder holds only its own
+// addition, so the baseline CHECK is invisible through latestMigrationFolder.
+const BASELINE = readSchemaSql();
 
 const CHECK_PATTERN = String.raw`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`;
 
@@ -23,7 +22,7 @@ function eventCheckLiteral(): string {
 	const line = BASELINE.split('\n').find((line) =>
 		line.includes('CONSTRAINT "activities_event_check" CHECK')
 	);
-	if (!line) throw new Error('activities_event_check not found in drizzle/0000_baseline.sql');
+	if (!line) throw new Error('activities_event_check not found in the migration folders');
 	const literal = line.match(/~\s*'([^']+)'/)?.[1];
 	if (!literal) throw new Error('activities_event_check has no `~` pattern to pin');
 	return literal;

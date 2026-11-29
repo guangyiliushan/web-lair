@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
@@ -29,6 +30,7 @@
 	let { data, form }: { data: PageData; form: { error?: string } | null } = $props();
 
 	let formEl = $state<HTMLFormElement | null>(null);
+	let defaultFormEl = $state<HTMLFormElement | null>(null);
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let confirmOpen = $state(false);
 	let moveOpen = $state(false);
@@ -73,7 +75,19 @@
 	}
 
 	const headerActions = useAdminHeaderActionRegistry();
-	$effect(() => headerActions?.register('categories:delete', () => (confirmOpen = true)));
+	$effect(() => {
+		const unregisterDefault = headerActions?.register('categories:setDefault', () =>
+			defaultFormEl?.requestSubmit()
+		);
+		const unregisterDelete = headerActions?.register(
+			'categories:delete',
+			() => (confirmOpen = true)
+		);
+		return () => {
+			unregisterDefault?.();
+			unregisterDelete?.();
+		};
+	});
 
 	// The source locale is locked after creation, so it is rendered as a static
 	// marker (no fake select) and its field is the plain `name` input.
@@ -145,6 +159,18 @@
 		};
 	};
 </script>
+
+<SeoHead title={`${data.category.name} - Lair Admin`} noindex />
+
+<!-- Header action trigger: `load` can only hand out action ids, so the page
+     keeps the form that actually posts the promotion. -->
+<form
+	bind:this={defaultFormEl}
+	method="POST"
+	action="?/setDefault"
+	use:enhance
+	class="hidden"
+></form>
 
 <div class="@container/detail flex min-h-0 flex-1 flex-col">
 	<!-- Panel heading: focus lands here on open (a11y contract). -->

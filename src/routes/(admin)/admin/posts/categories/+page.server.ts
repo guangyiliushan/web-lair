@@ -1,8 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { db } from '$lib/server/db';
 import { requireAdminRole } from '$lib/server/authz';
-import { categories } from '$lib/server/db/content';
 import { pgErrorCode } from '$lib/server/db/pg-error';
+import { insertCategory } from '$lib/server/services/categories';
 import { isValidTaxonomySlug, TAXONOMY_LOCALES } from '$lib/server/services/taxonomy';
 import type { Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
@@ -28,10 +27,7 @@ export const actions: Actions = {
 
 		let created: { id: string };
 		try {
-			[created] = await db
-				.insert(categories)
-				.values({ name, slug, sourceLang })
-				.returning({ id: categories.id });
+			created = await insertCategory({ name, slug, sourceLang });
 		} catch (error) {
 			if (pgErrorCode(error) !== '23505') throw error;
 			return fail(409, { error: m.admin_categories_err_duplicate() });

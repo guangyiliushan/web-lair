@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { setLocale } from '$lib/paraglide/runtime';
+	import { SeoHead } from '$lib/components/seo';
 </script>
+
+<SeoHead title="Paraglide demo" noindex />
 
 <div>
 	<button onclick={() => setLocale('en')}>en</button>

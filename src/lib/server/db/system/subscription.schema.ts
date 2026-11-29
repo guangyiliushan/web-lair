@@ -37,6 +37,16 @@ export const subscriptions = pgTable(
 		 * column was dropped once the derived-token path landed.
 		 */
 		tokenHash: text('token_hash').notNull(),
+		/**
+		 * Stable opt-out credential (F-05): nonce + lookup hash of a token
+		 * derived under its own label. Issued once per address and never
+		 * rotated by a resend, so an opt-out link keeps working after the
+		 * confirmation token rotates (or after a re-subscription). Nullable
+		 * because rows created before the column existed have none; such rows
+		 * still accept the confirmation token for unsubscribe.
+		 */
+		unsubscribeNonce: text('unsubscribe_nonce'),
+		unsubscribeHash: text('unsubscribe_hash'),
 		verifiedAt: timestamp('verified_at', { withTimezone: true }),
 		unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true })
 	},
@@ -44,6 +54,9 @@ export const subscriptions = pgTable(
 		uniqueIndex('subscriptions_email_uniq').on(table.email),
 		uniqueIndex('subscriptions_token_nonce_uniq').on(table.tokenNonce),
 		uniqueIndex('subscriptions_token_hash_uniq').on(table.tokenHash),
+		// Multiple NULLs are allowed by a plain unique index, so legacy rows
+		// coexist; a real hash still cannot repeat.
+		uniqueIndex('subscriptions_unsubscribe_hash_uniq').on(table.unsubscribeHash),
 		check('subscriptions_token_nonce_len_check', sql`char_length(${table.tokenNonce}) = 43`),
 		check(
 			'subscriptions_status_check',

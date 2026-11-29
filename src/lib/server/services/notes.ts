@@ -2,16 +2,16 @@ import { and, count, desc, eq, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { notes, topics, type LocalizedText } from '$lib/server/db/content';
 import { getOption } from '$lib/server/config/options-registry';
-import { firstImageFromMarkdown, plainTextExcerpt } from '$lib/utils/excerpt';
+import { firstImageFromMarkdown, isSafeCoverUrl, plainTextExcerpt } from '$lib/utils/excerpt';
 import { noteDateLabel } from '$lib/utils/note-date';
 import { NOTE_PAGE_SIZE } from '$lib/utils/note-meta';
 import { visibleNoteCondition } from './note-visibility';
 import { resolveTaxonomyName } from './taxonomy';
 
-// Public notes read side. Notes are diary entries: list cards derive
-// their summary and cover from the body, gated rows only ever expose the
-// title + lock, and the belongs-to date is derived per note (`tz`, falling
-// back to `site.timezone`).
+// Public notes read side. Notes are diary entries: list cards use the
+// explicit cover column, falling back to the body's first image, and gated
+// rows only ever expose the title + lock; the belongs-to date is derived per
+// note (`tz`, falling back to `site.timezone`).
 
 /** Belongs-to date: `(published_at at time zone coalesce(tz, $site))::date`. */
 function belongsToExpr(siteTz: string): SQL<unknown> {
@@ -27,7 +27,7 @@ export interface NoteCard {
 	pinned: boolean;
 	/** Derived prose excerpt; null for password-gated rows (never leaked). */
 	excerpt: string | null;
-	/** First body image URL; null for password-gated rows. */
+	/** Explicit cover column, else the body's first image; null for password-gated rows. */
 	image: string | null;
 }
 
@@ -39,16 +39,21 @@ export interface NoteCardSource {
 	content: string | null;
 	passwordHash: string | null;
 	pinAt: Date | null;
+	/** Explicit cover column; null falls back to the body's first image. */
+	coverImage?: string | null;
 }
 
 /**
  * Pure card projection (exported for tests): the single place that decides
  * what a locked row may expose. Gated rows must never ship derived content -
- * the excerpt/cover are body text and would leak the diary.
+ * the excerpt/cover are body text and would leak the diary. The explicit
+ * cover column wins; the body's first image stays the fallback so notes
+ * published before the column existed keep their thumbnails.
  */
 export function toNoteCard(row: NoteCardSource): NoteCard | null {
 	if (!row.publishedAt) return null;
 	const locked = row.passwordHash !== null;
+	const cover = row.coverImage && isSafeCoverUrl(row.coverImage) ? row.coverImage : null;
 	return {
 		slug: row.slug,
 		title: row.title,
@@ -57,7 +62,7 @@ export function toNoteCard(row: NoteCardSource): NoteCard | null {
 		locked,
 		pinned: row.pinAt !== null,
 		excerpt: locked ? null : plainTextExcerpt(row.content ?? ''),
-		image: locked ? null : firstImageFromMarkdown(row.content ?? '')
+		image: locked ? null : (cover ?? firstImageFromMarkdown(row.content ?? ''))
 	};
 }
 
@@ -171,6 +176,7 @@ export async function listNotes(query: NotesListQuery): Promise<NotesListResult>
 				publishedAt: notes.publishedAt,
 				tz: notes.tz,
 				content: notes.content,
+				coverImage: notes.coverImage,
 				passwordHash: notes.passwordHash,
 				pinAt: notes.pinAt
 			})
@@ -306,6 +312,9 @@ export interface NoteDetailRow {
 	lang: string;
 	tz: string | null;
 	mood: string | null;
+	/** Explicit hero image; null when unset or withheld by the gate. */
+	coverImage: string | null;
+	coverAlt: string | null;
 	/** Emotion tokens from `meta.emotions` (closed Apple vocabulary). */
 	emotions: string[] | null;
 	weatherCode: number | null;
@@ -338,6 +347,8 @@ export async function findVisibleNote(
 			lang: notes.lang,
 			tz: notes.tz,
 			mood: notes.mood,
+			coverImage: notes.coverImage,
+			coverAlt: notes.coverAlt,
 			weatherCode: notes.weatherCode,
 			temperatureC: notes.temperatureC,
 			coordinates: notes.coordinates,
@@ -362,9 +373,10 @@ export async function findVisibleNote(
 
 	const locked = row.passwordHash !== null;
 	// Locked rows ship the public shell only (title/slug/topic/dates): the
-	// body AND the diary metadata (mood/weather/location/emotions/tz) are
-	// withheld until a verified unlock - SSR page data is visible in the
+	// body AND the diary metadata (mood/weather/location/emotions/tz/cover)
+	// are withheld until a verified unlock - SSR page data is visible in the
 	// HTML source, so "hidden by the UI" would not be hidden at all.
+	const cover = row.coverImage && isSafeCoverUrl(row.coverImage) ? row.coverImage : null;
 	return {
 		id: row.id,
 		nid: row.nid,
@@ -374,6 +386,8 @@ export async function findVisibleNote(
 		lang: row.lang,
 		tz: locked ? null : row.tz,
 		mood: locked ? null : row.mood,
+		coverImage: locked ? null : cover,
+		coverAlt: locked ? null : row.coverAlt,
 		emotions: locked ? null : (row.meta?.emotions ?? null),
 		weatherCode: locked ? null : row.weatherCode,
 		temperatureC: locked ? null : row.temperatureC,
@@ -426,6 +440,8 @@ export interface NoteUnlockedMeta {
 	temperatureC: string | null;
 	coordinates: { latitude: number; longitude: number } | null;
 	location: string | null;
+	coverImage: string | null;
+	coverAlt: string | null;
 }
 
 export async function getNoteMeta(noteId: string): Promise<NoteUnlockedMeta | null> {
@@ -437,7 +453,9 @@ export async function getNoteMeta(noteId: string): Promise<NoteUnlockedMeta | nu
 			weatherCode: notes.weatherCode,
 			temperatureC: notes.temperatureC,
 			coordinates: notes.coordinates,
-			location: notes.location
+			location: notes.location,
+			coverImage: notes.coverImage,
+			coverAlt: notes.coverAlt
 		})
 		.from(notes)
 		.where(eq(notes.id, noteId))
@@ -450,7 +468,9 @@ export async function getNoteMeta(noteId: string): Promise<NoteUnlockedMeta | nu
 		weatherCode: row.weatherCode,
 		temperatureC: row.temperatureC,
 		coordinates: row.coordinates,
-		location: row.location
+		location: row.location,
+		coverImage: row.coverImage && isSafeCoverUrl(row.coverImage) ? row.coverImage : null,
+		coverAlt: row.coverAlt
 	};
 }
 
@@ -478,15 +498,26 @@ export async function listVisibleNoteLanguages(
 	return rows.map((row) => row.lang);
 }
 
-/** Visible versions of one translation group (hreflang alternates). */
+/** Visible versions of one translation group (hreflang + language switcher). */
 export async function listVisibleGroupVersions(
 	translationGroup: string,
 	now: Date = new Date()
-): Promise<Array<{ lang: string; slug: string }>> {
-	return db
-		.select({ lang: notes.lang, slug: notes.slug })
+): Promise<Array<{ id: string; lang: string; slug: string; isSource: boolean }>> {
+	const rows = await db
+		.select({
+			id: notes.id,
+			lang: notes.lang,
+			slug: notes.slug,
+			translatedFromNoteId: notes.translatedFromNoteId
+		})
 		.from(notes)
 		.where(and(eq(notes.translationGroup, translationGroup), visibleNoteCondition(now)));
+	return rows.map((row) => ({
+		id: row.id,
+		lang: row.lang,
+		slug: row.slug,
+		isSource: row.translatedFromNoteId === null
+	}));
 }
 
 export interface NoteSummary {

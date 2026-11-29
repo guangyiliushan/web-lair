@@ -13,8 +13,8 @@ import { warnOnce } from './plugin-warnings';
  * `## Some heading {#custom-id}` (ATX tail, whitespace before `{`, valid id chars) sets the
  * custom id and keeps the heading text clean; otherwise the id is the auto slug — NFKC →
  * strip punctuation → whitespace runs to `-`, duplicates getting `-2`, `-3`, …
- * Every heading gets an anchor link `#` (href percent-encoded) as its first child, so the
- * anchor stays reachable without JavaScript.
+ * Every heading gets an anchor link `#` (href percent-encoded) as its last child, so the
+ * anchor follows the heading text and stays reachable without JavaScript.
  */
 
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -96,7 +96,7 @@ export const rehypeHeadingAnchors: Plugin<[], HastRoot> = () => {
 			// stays addressable.
 			const id = uniqueId(customId ?? (slugifyHeading(textContent(node)) || 'section'), used);
 			node.properties = { ...node.properties, id };
-			node.children.unshift({
+			node.children.push({
 				type: 'element',
 				tagName: 'a',
 				properties: {

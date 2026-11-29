@@ -55,6 +55,19 @@ export function sidecarPath(dir: string, name: string): string {
 }
 
 /**
+ * Names that collide with static children of `/admin/maintenance`. A static
+ * segment wins over `[name]`, so a job called `runs` would render the ledger
+ * instead of its editor and its edit link would open the wrong page. The save
+ * gate rejects these names and the FS scan ignores hand-placed files with
+ * them (a legacy leftover must not surface a card that cannot be edited).
+ */
+export const ADMIN_RESERVED_JOB_NAMES = ['new', 'runs', 'audit'] as const;
+
+export function isAdminReservedJobName(name: string): boolean {
+	return (ADMIN_RESERVED_JOB_NAMES as readonly string[]).includes(name);
+}
+
+/**
  * Map a user-layer file name back to its job name: a file matching a
  * registered builtin's module name is that builtin's fork; anything else is
  * a user-only job named after its stem. Returns null for files
@@ -62,16 +75,15 @@ export function sidecarPath(dir: string, name: string): string {
  */
 export function jobNameForUserFile(fileName: string): string | null {
 	if (!USER_JOB_FILE_RE.test(fileName)) return null;
-	// `new` is reserved by the admin create route: a
-	// hand-placed new.ts must be ignored everywhere rather than surface a
-	// card whose edit link opens the create page (and whose delete path does
-	// not exist). `checkJobName` blocks creating the name through the UI.
-	if (fileName === 'new.ts') return null;
 	for (const candidate of Object.keys(JOBS)) {
 		if (builtinModuleFile(candidate) === fileName) return candidate;
 	}
-	const name = fileName.slice(0, -'.ts'.length);
-	return isSafeJobName(name) ? name : null;
+	const stem = fileName.slice(0, -'.ts'.length);
+	// Reserved admin-route names: a hand-placed `new.ts` / `runs.ts` must be
+	// ignored everywhere rather than surface a card whose edit link opens the
+	// create or ledger page (and whose delete path does not exist).
+	if (isAdminReservedJobName(stem)) return null;
+	return isSafeJobName(stem) ? stem : null;
 }
 
 /**

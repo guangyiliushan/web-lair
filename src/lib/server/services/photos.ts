@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { fileReferences, slugTrackers } from '$lib/server/db/system';
 import { files, photoTags, photos, tags, type LocalizedText } from '$lib/server/db/content';
+import type { FileAiOrigin, FileProvenance } from '$lib/server/db/content/file.schema';
 import { getOption } from '$lib/server/config/options-registry';
 import { pgErrorCode } from '$lib/server/db/pg-error';
 import { extractPhotoMetadata } from '$lib/server/media/exif';
@@ -486,6 +487,7 @@ export interface AdminPhotoRow {
 	height: number | null;
 	thumbhash: string | null;
 	palette: unknown;
+	provenance: FileProvenance | null;
 	refCount: number;
 	latitude: string | null;
 	longitude: string | null;
@@ -534,6 +536,7 @@ export async function listAdminPhotos(
 			height: files.height,
 			thumbhash: files.thumbhash,
 			palette: files.palette,
+			provenance: files.provenance,
 			refCount: REF_COUNT_SQL,
 			latitude: photos.latitude,
 			longitude: photos.longitude
@@ -564,7 +567,11 @@ export async function listAdminPhotos(
 		list.push({ id: row.id, name: row.name, slug: row.slug });
 		byPhoto.set(row.photoId, list);
 	}
-	return rows.map((row) => ({ ...row, tags: byPhoto.get(row.id) ?? [] }));
+	return rows.map((row) => ({
+		...row,
+		provenance: row.provenance ?? null,
+		tags: byPhoto.get(row.id) ?? []
+	}));
 }
 
 /** Tag options for the admin filter bar and the batch tag op. */
@@ -606,6 +613,8 @@ export interface PublicPhotoDetail {
 	thumbhash: string | null;
 	palette: unknown;
 	tags: TagChip[];
+	/** Declared AI origin, when the asset metadata carries one. */
+	aiOrigin?: FileAiOrigin | null;
 }
 
 const DETAIL_FIELDS = {
@@ -632,7 +641,8 @@ const DETAIL_FIELDS = {
 	width: files.width,
 	height: files.height,
 	thumbhash: files.thumbhash,
-	palette: files.palette
+	palette: files.palette,
+	provenance: files.provenance
 } as const;
 
 /**
@@ -675,9 +685,12 @@ async function loadVisibleDetail(
 	// coordinates and the whole `exif` blob (which carries GPS keys) used to
 	// ride the SSR/hydration payload of the detail page. Coordinates fuzz to
 	// 2dp (~1km, same rule as list/map); altitude rounds to whole metres;
-	// `exif` is not part of the public face at all.
+	// `exif` is not part of the public face at all. Only the declared AI
+	// origin crosses the boundary — the rest of provenance is internal.
+	const { provenance, ...publicRow } = row;
 	return {
-		...row,
+		...publicRow,
+		aiOrigin: provenance?.aiOrigin ?? null,
 		latitude: fuzzCoordinate(row.latitude),
 		longitude: fuzzCoordinate(row.longitude),
 		altitudeM: roundPublicAltitude(row.altitudeM),

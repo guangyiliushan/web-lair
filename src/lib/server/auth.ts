@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth/minimal';
 import { createAuthMiddleware } from 'better-auth/api';
-import { drizzleAdapter } from '@better-auth/drizzle-adapter';
+import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { passkey } from '@better-auth/passkey';
 import {
@@ -27,17 +27,16 @@ import { enforceSessionLimit } from '$lib/server/auth/sessions';
 import { getSiteOrganizationId } from '$lib/server/auth/site-organization';
 import { env } from '$env/dynamic/private';
 import { getRequestEvent } from '$app/server';
-import { db } from '$lib/server/db';
+import { authDb, db } from '$lib/server/db';
+import * as authSchema from '$lib/server/db/auth.schema';
 import { verification } from '$lib/server/db/auth.schema';
 import { userProfiles } from '$lib/server/db/account/user-profile.schema';
 import { and, eq, like } from 'drizzle-orm';
 import { sendMailOrDevLog } from '$lib/server/mail/transport';
-import {
-	isMailLang,
-	resetPasswordMail,
-	type MailLang,
-	verifyEmailMail
-} from '$lib/server/mail/templates';
+import { siteMailLang } from '$lib/server/mail/language';
+import { resetPasswordMail, verifyEmailMail } from '$lib/server/mail/templates';
+import { INVITATION_TTL_SECONDS } from '$lib/server/invitations/constants';
+import { sendInvitationMail } from '$lib/server/invitations/mail';
 
 function deriveRpId(origin: string): string {
 	try {
@@ -58,20 +57,6 @@ function generateSlug(name: string): string {
 	);
 }
 
-/**
- * Auth mail language: the site default (options `site.default_lang`), read
- * lazily so a missing options table cannot break sign-in. Falls back to English.
- */
-async function siteMailLang(): Promise<MailLang> {
-	try {
-		const { getOption } = await import('$lib/server/config/options-registry');
-		const lang = await getOption('site.default_lang');
-		return typeof lang === 'string' && isMailLang(lang) ? lang : 'en';
-	} catch {
-		return 'en';
-	}
-}
-
 let warnedAboutMissingSiteOrganization = false;
 
 /** One-off note: before /admin/setup has run there simply is no organization. */
@@ -86,7 +71,7 @@ function warnMissingSiteOrganizationOnce() {
 export const auth = betterAuth({
 	baseURL: env.ORIGIN,
 	secret: env.BETTER_AUTH_SECRET,
-	database: drizzleAdapter(db, { provider: 'pg' }),
+	database: drizzleAdapter(authDb, { provider: 'pg', schema: authSchema }),
 
 	// Official option, data format only.
 	// New OAuth access/refresh tokens are written as `$ba$<key-version>$<hex>`
@@ -300,21 +285,42 @@ export const auth = betterAuth({
 			creatorRole: 'owner',
 			allowUserToCreateOrganization: false,
 			requireEmailVerificationOnInvitation: true,
+			// Better-auth's default is already 48 h, but a library default is not
+			// a promise we can mail: the same constant feeds the invitation copy
+			// and the admin UI, so the three can never disagree.
+			invitationExpiresIn: INVITATION_TTL_SECONDS,
 			// The site owns exactly one organization and nothing can recreate it:
 			// keep the destructive endpoint closed (the matching statements are
 			// also stripped from the org roles in permissions.ts).
 			disableOrganizationDeletion: true,
-			// No mailer yet: invitations are bypassed with
-			// auth.api.addMember; if the plugin's invite endpoint is ever hit the
-			// invitation row still lands in the DB, so log enough to trace it.
-			sendInvitationEmail: async ({ email, id, organization }) => {
-				console.warn(
-					`[org-invite] invitation ${id} for ${email} (org ${organization.id}) was not sent: no mailer configured`
-				);
+			// Invitation mail rides the transactional transport (dev prints, prod
+			// fails loud at the transport layer). better-auth runs this hook inside
+			// `runInBackgroundOrAwait`, which logs and swallows — the invitation
+			// row is committed regardless, so a failed send is reported here with
+			// its id and recovered from the admin "resend" action.
+			sendInvitationEmail: async ({ email, id, organization, role, inviter }, request) => {
+				try {
+					await sendInvitationMail({
+						id,
+						email,
+						role: (role ?? 'member').split(',')[0]?.trim() || 'member',
+						organizationName: organization.name,
+						inviterName: inviter?.user?.name?.trim() || 'Web Lair',
+						// Configured ORIGIN wins inside sendInvitationMail; the request
+						// origin covers dev, where ORIGIN is empty.
+						origin: request ? new URL(request.url).origin : undefined
+					});
+				} catch (error) {
+					console.error('[org-invite] invitation mail failed', {
+						invitationId: id,
+						domain: email.split('@')[1] ?? '?',
+						error: error instanceof Error ? error.message : String(error)
+					});
+				}
 			}
 		}),
 		passkey({
-			rpID: deriveRpId(env.ORIGIN),
+			rpID: deriveRpId(env.ORIGIN ?? ''),
 			rpName: 'Web Lair',
 			origin: env.ORIGIN
 		}),

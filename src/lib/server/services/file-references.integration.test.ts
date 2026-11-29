@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import * as schema from '$lib/server/db/schema';
 import { syncFileReferences } from './file-references';
 
 /**
@@ -23,8 +22,8 @@ describe.skipIf(!url)('reference lifecycle on a scratch database (3b2)', () => {
 	// back to localhost when the env var was missing).
 	let sqlA: ReturnType<typeof postgres>;
 	let sqlB: ReturnType<typeof postgres>;
-	let dbA: ReturnType<typeof drizzle<typeof schema>>;
-	let dbB: ReturnType<typeof drizzle<typeof schema>>;
+	let dbA: ReturnType<typeof drizzle>;
+	let dbB: ReturnType<typeof drizzle>;
 
 	async function cleanup() {
 		await sqlA`delete from file_references where file_id in (select id from files where file_name like 'refs-integ-%')`;
@@ -51,8 +50,8 @@ describe.skipIf(!url)('reference lifecycle on a scratch database (3b2)', () => {
 	beforeAll(async () => {
 		sqlA = postgres(url!, { max: 2 });
 		sqlB = postgres(url!, { max: 2 });
-		dbA = drizzle(sqlA, { schema });
-		dbB = drizzle(sqlB, { schema });
+		dbA = drizzle({ client: sqlA });
+		dbB = drizzle({ client: sqlB });
 		await cleanup();
 		await seedFiles([K1, K2, K3, K4]);
 	});

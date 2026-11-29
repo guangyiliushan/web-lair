@@ -21,12 +21,12 @@ export interface EnqueueResult {
  * also covers a blocker that just became `running`. The watermark is never touched here.
  * Callers using the user layer resolve and pass the definition (`resolveJobDefinition`); without one the
  * registry is consulted, keeping the contract for builtin-only callers.
- * Generic over the schema on purpose: the admin surface's `drizzle(client, { schema })` handle is not
+ * Generic over the schema on purpose: the admin surface's `drizzle({ client: client })` handle is not
  * assignable to the schema-less type the drain uses (the `fullSchema` property makes the generic
  * invariant), so the schema flows in as a type parameter, not a call-site cast.
  */
-export async function enqueueJob<TSchema extends Record<string, unknown>>(
-	db: PostgresJsDatabase<TSchema>,
+export async function enqueueJob(
+	db: PostgresJsDatabase,
 	job: string,
 	trigger: Extract<JobTrigger, 'manual' | 'cli'> = 'manual',
 	definition?: JobDefinition

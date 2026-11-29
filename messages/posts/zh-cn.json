@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"posts_back_to_top": "回到顶部",
+	"posts_browse": "浏览",
+	"posts_categories_empty": "暂无分类。",
+	"posts_categories_title": "分类",
+	"posts_category_articles": "篇文章",
+	"posts_category_heading": "分类",
+	"posts_category_since": "始于 {year}",
+	"posts_category_tags": "此分类下的标签",
+	"posts_tag_all": "← 全部标签",
+	"posts_tag_empty": "该标签下还没有此语言的文章。",
+	"posts_tag_entries": "条目",
+	"posts_tag_entry": "条目",
+	"posts_tag_heading": "标签",
+	"posts_tags_empty": "暂无标签。",
+	"posts_tags_title": "标签"
+}

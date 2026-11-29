@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BASE_LOCALE, LOCALES, readLocaleMessages, type MessageValue } from './messages-files';
 
 /**
  * Guard over the paraglide message contract. These tests scan the repo state
@@ -9,7 +10,6 @@ import { fileURLToPath } from 'node:url';
  * (`m.some_key is not a function`) or rendering an "undefined" placeholder.
  */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const MESSAGES_DIR = join(ROOT, 'messages');
 const PARAGLIDE_OUT = join(ROOT, 'src', 'lib', 'paraglide');
 // Bare `paraglide-js compile` defaults here; generated output too (walk skip).
 const PARAGLIDE_CLI_OUT = join(ROOT, 'src', 'paraglide');
@@ -24,22 +24,6 @@ const SKIP_DIRS = new Set(['node_modules', '.svelte-kit']);
 // provided-key scan reads object literals only and flags spreads as missing
 // placeholders, so avoid spreading into m.*() calls in source.
 const SHADOWED_M_PATTERN = /\b(?:const|let|var|function)\s+m\b|\bimport[\s\S]*?\bas\s+m\b/;
-
-const settings = JSON.parse(
-	readFileSync(join(ROOT, 'project.inlang', 'settings.json'), 'utf8')
-) as {
-	baseLocale: string;
-	locales: string[];
-};
-const LOCALES = settings.locales;
-const BASE_LOCALE = settings.baseLocale;
-
-/** A message value: a flat string, or an inlang variant array (pluralized). */
-type MessageValue = string | Array<{ match: Record<string, string> }>;
-
-function readLocaleMessages(locale: string): Record<string, MessageValue> {
-	return JSON.parse(readFileSync(join(MESSAGES_DIR, `${locale}.json`), 'utf8'));
-}
 
 /** Every renderable text of a message (a flat value has exactly one). */
 function extractTexts(value: MessageValue): string[] {

@@ -26,6 +26,7 @@ vi.mock('./translation-presence', () => ({ hasUsableTranslation: vi.fn(async () 
 vi.mock('./post-drafts', () => ({ isPlaceholderSlug: () => false, tempSlug: () => 'temp-slug' }));
 vi.mock('./file-references', () => ({
 	keysFromContent: () => [],
+	keysFromContentWithMedia: () => [],
 	syncFileReferences: vi.fn(async () => {})
 }));
 

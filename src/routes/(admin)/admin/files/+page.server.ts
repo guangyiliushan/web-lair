@@ -18,6 +18,7 @@ import { createPhotoFromFile } from '$lib/server/services/photos';
 import { MAX_BATCH_COUNT, MAX_UPLOAD_BYTES } from '$lib/server/media/sniff';
 import { getCache } from '$lib/server/cache';
 import { rateLimitStrict } from '$lib/server/cache/store';
+import { readUploadBodies } from '$lib/server/storage/upload-bodies';
 import { requestAddress } from '$lib/server/security/request-address';
 import { clientAddressKey } from '$lib/utils/cidr';
 import type { PageServerLoad, Actions } from './$types';
@@ -123,14 +124,15 @@ export const actions: Actions = {
 		}
 
 		try {
+			// Bounded reads: at most two bodies are copied at a time, so a full
+			// batch peaks at 2 x MAX_UPLOAD_BYTES instead of once per file.
+			const bodies = await readUploadBodies(uploads);
 			const results = await uploadFiles(
-				await Promise.all(
-					uploads.map(async (file) => ({
-						fileName: file.name,
-						bytes: new Uint8Array(await file.arrayBuffer()),
-						uploadedBy: locals.user?.id ?? null
-					}))
-				)
+				bodies.map((body) => ({
+					...body,
+					uploadedBy: locals.user?.id ?? null,
+					provenance: { source: 'upload' as const, actorId: locals.user?.id ?? null }
+				}))
 			);
 			return { uploadResults: results };
 		} catch (error) {

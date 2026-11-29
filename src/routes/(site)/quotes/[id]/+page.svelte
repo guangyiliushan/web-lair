@@ -9,11 +9,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<svelte:head>
-	<title>{data.title}</title>
-</svelte:head>
-
-<SeoHead path={`/quotes/${data.row.id}`} />
+<SeoHead path={`/quotes/${data.row.id}`} title={data.title} />
 
 <article class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<a

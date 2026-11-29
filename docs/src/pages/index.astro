@@ -1,0 +1,19 @@
+---
+// Static entry point: every locale lives under an explicit prefix.
+const target = '/en/';
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web Lair Docs</title>
+    <meta http-equiv="refresh" content={`0;url=${target}`} />
+    <link rel="canonical" href={target} />
+  </head>
+  <body>
+    <p><a href={target}>Continue to the English documentation</a> · <a href="/zh-cn/">转到中文文档</a></p>
+  </body>
+</html>

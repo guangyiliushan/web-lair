@@ -73,9 +73,11 @@ export function tailscaleSignIn() {
 					console.warn('[tailscale-sign-in] refused: account is banned');
 					throw ctx.redirect(loginRedirect);
 				}
-				const profile = await db.query.userProfiles.findFirst({
-					where: eq(userProfiles.userId, owner.id)
-				});
+				const [profile] = await db
+					.select()
+					.from(userProfiles)
+					.where(eq(userProfiles.userId, owner.id))
+					.limit(1);
 				if (profile?.status === 'deleted') {
 					console.warn('[tailscale-sign-in] refused: account is deleted');
 					throw ctx.redirect(loginRedirect);

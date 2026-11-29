@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
+import { getTableColumns } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 const { dbStub, envStub } = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ import {
 	suppressionHashes,
 	suppressionReason
 } from './suppressions';
+import { emailSuppressions } from '../db/system/email-suppression.schema';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const dialect = new PgDialect();
@@ -31,6 +33,10 @@ function render(query: unknown): { sql: string; params: unknown[] } {
 beforeEach(() => {
 	for (const fn of Object.values(dbStub)) fn.mockReset();
 	envStub.SUPPRESSION_HMAC_KEY = KEY;
+	// Key version is per-test state: leaving the last value behind made the
+	// suite order-dependent (a later test's version 2 leaked into the next
+	// file's first case and turned it into a key-fold write).
+	delete envStub.SUPPRESSION_HMAC_KEY_VERSION;
 });
 
 describe('suppression hashing', () => {
@@ -176,5 +182,87 @@ describe('suppression key versions (F-14)', () => {
 		expect(del).toHaveBeenCalledTimes(1);
 		const predicate = render((del.mock.calls[0] as unknown[])[0]);
 		expect(predicate.sql).toContain('email_hash');
+	});
+});
+
+describe('suppression history (F-16)', () => {
+	it('stamps every write but moves reason_changed_at only on a real change', async () => {
+		const onConflictDoUpdate = vi.fn(async (config: unknown) => {
+			void config;
+		});
+		const values = vi.fn(() => ({ onConflictDoUpdate }));
+		dbStub.insert.mockReturnValueOnce({ values });
+
+		await suppress('reader@example.com', 'bounced', 'smtp');
+
+		// A first insert leaves reason_changed_at to the column default, which
+		// is the same instant as created_at - no synthetic backfill needed.
+		const inserted = (values.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+		expect(inserted).not.toHaveProperty('reasonChangedAt');
+
+		const conflict = onConflictDoUpdate.mock.calls[0]![0] as {
+			set: { updatedAt: unknown; reasonChangedAt: unknown };
+		};
+		const updatedAt = render(conflict.set.updatedAt);
+		expect(updatedAt.sql.replace(/\s+/g, ' ').trim()).toBe('now()');
+
+		const changed = render(conflict.set.reasonChangedAt);
+		// Teeth both ways: a plain `now()` would claim a change on every
+		// re-write, and a plain column read would never record a new reason.
+		expect(changed.sql).toMatch(/case/i);
+		expect(changed.sql).toMatch(/excluded\.reason/i);
+		expect(changed.sql).toMatch(/email_suppressions"\."reason"/i);
+		expect(changed.sql).toMatch(/coalesce\([^)]*reason_changed_at[^)]*created_at/i);
+		expect(changed.sql).toMatch(/else now\(\)/i);
+		// Regression: the decision must use the effective (monotonic) reason,
+		// not the raw incoming one. A soft `unsubscribed` arriving for an
+		// existing bounce must not move the history timestamp.
+		expect(changed.sql).not.toMatch(/email_suppressions"\."reason"\s*=\s*excluded\.reason/i);
+	});
+
+	it('keeps the stale-version change instant when folding a key rotation', async () => {
+		envStub.SUPPRESSION_HMAC_KEY_VERSION = '2';
+		const changedAt = new Date('2026-05-01T00:00:00.000Z');
+		const createdAt = new Date('2026-01-01T00:00:00.000Z');
+		dbStub.select.mockReturnValueOnce({
+			from: () => ({
+				where: async () => [
+					{ reason: 'bounced', source: 'smtp', reasonChangedAt: changedAt, createdAt }
+				]
+			})
+		});
+		const values = vi.fn(() => ({ onConflictDoUpdate: vi.fn(async () => undefined) }));
+		dbStub.insert.mockReturnValueOnce({ values });
+		dbStub.delete.mockReturnValueOnce({ where: vi.fn(async () => undefined) });
+
+		await suppress('reader@example.com', 'unsubscribed', 'unsubscribe-page');
+
+		expect(values).toHaveBeenCalledWith(
+			expect.objectContaining({ reason: 'bounced', reasonChangedAt: changedAt })
+		);
+	});
+
+	it('falls back to created_at when a legacy stale row has no change stamp', async () => {
+		envStub.SUPPRESSION_HMAC_KEY_VERSION = '2';
+		const createdAt = new Date('2026-01-01T00:00:00.000Z');
+		dbStub.select.mockReturnValueOnce({
+			from: () => ({
+				where: async () => [{ reason: 'complained', source: 'mail-events', createdAt }]
+			})
+		});
+		const values = vi.fn(() => ({ onConflictDoUpdate: vi.fn(async () => undefined) }));
+		dbStub.insert.mockReturnValueOnce({ values });
+		dbStub.delete.mockReturnValueOnce({ where: vi.fn(async () => undefined) });
+
+		await suppress('reader@example.com', 'bounced', 'smtp');
+
+		expect(values).toHaveBeenCalledWith(expect.objectContaining({ reasonChangedAt: createdAt }));
+	});
+
+	it('declares updated_at NOT NULL so every row has a last-write instant', () => {
+		const columns = getTableColumns(emailSuppressions);
+		expect(columns.updatedAt.columnType).toBe('PgTimestamp');
+		expect(columns.updatedAt.notNull).toBe(true);
+		expect(columns.reasonChangedAt.notNull).toBe(false);
 	});
 });

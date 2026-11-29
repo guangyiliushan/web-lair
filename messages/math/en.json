@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"math_cancel": "Cancel",
+	"math_dialog_description": "Update the LaTeX source; the preview refreshes live.",
+	"math_dialog_title": "Edit formula",
+	"math_latex_invalid": "The formula source cannot contain a $ sign",
+	"math_latex_label": "LaTeX source",
+	"math_save": "Save"
+}

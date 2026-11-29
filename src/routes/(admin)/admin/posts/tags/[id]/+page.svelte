@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Textarea } from '$lib/components/ui/textarea';
@@ -104,6 +105,8 @@
 		};
 	};
 </script>
+
+<SeoHead title={`${data.tag.name} - Lair Admin`} noindex />
 
 <div class="@container/detail flex min-h-0 flex-1 flex-col">
 	<!-- Panel heading: focus lands here on open (a11y contract). -->

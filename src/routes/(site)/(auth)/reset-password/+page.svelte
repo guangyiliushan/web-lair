@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageServerData } from './$types';
 	import { m } from '$lib/paraglide/messages';
+	import { SeoHead } from '$lib/components/seo';
 	import * as Card from '$lib/components/ui/card';
 	import * as Field from '$lib/components/ui/field';
 	import { Input } from '$lib/components/ui/input';
@@ -13,6 +14,11 @@
 
 	let { data, form }: { data: PageServerData; form: ActionData } = $props();
 </script>
+
+<SeoHead
+	title={`${data.state === 'invalid' ? m.auth_reset_invalid_title() : m.auth_reset_title()} - Lair`}
+	noindex
+/>
 
 <div class="flex w-full flex-col items-center justify-center">
 	{#if data.state === 'invalid'}

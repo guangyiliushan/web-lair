@@ -117,6 +117,9 @@ function stringsOf(condition: unknown): string[] {
 		}
 		const record = node as { queryChunks?: unknown[]; value?: unknown };
 		if (Array.isArray(record.queryChunks)) walk(record.queryChunks);
+		// drizzle v0 kept a StringChunk's text as string[]; v1 stores a plain
+		// string, so read both shapes or every operator fragment is missed.
+		else if (typeof record.value === 'string') found.push(record.value);
 		else if (Array.isArray(record.value)) walk(record.value);
 	};
 	walk(condition);
@@ -574,6 +577,52 @@ describe('getVisiblePhotoBySlug (public detail hygiene)', () => {
 		expect(row?.tags).toEqual([]);
 	});
 
+	it('exposes only the declared AI origin, never the internal provenance', async () => {
+		const aiOrigin = {
+			standard: 'iptc' as const,
+			value: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+			confidence: 'declared' as const,
+			detectedAt: '2026-11-27T00:00:00.000Z'
+		};
+		dbMock.select.mockReturnValueOnce(
+			selectChain([
+				{
+					id: 'p1',
+					slug: 'sunset',
+					title: null,
+					description: null,
+					takenAt: null,
+					createdAt: new Date('2026-01-01T00:00:00Z'),
+					cameraMake: null,
+					cameraModel: null,
+					lensModel: null,
+					fNumber: null,
+					focalLengthMm: null,
+					exposureTimeS: null,
+					iso: null,
+					latitude: null,
+					longitude: null,
+					altitudeM: null,
+					objectKey: 'aa/x.jpg',
+					fileName: 'x.jpg',
+					mimeType: 'image/jpeg',
+					byteSize: 1000,
+					width: 100,
+					height: 100,
+					thumbhash: null,
+					palette: null,
+					provenance: { source: 'upload', at: '2026-11-27T00:00:00.000Z', aiOrigin }
+				}
+			])
+		);
+		dbMock.select.mockReturnValueOnce(selectChain([]));
+
+		const row = await getVisiblePhotoBySlug('sunset');
+
+		expect(row?.aiOrigin).toEqual(aiOrigin);
+		expect(row).not.toHaveProperty('provenance');
+	});
+
 	it('keeps absent coordinates null (no 0.00 fallback)', async () => {
 		dbMock.select.mockReturnValueOnce(
 			selectChain([
@@ -637,6 +686,16 @@ describe('listAdminPhotos', () => {
 					height: 10,
 					thumbhash: 'TH',
 					palette: null,
+					provenance: {
+						source: 'upload',
+						at: '2026-11-27T00:00:00.000Z',
+						aiOrigin: {
+							standard: 'iptc',
+							value: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+							confidence: 'declared',
+							detectedAt: '2026-11-27T00:00:00.000Z'
+						}
+					},
 					refCount: 2
 				}
 			])
@@ -648,6 +707,7 @@ describe('listAdminPhotos', () => {
 		const rows = await listAdminPhotos();
 		expect(rows).toHaveLength(1);
 		expect(rows[0].tags).toEqual([{ id: 't1', name: '旅行', slug: '旅行' }]);
+		expect(rows[0].provenance?.aiOrigin?.standard).toBe('iptc');
 		const chain = dbMock.select.mock.results[0].value as {
 			from: ReturnType<typeof vi.fn>;
 			innerJoin: ReturnType<typeof vi.fn>;

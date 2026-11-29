@@ -1,8 +1,7 @@
-# Keeps the SHA-pinned actions from rotting: pinned refs get no update
-# notifications on their own, and Dependabot does not file vulnerability alerts
-# for SHA-pinned actions (GitHub docs, secure-use), so the weekly update PRs are
-# the maintenance channel. Cooldowns: 7 days for routine bumps, 14 for majors —
-# an update PR that breaks CI gets a window to be seen before the next one lands.
+# Weekly updates for the SHA-pinned actions, the Dockerfile base images and the
+# npm dependencies. Pinned refs get no notifications on their own, so these
+# pull requests are the maintenance channel. Cooldowns give a breaking update a
+# window to be noticed before the next one lands.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,3 +11,39 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: docker
+    directory: /deploy/backrest
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: docker
+    directory: /deploy/whisper
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      # Minor and patch bumps arrive as one pull request; majors stay separate.
+      minor-and-patch:
+        update-types: ['minor', 'patch']

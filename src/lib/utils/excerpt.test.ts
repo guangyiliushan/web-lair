@@ -69,6 +69,26 @@ describe('plainTextExcerpt', () => {
 		expect(plainTextExcerpt('a'.repeat(200))).toBe(`${'a'.repeat(160)}…`);
 	});
 
+	it('strips leading front matter so YAML never reaches a summary', () => {
+		const doc =
+			'---\nsyntax: l2\nspec: 1\ntitle: 标题\ntags: [a, "b, c", 3]\n---\n\n正文 **加粗** 内容';
+		const excerpt = plainTextExcerpt(doc);
+		expect(excerpt).toBe('正文 加粗 内容');
+		expect(excerpt).not.toContain('---');
+		expect(excerpt).not.toContain('syntax');
+		expect(excerpt).not.toContain('title');
+	});
+
+	it('strips CRLF front matter too', () => {
+		expect(plainTextExcerpt('---\r\ntitle: 标题\r\n---\r\n\r\n正文 内容')).toBe('正文 内容');
+	});
+
+	it('keeps a leading --- without a closing fence as content', () => {
+		const excerpt = plainTextExcerpt('---\n只是分隔线');
+		expect(excerpt).toContain('---');
+		expect(excerpt).toContain('只是分隔线');
+	});
+
 	it('returns an empty string when only markers remain', () => {
 		expect(plainTextExcerpt('```\ncode\n```')).toBe('');
 	});

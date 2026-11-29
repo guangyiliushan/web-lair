@@ -642,11 +642,79 @@ export const conformanceCases: ConformanceCase[] = [
 		notContains: ['embed-card']
 	},
 	{
+		// A bare URL paragraph now promotes to the LinkCard placeholder
+		// (see l2-link-card-* below); it must still never become an
+		// `embed-card` - the `!` embed path stays the only embed entry.
 		id: 'l2-embed-bare-url-untouched',
 		spec: '§3.4',
 		input: 'https://github.com/foo/bar',
 		contains: ['<a href="https://github.com/foo/bar"'],
 		notContains: ['embed-card']
+	},
+	// ── LinkCard auto-promotion (§3.4 ⑤ tail) ──
+	// Conservative: only a paragraph whose entire content is one bare https
+	// URL. Everything else keeps the ordinary autolink rendering.
+	{
+		id: 'l2-link-card-promote-standalone',
+		spec: '§3.4 ⑤',
+		input: 'https://example.com/post/1',
+		contains: ['<a href="https://example.com/post/1"', 'md-link-card']
+	},
+	{
+		id: 'l2-link-card-promote-query-hash',
+		spec: '§3.4 ⑤',
+		input: 'https://example.com/a?b=1#c',
+		contains: ['<a href="https://example.com/a?b=1#c"', 'md-link-card']
+	},
+	{
+		id: 'l2-link-card-promote-paragraph-boundary',
+		spec: '§3.4 ⑤',
+		input: '前一段落\n\nhttps://example.com/only',
+		contains: ['前一段落', '<a href="https://example.com/only"', 'md-link-card']
+	},
+	{
+		id: 'l2-link-card-inline-stays-link',
+		spec: '§3.4',
+		input: '看 https://example.com 这个',
+		contains: ['<a href="https://example.com"'],
+		notContains: ['md-link-card']
+	},
+	{
+		id: 'l2-link-card-blockquote-stays-link',
+		spec: '§3.4',
+		input: '> https://example.com',
+		contains: ['<blockquote>', '<a href="https://example.com"'],
+		notContains: ['md-link-card']
+	},
+	{
+		id: 'l2-link-card-list-stays-link',
+		spec: '§3.4',
+		input: '- https://example.com',
+		contains: ['<li>', '<a href="https://example.com"'],
+		notContains: ['md-link-card']
+	},
+	{
+		// `<url>` is an explicit autolink, not a bare URL: unchanged.
+		id: 'l2-link-card-angle-autolink-stays-link',
+		spec: '§3.4',
+		input: '<https://example.com>',
+		contains: ['<a href="https://example.com"'],
+		notContains: ['md-link-card']
+	},
+	{
+		id: 'l2-link-card-markdown-link-stays-link',
+		spec: '§3.4',
+		input: '[https://example.com](https://example.com)',
+		contains: ['<a href="https://example.com"'],
+		notContains: ['md-link-card']
+	},
+	{
+		// https only: a plain-http URL keeps the ordinary link.
+		id: 'l2-link-card-http-stays-link',
+		spec: '§3.4',
+		input: 'http://example.com',
+		contains: ['<a href="http://example.com"'],
+		notContains: ['md-link-card']
 	},
 	{
 		id: 'l2-link-relative',
@@ -668,7 +736,7 @@ export const conformanceCases: ConformanceCase[] = [
 		id: 'l2-code-mermaid-mount-point',
 		spec: '§3.3',
 		input: '```mermaid\ngraph TD; A-- B\n```',
-		contains: ['<pre class="mermaid">', 'graph TD; A-- B'],
+		contains: ['<div class="mermaid">', 'graph TD; A-- B'],
 		notContains: ['language-mermaid']
 	},
 	{
@@ -1125,5 +1193,181 @@ export const conformanceCases: ConformanceCase[] = [
 		spec: '§3.6',
 		input: '## 中文标题',
 		contains: ['id="中文标题"', 'href="#%E4%B8%AD%E6%96%87%E6%A0%87%E9%A2%98"']
+	},
+
+	// ── Footnotes: GFM semantics + anchors (spec 2 #3) ──
+	{
+		id: 'l1-footnote-numbering-by-reference-order',
+		spec: '§2 #3',
+		input: 'B[^b] A[^a]\n\n[^a]: A note\n[^b]: B note',
+		// GFM numbers by first reference, not by definition order
+		contains: [
+			'href="#user-content-fn-b"',
+			'id="user-content-fn-b"',
+			'id="user-content-fn-a"',
+			'aria-label="Back to reference 1"',
+			'aria-label="Back to reference 2"'
+		],
+		notContains: ['user-content-user-content-']
+	},
+	{
+		id: 'l1-footnote-duplicate-ref-multi-backref',
+		spec: '§2 #3',
+		input: 'One[^1] two[^1]\n\n[^1]: shared',
+		contains: [
+			'id="user-content-fnref-1"',
+			'id="user-content-fnref-1-2"',
+			'href="#user-content-fnref-1"',
+			'href="#user-content-fnref-1-2"',
+			'id="user-content-fn-1"'
+		],
+		notContains: ['user-content-user-content-']
+	},
+	{
+		id: 'l1-footnote-missing-def-stays-literal',
+		spec: '§5',
+		input: 'No definition[^zz]',
+		contains: ['[^zz]'],
+		notContains: ['data-footnote-ref', 'data-footnotes']
+	},
+	{
+		id: 'l1-footnote-label-describedby-resolves',
+		spec: '§2 #3',
+		input: 'Body[^1]\n\n[^1]: note text',
+		contains: ['aria-describedby="Footnotes"', 'id="Footnotes"'],
+		notContains: ['user-content-footnote-label', 'user-content-user-content-']
+	},
+	{
+		id: 'l1-footnote-content-xss-stripped',
+		spec: '§6',
+		input: 'Body[^1]\n\n[^1]: <script>alert(1)</script>',
+		contains: ['data-footnotes'],
+		notContains: ['<script', 'alert']
+	},
+	{
+		id: 'l2-footnote-inline-basic',
+		spec: '§2 #3',
+		input: '正文^[行内注释] 结束',
+		contains: ['data-footnote-ref', 'id="user-content-fn-inline-1"', '行内注释'],
+		notContains: ['^[']
+	},
+	{
+		id: 'l2-footnote-inline-mixed-numbering',
+		spec: '§2 #3',
+		input: 'B[^b] 行内^[行内注] A[^a]\n\n[^a]: A note\n[^b]: B note',
+		// GFM and inline notes share one reference-ordered numbering sequence
+		contains: [
+			'id="user-content-fn-b"',
+			'id="user-content-fn-inline-1"',
+			'id="user-content-fn-a"',
+			'aria-label="Back to reference 1"',
+			'aria-label="Back to reference 2"',
+			'aria-label="Back to reference 3"'
+		]
+	},
+	{
+		id: 'l2-footnote-inline-markdown',
+		spec: '§2 #3',
+		input: 'x^[**粗体** 与 [链接](https://example.com)] y',
+		contains: ['<strong>粗体</strong>', '<a href="https://example.com"', '链接']
+	},
+	{
+		id: 'l2-footnote-inline-nested-brackets',
+		spec: '§2 #3',
+		input: 'a^[a [b] c]z',
+		contains: ['a [b] c', 'data-footnote-ref']
+	},
+	{
+		id: 'l2-footnote-inline-escape-literal',
+		spec: '§4.4',
+		input: '字面 \\^[x] 不解析',
+		contains: ['^[x]'],
+		notContains: ['data-footnote-ref']
+	},
+	{
+		id: 'l2-footnote-inline-unclosed-literal',
+		spec: '§5',
+		input: '正文 ^[未闭合',
+		contains: ['^[未闭合'],
+		notContains: ['data-footnote-ref']
+	},
+	{
+		id: 'l2-footnote-inline-empty-literal',
+		spec: '§5',
+		input: '前^[]后',
+		contains: ['^[]'],
+		notContains: ['data-footnote-ref']
+	},
+	{
+		id: 'l2-footnote-inline-code-disabled',
+		spec: '§4.2',
+		input: '行内 `^[x]` 不解析',
+		contains: ['<code>^[x]</code>'],
+		notContains: ['data-footnote-ref']
+	},
+	{
+		id: 'l2-footnote-inline-xss-stripped',
+		spec: '§6',
+		input: 'x^[<script>alert(1)</script>]',
+		// inline-footnote bodies are re-parsed as inline markdown: raw HTML
+		// survives only as escaped text, never as an element
+		contains: ['data-footnotes', '&#x3C;script>'],
+		notContains: ['<script', '<img', 'onerror']
+	},
+
+	// ── Front matter (spec 0 / 10) ──
+	{
+		id: 'l2-frontmatter-strips-block',
+		spec: '§0',
+		input: '---\nsyntax: l2\ntitle: 元数据标题\nspec: 1\n---\n\n正文段落',
+		contains: ['<p>正文段落</p>'],
+		notContains: ['syntax:', '元数据标题', '<hr']
+	},
+	{
+		id: 'l2-frontmatter-title-not-rendered',
+		spec: '§0',
+		input: '---\ntitle: 只剥不显\n---\n\n正文',
+		contains: ['正文'],
+		notContains: ['只剥不显', '<hr']
+	},
+	{
+		id: 'l2-frontmatter-invalid-syntax-still-stripped',
+		spec: '§0+§5',
+		input: '---\nsyntax: l9\ntitle: x\n---\n\n正文',
+		contains: ['正文'],
+		notContains: ['syntax:', 'title: x', '<hr']
+	},
+	{
+		id: 'l2-frontmatter-crlf',
+		spec: '§0',
+		input: '---\r\nsyntax: l1\r\ntitle: x\r\n---\r\n\r\n正文',
+		contains: ['正文'],
+		notContains: ['syntax:']
+	},
+	{
+		id: 'l2-frontmatter-empty-block',
+		spec: '§0',
+		input: '---\n---\n\n正文',
+		contains: ['正文'],
+		notContains: ['<hr']
+	},
+	{
+		id: 'l5-frontmatter-unclosed-stays-content',
+		spec: '§5',
+		input: '---\n\n正文',
+		contains: ['<hr', '正文']
+	},
+	{
+		id: 'l5-frontmatter-not-at-start-stays-content',
+		spec: '§5',
+		input: '前言\n\n---\ntitle: x\n---',
+		contains: ['<hr', 'title: x']
+	},
+	{
+		id: 'l2-frontmatter-metadata-never-reaches-html',
+		spec: '§6',
+		input: '---\ntitle: "<script>alert(1)</script>"\n---\n\n正文',
+		contains: ['正文'],
+		notContains: ['<script', 'alert']
 	}
 ];

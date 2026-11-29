@@ -18,6 +18,7 @@ function row(overrides: Partial<CommentRow> = {}): CommentRow {
 	return {
 		id: 'root-1',
 		text: 'comment text',
+		lang: null,
 		author: 'Alice',
 		avatar: null,
 		state: 'approved',
@@ -98,12 +99,46 @@ describe('assembleDiscussion (comment P3b read side)', () => {
 		expect(threads.roots).toHaveLength(0);
 		expect(orphans).toHaveLength(1);
 		expect(orphans[0].anchor?.orphaned).toBe(true);
+		// The fold carries its reason: the target text changed.
+		expect(orphans[0].anchor?.orphanReason).toBe('changed');
 		expect(orphans[0].anchor?.quote).toBe('text that no longer exists');
 		expect(orphans[0].replies).toHaveLength(1);
 		// Own count: the orphan root plus its visible reply.
 		expect(threads.orphanCount).toBe(2);
 		expect(threads.visibleCount).toBe(0);
 		expect(marks).toHaveLength(0);
+	});
+
+	it('folds an anchor authored in another language even when the quote exists (W5)', () => {
+		const blocks = collectAnchorBlocks(body());
+		// The quote is in this body, but the anchor names the ja version: a
+		// page must never resolve another language's anchor against this text.
+		const anchor = { ...anchorFor(blocks, 'Second'), lang: 'ja' };
+		const { threads, marks } = assembleDiscussion([row({ anchor })], [], {
+			blocks,
+			lang: 'en'
+		});
+
+		expect(threads.roots).toHaveLength(0);
+		expect(threads.orphans).toHaveLength(1);
+		expect(threads.orphans?.[0].anchor).toMatchObject({
+			orphaned: true,
+			orphanReason: 'cross-language',
+			targetId: null
+		});
+		expect(marks).toHaveLength(0);
+	});
+
+	it('resolves the same anchor when the page language matches', () => {
+		const blocks = collectAnchorBlocks(body());
+		const anchor = anchorFor(blocks, 'Second');
+		const { threads, marks } = assembleDiscussion([row({ anchor })], [], {
+			blocks,
+			lang: 'en'
+		});
+		expect(threads.roots).toHaveLength(1);
+		expect(threads.orphans).toHaveLength(0);
+		expect(marks).toHaveLength(1);
 	});
 
 	it('treats an article-level comment as an anchor-less root', () => {

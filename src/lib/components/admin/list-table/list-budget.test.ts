@@ -9,6 +9,7 @@ import { columns as moments } from '../../../../routes/(admin)/admin/moments/col
 import { columns as notes } from '../../../../routes/(admin)/admin/notes/columns';
 import { columns as pages } from '../../../../routes/(admin)/admin/pages/columns';
 import { columns as posts } from '../../../../routes/(admin)/admin/posts/columns';
+import { auditColumns } from '../../../../routes/(admin)/admin/maintenance/audit/columns';
 
 /** Viewport tier at which a column with this `hideBelow` appears. */
 const TIER_START: Record<string, number> = {
@@ -27,7 +28,8 @@ const LISTS: Array<[string, ListColumn[]]> = [
 	['pages', pages as ListColumn[]],
 	['files', files as ListColumn[]],
 	['friends', friends as ListColumn[]],
-	['ai', ai as ListColumn[]]
+	['ai', ai as ListColumn[]],
+	['audit', auditColumns as ListColumn[]]
 ];
 
 /** The one column that absorbs the leftover width. */

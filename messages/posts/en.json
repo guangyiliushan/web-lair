@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"posts_back_to_top": "Back to top",
+	"posts_browse": "Browse",
+	"posts_categories_empty": "No categories yet.",
+	"posts_categories_title": "Categories",
+	"posts_category_articles": "articles",
+	"posts_category_heading": "Category",
+	"posts_category_since": "from {year}",
+	"posts_category_tags": "Tags in this category",
+	"posts_tag_all": "← All tags",
+	"posts_tag_empty": "No posts with this tag in this language yet.",
+	"posts_tag_entries": "entries",
+	"posts_tag_entry": "entry",
+	"posts_tag_heading": "Tag",
+	"posts_tags_empty": "No tags yet.",
+	"posts_tags_title": "Tags"
+}

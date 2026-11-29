@@ -41,6 +41,9 @@ declare global {
 				variant?: 'default' | 'outline' | 'ghost';
 				size?: 'default' | 'sm' | 'lg' | 'icon';
 				href?: string;
+				/** Marks the action as the current surface (`aria-current="page"`), for
+				 * header tab strips such as the maintenance views. */
+				ariaCurrent?: 'page';
 				/** Page-registered handler id (`admin-header-actions.ts`), e.g. to open a dialog. */
 				actionId?: string;
 				/** Turns the button into a dropdown; items render in declaration order. */

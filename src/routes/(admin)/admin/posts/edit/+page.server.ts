@@ -1,9 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
 import { aiProviders } from '$lib/server/db/ai';
-import { jobRuns } from '$lib/server/db/system';
 import { categories, drafts, postTags, posts, tags } from '$lib/server/db/content';
 import {
 	normalizeProvenance,
@@ -16,6 +15,7 @@ import { aiReadiness as computeReadiness } from '$lib/server/services/ai-readine
 import { resolveWriterLang } from '$lib/server/services/writer-lang';
 import { readBudgetState } from '$lib/server/ai/budget';
 import { isValidTaxonomySlug, TAXONOMY_LOCALES } from '$lib/server/services/taxonomy';
+import { insertCategory } from '$lib/server/services/categories';
 import { getOption, OPTION_LANGS } from '$lib/server/config/options-registry';
 import {
 	createTranslationDraft,
@@ -36,10 +36,18 @@ import {
 	requestRetranslation,
 	resyncTranslation,
 	retryTranslation,
-	TRANSLATION_JOB,
 	type GroupCandidate
 } from '$lib/server/services/translations';
 import { acceptMessage, requestMessage } from '$lib/server/services/translation-error-messages';
+import { translationJobState } from '$lib/server/services/translation-job-state';
+import {
+	listRelatedCandidates,
+	readRelatedSelection,
+	saveRelatedSelection,
+	MAX_RELATED_POSTS,
+	type RelatedCandidateRow,
+	type RelatedSelectionRow
+} from '$lib/server/services/related-posts';
 import {
 	translationPresenceForGroup,
 	type TranslationPresenceEntry
@@ -63,49 +71,6 @@ import { m } from '$lib/paraglide/messages';
 
 type SwitchLangOutcome =
 	{ kind: 'not-found' } | { kind: 'not-source' } | { kind: 'ok'; id: string };
-
-/** What the drawer may say about the queue, without a per-row claim column yet. */
-export interface TranslationJobState {
-	/** Age of the oldest queued `ai.translate` run, or null when none is queued. */
-	queuedAgeSec: number | null;
-	/** How long the drain has been executing this job, or null when idle. */
-	runningSinceSec: number | null;
-	lastStatus: string | null;
-}
-
-/**
- * `job_runs` is the only honest source of liveness today: a queued row older
- * than a tick means no worker has claimed the work (no drain in dev, a dead
- * timer in prod). Once per-row `started_at`/`heartbeat_at` land, this stays as
- * the job-level view the drawer shows above the row-level one.
- */
-async function translationJobState(now = Date.now()): Promise<TranslationJobState> {
-	try {
-		const rows = await db
-			.select({
-				status: jobRuns.status,
-				createdAt: jobRuns.createdAt,
-				startedAt: jobRuns.startedAt
-			})
-			.from(jobRuns)
-			.where(eq(jobRuns.job, TRANSLATION_JOB))
-			.orderBy(desc(jobRuns.createdAt))
-			.limit(10);
-		const queued = rows.find((row) => row.status === 'queued');
-		const running = rows.find((row) => row.status === 'running');
-		const age = (from: Date | null): number | null =>
-			from === null ? null : Math.max(0, Math.round((now - from.getTime()) / 1000));
-		return {
-			queuedAgeSec: queued ? age(queued.createdAt) : null,
-			runningSinceSec: running ? age(running.startedAt) : null,
-			lastStatus: rows[0]?.status ?? null
-		};
-	} catch {
-		// Liveness is an enhancement: a job_runs read failure must never take
-		// the drawer's status endpoint down with it.
-		return { queuedAgeSec: null, runningSinceSec: null, lastStatus: null };
-	}
-}
 
 async function loadTagNames(postId: string): Promise<string[]> {
 	const rows = await db
@@ -205,6 +170,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	let translationCandidates: GroupCandidate[] = [];
 	let translationPresence: Record<string, TranslationPresenceEntry> = {};
 	let sourcePostId: string | null = null;
+	// Related posts ("read next"): the author's list plus the pickable posts.
+	// Both stay empty for a new article - the edges need two existing rows.
+	let related: RelatedSelectionRow[] = [];
+	let relatedCandidates: RelatedCandidateRow[] = [];
 
 	if (id) {
 		const [row] = await db.select().from(posts).where(eq(posts.id, id)).limit(1);
@@ -286,6 +255,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			listCandidatesForGroup('post', row.translationGroup),
 			translationPresenceForGroup('post', row.translationGroup)
 		]);
+		try {
+			[related, relatedCandidates] = await Promise.all([
+				readRelatedSelection(db, row.id),
+				listRelatedCandidates(db, row.id, row.lang)
+			]);
+		} catch (error) {
+			// Related posts are optional: a broken query must not take the
+			// whole editor down (the public page already degrades the same way).
+			console.error('[admin/posts] related read failed', error);
+			related = [];
+			relatedCandidates = [];
+		}
 	}
 
 	const [summaryCandidates, aiAssignments, providerRows] = await Promise.all([
@@ -358,7 +339,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		translationPresence,
 		sourcePostId,
 		summaryCandidates,
-		readiness
+		readiness,
+		related,
+		relatedCandidates,
+		maxRelated: MAX_RELATED_POSTS
 	};
 };
 
@@ -914,14 +898,41 @@ export const actions: Actions = {
 		if (!isValidTaxonomySlug(slug)) return fail(400, { error: m.admin_taxonomy_err_slug_shape() });
 
 		try {
-			const [created] = await db
-				.insert(categories)
-				.values({ name, slug, sourceLang })
-				.returning({ id: categories.id, name: categories.name, slug: categories.slug });
+			const created = await insertCategory({ name, slug, sourceLang });
 			return { created };
 		} catch (error) {
 			if (pgErrorCode(error) !== '23505') throw error;
 			return fail(409, { error: m.admin_categories_err_duplicate() });
+		}
+	},
+
+	/**
+	 * Related posts ("read next"): replaces the whole ordered list for one post.
+	 * The editor submits its local order as repeated `relatedId` fields, so the
+	 * stored `position` follows what the author saw. Unknown ids are dropped by
+	 * the service (a target deleted between load and submit is not an error).
+	 */
+	related: async ({ request }) => {
+		await requireAdminRole();
+		const form = await request.formData();
+		const postId = str(form, 'id').trim();
+		if (!isUuid(postId)) return fail(400, { relatedError: m.admin_posts_edit_err_bad_post_id() });
+		const ids = form.getAll('relatedId').map((value) => String(value));
+		try {
+			const [exists] = await db
+				.select({ id: posts.id })
+				.from(posts)
+				.where(eq(posts.id, postId))
+				.limit(1);
+			if (!exists) return fail(404, { relatedError: m.admin_posts_edit_err_not_found() });
+			const saved = await saveRelatedSelection(db, postId, ids);
+			return { relatedSaved: true, relatedCount: saved.length };
+		} catch (error) {
+			// A storage fault answers a banner: the editor keeps its unsaved
+			// working copy, and no driver text (statement/parameters) reaches
+			// the page.
+			console.error('[admin/posts] related selection save failed', error);
+			return fail(500, { relatedError: m.admin_posts_edit_related_save_failed() });
 		}
 	}
 } satisfies Actions;

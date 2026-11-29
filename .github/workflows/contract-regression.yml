@@ -1,61 +1,40 @@
 name: contract-regression
 
-# Post-merge guard for the install contract.
+# Post-merge guard for the install contract. ci.yml already runs these two
+# gates on every pull request; this covers the other ways a change reaches a
+# deployment branch (direct push, admin merge, skipped check) and records every
+# failure in one rolling issue. It never opens a pull request and is not a
+# required check.
 #
-# `ci / verify` already runs the contract tests on every pull request. This
-# workflow exists for the other paths onto a deployment branch - a direct push,
-# an admin merge, a skipped check - and its only extra duty is to leave a
-# machine-written record: it opens or updates one rolling issue and nothing
-# else. It never opens a pull request (the repository must not edit its own
-# governance gates, and GITHUB_TOKEN-created PRs wait for approval anyway) and
-# it is not a required check.
-#
-# Not path-filtered on purpose: a path-filtered workflow would leave a required
-# check "Pending" on pull requests that never touch those paths (GitHub docs,
-# "Handling skipped but required checks"). Promotion to required is a human
-# decision after two regressions in 90 days; the ledger in the issue body is
-# the input to that decision.
+# Not path-filtered: a skipped workflow leaves a required check "Pending"
+# forever on pull requests that never touch those paths.
 
 on:
   push:
-    branches: [main, dev, 'dev/**']
+    branches: [master, main, dev, 'dev/**']
   workflow_dispatch:
 
+# Keyed on the commit so two quick pushes never cancel each other's record.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  guard:
-    name: guard
+  gates:
+    name: gates
     runs-on: ubuntu-latest
-    # Frozen install plus two short gates; the cap is for a hung install.
     timeout-minutes: 20
     permissions:
       contents: read
-      # Only writing a record is allowed. Reading the repo is enough for
-      # checkout, and no other scope is needed (least privilege).
-      issues: write
+      issues: write # the rolling regression issue is the only write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: install
-        run: pnpm install --frozen-lockfile
+      - uses: $/.github/actions/setup
 
       # Both gates run even when the first fails, so one issue records the whole
-      # picture instead of the first symptom. The job still ends failed below.
+      # picture. The job still fails below.
       - name: contract docs are regenerated
         id: docs
         continue-on-error: true

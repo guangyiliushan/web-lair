@@ -1,0 +1,7 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"markdown_frontmatter_duplicate_key": "フロントマターのキー「{key}」が {line} 行目で重複しています。最後の値を採用します（最初の宣言は {first} 行目）。",
+	"markdown_frontmatter_malformed_line": "フロントマター {line} 行目を解析できませんでした：{reason}",
+	"markdown_frontmatter_syntax_invalid": "フロントマターの「syntax」は「l0」「l1」「l2」のいずれか（大文字と小文字を区別）である必要があります。「l1」にフォールバックしました。",
+	"markdown_frontmatter_syntax_unsupported": "構文レベル「{level}」はレンダラーの上限「{max}」を超えています。内容は仕様 5 に従って縮退させる必要があります。"
+}

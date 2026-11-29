@@ -45,7 +45,7 @@ if (!DATABASE_URL) {
 }
 
 const sql = postgres(DATABASE_URL, { max: 2 });
-const db = drizzle(sql, { schema });
+const db = drizzle({ client: sql });
 const storage = new S3Storage(storageConfigFromEnv(process.env));
 const deps = { db, storage };
 /** Narrowed copy: TS does not carry the module-level guard into closures. */
@@ -417,6 +417,8 @@ async function main(): Promise<void> {
 		brand: string;
 		requiredKeys: string[];
 		absent?: string[];
+		/** Printable values pinned per brand: a driver/model regression must fail. */
+		values?: Record<string, string | number>;
 	}> = [
 		{
 			file: 'fuji-sample.jpg',
@@ -441,11 +443,42 @@ async function main(): Promise<void> {
 				'NoiseReduction',
 				'Clarity'
 			],
-			absent: ['flashpix', 'fotostation']
+			absent: ['flashpix', 'fotostation'],
+			// PrintConv strings (Quality carries upstream padding, trimmed in the compare).
+			values: {
+				FilmMode: 'Classic Chrome',
+				Quality: 'FINE',
+				GrainEffectRoughness: 'Weak',
+				ColorChromeEffect: 'Strong',
+				DynamicRangeSetting: 'Manual',
+				DevelopmentDynamicRange: 400
+			}
 		},
-		{ file: 'Apple.jpg', brand: 'apple', requiredKeys: ['MakerNoteVersion', 'RunTimeValue'] },
-		{ file: 'Canon.jpg', brand: 'canon', requiredKeys: ['BulbDuration', 'Quality'] }
+		{
+			file: 'Apple.jpg',
+			brand: 'apple',
+			requiredKeys: ['MakerNoteVersion', 'RunTimeValue'],
+			values: { MakerNoteVersion: 4, RunTimeScale: 1_000_000_000, AEStable: 'Yes', OISMode: 2 }
+		},
+		{
+			file: 'Canon.jpg',
+			brand: 'canon',
+			requiredKeys: ['BulbDuration', 'Quality'],
+			values: {
+				Quality: 'RAW',
+				BulbDuration: 4,
+				ContinuousDrive: 'Continuous',
+				ColorTemperature: 5200,
+				CanonModelID: 'EOS Digital Rebel / 300D / Kiss Digital'
+			}
+		}
 	];
+
+	/** PrintConv values arrive as strings with fixed-width padding; numbers stay numeric. */
+	const sameMakerValue = (actual: unknown, expected: string | number): boolean =>
+		typeof expected === 'number'
+			? actual === expected
+			: typeof actual === 'string' && actual.trim() === expected.trim();
 	for (const probe of mnProbes) {
 		const samplePath = pathJoin(evidenceDir, probe.file);
 		if (!existsSync(samplePath)) {
@@ -473,6 +506,23 @@ async function main(): Promise<void> {
 				dump?.[key] === undefined
 			);
 		}
+		// Value-level teeth: key presence alone passes when the decoder returns
+		// an empty group, so pin the exact decoded values per brand.
+		for (const [key, expected] of Object.entries(probe.values ?? {})) {
+			const actual = brandDump?.[key];
+			check(
+				`makerNotes.${probe.brand}.${key} === ${JSON.stringify(expected)}`,
+				sameMakerValue(actual, expected),
+				`actual=${JSON.stringify(actual)}`
+			);
+		}
+		// Negative: one brand's sample must not leak another brand's group.
+		const foreign = Object.keys(dump ?? {}).filter((group) => group !== probe.brand);
+		check(
+			`makerNotes.${probe.brand}: no foreign brand group`,
+			foreign.length === 0,
+			`groups=${Object.keys(dump ?? {}).join(',')}`
+		);
 	}
 	if (existsSync(pathJoin(evidenceDir, 'fuji-sample.jpg'))) {
 		const sampleBytes = new Uint8Array(await readFile(pathJoin(evidenceDir, 'fuji-sample.jpg')));
@@ -482,6 +532,20 @@ async function main(): Promise<void> {
 			(dump?.fuji as Record<string, unknown> | undefined)?.FilmMode === 'Classic Chrome'
 		);
 	}
+	// Negative cases: no EXIF and non-image bytes must come back null instead
+	// of throwing into the ingest pipeline.
+	const noExif = await extractMakerNotes(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+		ext: 'jpg'
+	});
+	check('makerNotes: a JPEG without EXIF returns null', noExif === null, `dump=${noExif}`);
+	const bogusBytes = await extractMakerNotes(new TextEncoder().encode('not an image'), {
+		ext: 'jpg'
+	}).catch(() => 'THREW');
+	check(
+		'makerNotes: non-image bytes return null instead of throwing',
+		bogusBytes === null,
+		`dump=${bogusBytes}`
+	);
 
 	// -- keyset precision: rows sharing one millisecond -----------------------
 	// (µs-differing values) must survive BOTH pagination and neighbour lookup;
@@ -710,6 +774,61 @@ async function main(): Promise<void> {
 	check('map range: unsatisfiable range surfaces as StorageError 416', mapOverflow);
 	await storage.delete(mapProbeKey);
 	check('map range: probe object cleaned up', (await storage.head(mapProbeKey)) === null);
+
+	// -- files constraint teeth -----------------------------------------------
+	// The constraint NAME is asserted too: a bare 23505/23514 could come from a
+	// different index/check and would hide a dropped one.
+	const t2Key = `t2/${stamp}-probe.bin`;
+	const t2Hash = `t2-${stamp}-hash-a`;
+	const insertT2File = (key: string, hash: string, status?: string) =>
+		status
+			? sql`insert into files (object_key, content_hash, file_name, mime_type, byte_size, status) values (${key}, ${hash}, 't2-probe.bin', 'application/octet-stream', 1, ${status})`
+			: sql`insert into files (object_key, content_hash, file_name, mime_type, byte_size) values (${key}, ${hash}, 't2-probe.bin', 'application/octet-stream', 1)`;
+	/** Runs an insert that MUST fail and reports the PG code + constraint it carried. */
+	const rejectedBy = async (
+		run: () => Promise<unknown>
+	): Promise<{ code: string; constraint: string }> => {
+		try {
+			await run();
+			return { code: 'none', constraint: 'none' };
+		} catch (cause) {
+			const error = cause as { code?: string; constraint?: string; constraint_name?: string };
+			return {
+				code: error.code ?? 'unknown',
+				constraint: error.constraint ?? error.constraint_name ?? 'unknown'
+			};
+		}
+	};
+	await insertT2File(t2Key, t2Hash);
+	const dupKey = await rejectedBy(() => insertT2File(t2Key, `${t2Hash}-other`));
+	check(
+		'T2 files: duplicate object_key fails 23505 on files_object_key_uniq',
+		dupKey.code === '23505' && dupKey.constraint === 'files_object_key_uniq',
+		`code=${dupKey.code} constraint=${dupKey.constraint}`
+	);
+	const dupHash = await rejectedBy(() => insertT2File(`${t2Key}-other`, t2Hash));
+	check(
+		'T2 files: duplicate content_hash fails 23505 on files_content_hash_uniq',
+		dupHash.code === '23505' && dupHash.constraint === 'files_content_hash_uniq',
+		`code=${dupHash.code} constraint=${dupHash.constraint}`
+	);
+	const badStatus = await rejectedBy(() => insertT2File(`${t2Key}-bad`, `${t2Hash}-bad`, 'bogus'));
+	check(
+		'T2 files: an unknown status fails 23514 on files_status_check',
+		badStatus.code === '23514' && badStatus.constraint === 'files_status_check',
+		`code=${badStatus.code} constraint=${badStatus.constraint}`
+	);
+	const t2Rows = await sql<{ n: number }[]>`
+		select count(*)::int as n from files
+		where object_key in (${t2Key}, ${`${t2Key}-other`}, ${`${t2Key}-bad`})
+	`;
+	check(
+		'T2 files: failed inserts wrote nothing (only the seed row exists)',
+		t2Rows[0]?.n === 1,
+		`n=${t2Rows[0]?.n}`
+	);
+	await sql`delete from files where object_key = ${t2Key}`;
+	check('T2 files: probe row cleaned up', (await probeRowCount([t2Key])) === 0);
 }
 
 try {

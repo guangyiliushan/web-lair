@@ -23,7 +23,7 @@
 	const chipIdle = `${chipBase} text-muted-foreground hover:bg-muted hover:text-foreground`;
 </script>
 
-<SeoHead path="/moments" />
+<SeoHead path="/moments" title={m.moments_title()} />
 
 <div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<div class="min-w-0">

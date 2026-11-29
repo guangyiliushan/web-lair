@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { SeoHead } from '$lib/components/seo';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
 </script>
+
+<SeoHead title="Better Auth login demo" noindex />
 
 <h1>Login</h1>
 <form method="post" action="?/signInEmail" use:enhance>

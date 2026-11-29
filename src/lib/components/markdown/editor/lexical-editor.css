@@ -106,6 +106,24 @@
 	@apply text-muted-foreground line-through;
 }
 
+/* ── 段落 ──
+ * Tailwind Preflight resets every p margin to 0. The published prose keeps
+ * paragraph spacing, so the editor must restore it for a WYSIWYG reading
+ * rhythm. Table-cell paragraphs keep the compact reset below.
+ */
+[data-lexical-editor='true'] p {
+	margin-block: 0.75rem;
+}
+[data-lexical-editor='true'] p:first-child {
+	margin-block-start: 0;
+}
+[data-lexical-editor='true'] p:last-child {
+	margin-block-end: 0;
+}
+.rich-editor-table-cell p {
+	margin: 0;
+}
+
 /* ── 引用块 ── */
 .rich-editor-quote {
 	@apply my-3 border-l-2 border-border pl-4 text-muted-foreground italic;
@@ -126,6 +144,92 @@
 }
 .rich-editor-inline-code {
 	@apply rounded bg-muted/50 px-1 py-0.5 font-mono text-sm;
+}
+.rich-editor-inline-kbd {
+	@apply rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-xs;
+	box-shadow: 0 1px 0 hsl(var(--border));
+}
+.rich-editor-inline-mark {
+	@apply rounded-sm;
+	background-color: rgb(254 240 138 / 0.4);
+}
+.dark .rich-editor-inline-mark {
+	background-color: rgb(217 119 6 / 0.3);
+}
+.rich-editor-inline-ins {
+	text-decoration: underline;
+}
+.rich-editor-inline-del {
+	text-decoration: line-through;
+}
+.rich-editor-inline-abbr {
+	text-decoration: underline dotted;
+	text-underline-offset: 0.2em;
+}
+.rich-editor-inline-time {
+	font-variant-numeric: tabular-nums;
+}
+
+/* ── 代码块 ──
+ * Lexical's CodeNode is a <code> element. Without these rules the browser's
+ * inline code default makes every fenced block look like prose. The gutter
+ * comes from @lexical/code-shiki's data-gutter attribute; language comes from
+ * CodeNode's data-language attribute.
+ */
+.rich-editor-code-block {
+	display: block;
+	position: relative;
+	margin-block: 1rem;
+	padding: 1.65rem 1rem 1rem;
+	overflow-x: auto;
+	white-space: pre;
+	tab-size: 2;
+	border: 1px solid hsl(var(--border));
+	border-radius: 0.5rem;
+	background: hsl(var(--muted) / 0.45);
+	color: hsl(var(--foreground));
+	font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
+	font-size: 0.875rem;
+	line-height: 1.65;
+	overscroll-behavior-x: contain;
+}
+.rich-editor-code-block[data-gutter] {
+	padding-inline-start: 3rem;
+}
+.rich-editor-code-block[data-gutter]::after {
+	content: attr(data-gutter);
+	position: absolute;
+	inset-block-start: 1.65rem;
+	inset-inline-start: 0.75rem;
+	width: 1.75rem;
+	white-space: pre;
+	text-align: end;
+	pointer-events: none;
+	user-select: none;
+	color: hsl(var(--muted-foreground) / 0.55);
+	font-variant-numeric: tabular-nums;
+}
+.rich-editor-code-block[data-language]::before,
+.rich-editor-code-block[data-code-meta]:not([data-code-meta=''])::before {
+	content: attr(data-language) attr(data-code-meta);
+	position: absolute;
+	inset-block-start: 0.4rem;
+	inset-inline-end: 0.65rem;
+	max-width: 70%;
+	overflow: hidden;
+	pointer-events: none;
+	user-select: none;
+	color: hsl(var(--muted-foreground));
+	font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
+	font-size: 0.6875rem;
+	line-height: 1;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.rich-editor-code-block:empty::after {
+	content: '';
+	display: inline-block;
+	min-height: 1.65em;
 }
 .rich-editor-highlight {
 	@apply rounded-sm;
@@ -173,6 +277,43 @@
 }
 .rich-editor-image img {
 	@apply max-w-full rounded-lg;
+}
+.rich-editor-image-inline {
+	display: inline-block;
+	margin-inline: 0.2rem;
+	vertical-align: middle;
+}
+.rich-editor-image-inline img {
+	max-height: 1.6em;
+	width: auto;
+}
+.rich-editor-image-edit {
+	position: absolute;
+	top: 0.5rem;
+	right: 0.5rem;
+	z-index: 2;
+	border: 1px solid var(--border);
+	border-radius: 0.375rem;
+	background: color-mix(in oklab, var(--background) 88%, transparent);
+	padding: 0.2rem 0.5rem;
+	color: var(--muted-foreground);
+	font-size: 0.6875rem;
+	line-height: 1.4;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+.rich-editor-image:hover .rich-editor-image-edit,
+.rich-editor-image-edit:focus-visible {
+	opacity: 1;
+}
+.rich-editor-image-inline .rich-editor-image-edit {
+	display: none;
+}
+.rich-editor-embed-inline {
+	display: inline-block;
+	max-width: min(100%, 36rem);
+	vertical-align: middle;
 }
 /* 键盘/点击选中态（NodeSelection，由 lexical-action.ts 标记 data-selected） */
 .rich-editor-image[data-selected],
@@ -438,6 +579,30 @@
 	background-color: color-mix(in oklab, currentColor 10%, transparent);
 	white-space: nowrap;
 }
+.rich-editor-footnote-ref {
+	font-size: 0;
+}
+.rich-editor-footnote-ref::before {
+	content: attr(data-footnote-label);
+	font-size: 0.75rem;
+}
+.rich-editor-footnote-definition {
+	position: relative;
+	margin-block: 0.5rem;
+	padding-inline-start: 2.75rem;
+	border-inline-start: 2px solid hsl(var(--border));
+	color: hsl(var(--muted-foreground));
+	font-size: 0.875rem;
+}
+.rich-editor-footnote-definition::before {
+	content: attr(data-footnote-label);
+	position: absolute;
+	inset-inline-start: 0.5rem;
+	inset-block-start: 0.2rem;
+	color: hsl(var(--muted-foreground));
+	font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
+	font-size: 0.6875rem;
+}
 
 /* ── 嵌入卡与 mermaid(批 C)── */
 
@@ -446,12 +611,82 @@
 }
 
 .rich-editor-mermaid-host {
+	position: relative;
 	padding: 8px 0;
 }
 
-.rich-editor-mermaid-host .mermaid {
-	display: flex;
-	justify-content: center;
+.rich-editor-mermaid-edit {
+	position: absolute;
+	top: 0.5rem;
+	right: 0.5rem;
+	z-index: 2;
+	border: 1px solid var(--border);
+	border-radius: 0.375rem;
+	background: color-mix(in oklab, var(--background) 88%, transparent);
+	padding: 0.2rem 0.5rem;
+	color: var(--muted-foreground);
+	font-size: 0.6875rem;
+	line-height: 1.4;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.rich-editor-mermaid-host:hover .rich-editor-mermaid-edit,
+.rich-editor-mermaid-edit:focus-visible {
+	opacity: 1;
+}
+
+.rich-editor-raw-html-host {
+	position: relative;
+	margin: 0.75rem 0;
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: 0.5rem;
+	background: var(--muted);
+}
+
+.rich-editor-raw-html-label {
+	border-bottom: 1px solid var(--border);
+	padding: 0.25rem 0.75rem;
+	color: var(--muted-foreground);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.rich-editor-raw-html-source {
+	margin: 0;
+	padding: 0.75rem;
+	overflow-x: auto;
+	color: var(--foreground);
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.rich-editor-raw-html-edit {
+	position: absolute;
+	top: 0.35rem;
+	right: 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.375rem;
+	background: var(--background);
+	padding: 0.15rem 0.5rem;
+	color: var(--muted-foreground);
+	font-size: 0.6875rem;
+	line-height: 1.4;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 120ms ease;
+}
+
+.rich-editor-raw-html-host:hover .rich-editor-raw-html-edit,
+.rich-editor-raw-html-edit:focus-visible {
+	opacity: 1;
 }
 
 /* ── 容器:details/spoiler(批 D)── */

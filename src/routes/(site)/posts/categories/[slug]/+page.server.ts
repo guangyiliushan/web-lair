@@ -32,9 +32,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	const now = new Date();
 
 	// ── Fetch category ──
-	const cat = await db.query.categories.findFirst({
-		where: eq(categories.slug, params.slug)
-	});
+	const [cat] = await db.select().from(categories).where(eq(categories.slug, params.slug)).limit(1);
 
 	if (!cat) throw error(404, 'Category not found');
 

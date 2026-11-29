@@ -129,8 +129,11 @@ describe('canonical name mapping (J-2 review F1)', { timeout: 60_000 }, () => {
 		expect(checkJobName('jobs-prune')).not.toEqual([]);
 		expect(checkJobName('jobs.prune')).toEqual([]);
 		expect(checkJobName('my-task')).toEqual([]);
-		// `new` is reserved by the admin create route.
+		// Static admin routes (`new`, `runs`, `audit`) are reserved.
 		expect(checkJobName('new')).not.toEqual([]);
+		expect(checkJobName('runs')).not.toEqual([]);
+		expect(checkJobName('audit')).not.toEqual([]);
+		expect(checkJobName('run')).toEqual([]);
 		// The length boundary is inclusive: 65 fails,
 		// 64 passes - an off-by-one here would silently move the limit.
 		expect(checkJobName('a'.repeat(64))).toEqual([]);

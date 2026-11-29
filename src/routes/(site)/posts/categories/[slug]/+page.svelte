@@ -18,11 +18,10 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{category.name} - {m.nav_posts()}</title>
-</svelte:head>
-
-<SeoHead path={`/posts/categories/${category.slug}`} />
+<SeoHead
+	path={`/posts/categories/${category.slug}`}
+	title={`${category.name} - ${m.nav_posts()}`}
+/>
 
 <div class="mx-auto mt-14 max-w-3xl px-2 lg:mt-20 lg:px-0 2xl:max-w-4xl [&_header.prose]:mb-20">
 	<!-- ══ Header ══ -->

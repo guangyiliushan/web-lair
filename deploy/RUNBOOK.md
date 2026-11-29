@@ -56,8 +56,68 @@ The script keeps existing non-empty values, rotates only with `--rotate NAME`,
 writes no database rows and prints no secret; its receipt
 (`install-receipt.json`) carries names and SHA-256 prefixes only. Copy
 `SECRETS_KEYS`, `RESTIC_PASSWORD` and `RESTIC_CONFIG_PASSWORD` to the offline
-password manager, then remove `ADMIN_SETUP_TOKEN` after `/admin/setup` succeeds
-— the `admin.setup_complete` marker refuses a second use.
+password manager. It also mirrors the generated `POSTGRES_PASSWORD` into
+`deploy/backup.env` (the backup hook's `pg_dump` credential) and keeps the two
+copies equal on `--rotate POSTGRES_PASSWORD` — `deploy/compose-prod.sh` refuses
+a deploy when they differ. What the installer does **not** generate (SMTP,
+Bark, OAuth, S3 and healthchecks.io credentials) is named in
+[`secret-inventory.json`](secret-inventory.json) `unmanagedSecrets`; nothing
+sensitive sits silently outside that list.
+
+### Admin setup token: delivery and removal
+
+`/admin/setup` reads its one-time token from a file first, then from the
+environment:
+
+1. `ADMIN_SETUP_TOKEN_FILE` when set, otherwise `/run/secrets/admin-setup-token`;
+2. `ADMIN_SETUP_TOKEN` in `.env`.
+
+Use the file form where the deployment supports secrets. `bootstrap-secrets.sh`
+writes the env value by default (the portable path); move it to a file to keep
+it out of `docker inspect` and `/proc/<pid>/environ`:
+
+```bash
+install -d -m 700 /srv/web-lair/secrets
+printf '%s' "$(openssl rand -base64 32)" > /srv/web-lair/secrets/admin-setup-token
+chmod 444 /srv/web-lair/secrets/admin-setup-token   # world-readable is enough: the app runs as 1000:1000
+# remove the env fallback so the mount is the only source
+sed -i '/^ADMIN_SETUP_TOKEN=/d' .env
+```
+
+Mount it in the host-specific compose override (never committed):
+
+```yaml
+services:
+  app:
+    secrets:
+      - admin-setup-token
+secrets:
+  admin-setup-token:
+    file: /srv/web-lair/secrets/admin-setup-token
+```
+
+Compose mounts a file secret at `/run/secrets/<key>`, so the key must be
+`admin-setup-token` for the default path to resolve.
+
+`/run/secrets/admin-setup-token` is the default inside the container; set
+`ADMIN_SETUP_TOKEN_FILE` only if the mount lands elsewhere. Recreate the app
+container after changing the mount (`docker compose up -d --force-recreate app`).
+
+Confirm the source on the next boot — one line, never the value:
+
+```text
+{"evt":"boot","adminSetupTokenSource":"file"}
+```
+
+`env` means the mount did not take effect and the fallback is in use (`none`
+means setup is closed; `/admin/setup` says so). A file that exists but is empty
+also falls back to the env value rather than disabling setup.
+
+Once `/admin/setup` succeeds the `admin.setup_complete` marker closes the page
+permanently, whatever token is presented. Retire the credential anyway: delete
+`ADMIN_SETUP_TOKEN` from `.env` **and** remove the host file, then recreate the
+app container so the bind mount disappears. A consumed token is not dangerous
+(the marker answers 403 first) but it should stop existing.
 
 ### 1.1 Required `.env` keys
 
@@ -108,13 +168,15 @@ never sees the credential that can delete the offsite repository:
 
 ```bash
 # `deploy/bootstrap-secrets.sh` (above) already created this file with
-# RESTIC_PASSWORD / RESTIC_CONFIG_PASSWORD. `cp -n` keeps those; a plain `cp`
-# would overwrite the only copy of a key already bound to an offsite repository.
-# Fill in the rest by hand (or re-run bootstrap with --rotate NAME for a key you
-# have NOT used yet).
+# RESTIC_PASSWORD / RESTIC_CONFIG_PASSWORD and the POSTGRES_PASSWORD copy
+# (mirrored from .env; bootstrap keeps the pair equal, including --rotate).
+# `cp -n` keeps those; a plain `cp` would overwrite the only copy of a key
+# already bound to an offsite repository. Fill in the rest by hand (or re-run
+# bootstrap with --rotate NAME for a key you have NOT used yet).
 cp -n deploy/backup.env.example deploy/backup.env
 chmod 600 deploy/backup.env
-$EDITOR deploy/backup.env      # + POSTGRES_USER / POSTGRES_DB / DATA_DIR (same values as .env),
+$EDITOR deploy/backup.env      # POSTGRES_PASSWORD already mirrored from .env; add
+                               #   POSTGRES_USER / POSTGRES_DB / DATA_DIR (same values as .env),
                                #   RESTIC_* + RESTIC_CONFIG_* (second repository, own password)
                                #   + AWS_* + BACKUP_PING_URL + CHECK_PING_URL; see §4
 ```
@@ -460,6 +522,51 @@ deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
 - `scripts/migrate.ts` keeps its historical preflights (pre-E2, pre-provenance,
   …). Decision (B-05): no cleanup in P0 — they still name the rebuild procedure
   for old boxes; revisit at the P1 exit together with 0009b.
+
+### 2.4 Append squash + rebuild, generic baseline name (one-off, 2026-11-28)
+
+Three v1 migration folders appended after the previous baseline
+(`20261126045112_notification_secrets`, `20261126173344_abc_night`,
+`20261128091100_note_cover`) were folded into **one** baseline folder named
+`20261129014437_baseline`. The name part is exactly `baseline` — no
+branch/task/design words. The 14-digit UTC prefix is a **v1 migrator
+requirement**, not a label: `readMigrationFiles` slices `created_at` out of
+`name.slice(0, 14)` and inserts it into a `bigint`; a folder named just
+`baseline` makes that `NaN` and `migrate` dies with `invalid input syntax for
+type bigint` (verified). Generate with `drizzle-kit generate --name baseline`
+and keep the generated prefix.
+
+Generation after the squash: **60 tables / 138 indexes / 138 checks / 63 FKs /
+40 uuidv7**, sha256
+`38f936d52f6ba3c46de31169c889575d04dc2be2a0ad738e45e0dcf20e379bac`
+(1181 lines). Counts quoted in §2.2/§2.3 are historical generations. The
+pre-squash folders are archived at
+`notes/backups/db-baseline-20261128/drizzle-pre-squash/`.
+
+**How a stale box fails.** drizzle v1 decides what to run by **ledger name**
+(`getMigrationsToRun`: local migrations whose `name` is absent from
+`__drizzle_migrations`), not by timestamp. A database stamped with an old
+baseline name does not match the new folder, so the migrator replays the
+CREATE-only baseline and fails loudly on the first `CREATE TABLE` —
+`migrate.ts` catches that and prints the rebuild pointer. The `noteCover`
+preflight (notes/drafts `cover_image` + `cover_alt`) additionally catches a box
+whose ledger was hand-stamped to the new name but whose schema predates the
+columns (42703 would otherwise only surface on the first read). Rebuild such a
+box with the §2.1 sequence; never hand-apply the baseline.
+
+Live dev rebuild (`local`): full dump + data-only dump → drop
+`public`/`drizzle` → `migrate` (ledger = 1 row, hash = baseline sha256) →
+data restore (90 rows across 16 tables at dump time, `--column-inserts`) →
+`ensure-categories` / `ensure-org` / `ensure-pages` / `ensure-schedules` →
+`db verify-baseline` phase A green, plus phase A+B on a throwaway database.
+Every public table's row count is identical before and after the restore;
+backups, row-count snapshots and the probe logs live in
+`notes/backups/db-baseline-20261128/`.
+
+`local_e2e` was rebuilt with the same sequence: ledger = 1 row, 60 tables,
+109 rows preserved (per-table identical). Its `job_schedules` stays empty (the
+specs seed and clean their own rows), `qa-seed --status` still reports the
+fixture set, and phase A + `site verify-pages` are green there too.
 
 ## 3. Rollback
 

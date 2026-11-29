@@ -57,9 +57,9 @@
 	const canonicalPath = $derived(postListHref({ page: data.page }));
 </script>
 
-{#if !data.isVariant}
-	<SeoHead path={canonicalPath} />
-{/if}
+<!-- Sort/filter variants carry the same title but no canonical (the local
+     noindex, follow below keeps them out of the index without cutting links). -->
+<SeoHead path={data.isVariant ? undefined : canonicalPath} title={m.nav_posts()} />
 
 <svelte:head>
 	{#if data.isVariant}

@@ -8,12 +8,20 @@ import {
 	type SerializedLexicalNode
 } from 'lexical';
 
+export const IMAGE_EDIT_EVENT = 'lexical-image-edit';
+export interface ImageEditEventDetail {
+	key: string;
+}
+
 export interface SerializedImageNode extends SerializedLexicalNode {
 	type: 'image';
 	src: string;
 	alt: string;
+	title?: string;
 	/** Raw tail-attribute text inside `{…}` (spec 2 #7); absent on old documents. */
 	tailAttrs?: string;
+	/** Inline image inside a paragraph/list item rather than a block figure. */
+	inline?: boolean;
 }
 
 /**
@@ -35,12 +43,16 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 	 * (width/height are parsed out for the WYSIWYG rendering).
 	 */
 	__tailAttrs: string;
+	__inline: boolean;
+	__title: string;
 
-	constructor(src = '', alt = '', tailAttrs = '', key?: NodeKey) {
+	constructor(src = '', alt = '', tailAttrs = '', key?: NodeKey, inline = false, title = '') {
 		super(key);
 		this.__src = src;
 		this.__alt = alt;
 		this.__tailAttrs = tailAttrs;
+		this.__inline = inline;
+		this.__title = title;
 	}
 
 	static getType(): string {
@@ -48,12 +60,26 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 	}
 
 	static clone(node: ImageNode): ImageNode {
-		return new ImageNode(node.__src, node.__alt, node.__tailAttrs, node.__key);
+		return new ImageNode(
+			node.__src,
+			node.__alt,
+			node.__tailAttrs,
+			node.__key,
+			node.__inline,
+			node.__title
+		);
 	}
 
 	static importJSON(serialized: SerializedLexicalNode & Record<string, unknown>): ImageNode {
 		const s = serialized as unknown as SerializedImageNode;
-		return new ImageNode(s.src ?? '', s.alt ?? '', s.tailAttrs ?? '');
+		return new ImageNode(
+			s.src ?? '',
+			s.alt ?? '',
+			s.tailAttrs ?? '',
+			undefined,
+			s.inline === true,
+			s.title ?? ''
+		);
 	}
 
 	exportJSON(): SerializedImageNode {
@@ -62,7 +88,9 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 			type: 'image',
 			src: this.__src,
 			alt: this.__alt,
-			tailAttrs: this.__tailAttrs
+			title: this.__title,
+			tailAttrs: this.__tailAttrs,
+			inline: this.__inline
 		};
 	}
 
@@ -70,18 +98,39 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 	createDOM(config: EditorConfig, editor: LexicalEditor): HTMLElement {
 		void config;
 		void editor;
-		const figure = document.createElement('figure');
-		figure.className = 'rich-editor-image';
-		figure.contentEditable = 'false';
-		figure.appendChild(this.buildImage());
-		return figure;
+		const host = document.createElement(this.__inline ? 'span' : 'figure');
+		host.className = this.__inline
+			? 'rich-editor-image rich-editor-image-inline'
+			: 'rich-editor-image';
+		host.contentEditable = 'false';
+		host.appendChild(this.buildImage());
+
+		const editButton = document.createElement('button');
+		editButton.type = 'button';
+		editButton.className = 'rich-editor-image-edit';
+		editButton.textContent = 'Edit';
+		editButton.setAttribute('aria-label', 'Edit image');
+		editButton.addEventListener('click', (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			host.dispatchEvent(
+				new CustomEvent<ImageEditEventDetail>(IMAGE_EDIT_EVENT, {
+					bubbles: true,
+					detail: { key: this.__key }
+				})
+			);
+		});
+		host.appendChild(editButton);
+		return host;
 	}
 
 	updateDOM(prevNode: ImageNode, dom: HTMLElement, config: EditorConfig): boolean {
 		void config;
+		if (prevNode.__inline !== this.__inline) return true;
 		if (
 			prevNode.__src === this.__src &&
 			prevNode.__alt === this.__alt &&
+			prevNode.__title === this.__title &&
 			prevNode.__tailAttrs === this.__tailAttrs
 		) {
 			return false;
@@ -90,6 +139,8 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 		if (img) {
 			img.setAttribute('src', this.__src);
 			img.setAttribute('alt', this.__alt);
+			if (this.__title) img.setAttribute('title', this.__title);
+			else img.removeAttribute('title');
 			applyTailSize(img, this.__tailAttrs);
 			return false;
 		}
@@ -105,7 +156,19 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 
 	// ── Behaviour ──
 	isInline(): boolean {
-		return false;
+		return this.__inline;
+	}
+
+	isInlineImage(): boolean {
+		return this.__inline;
+	}
+
+	getTailAttrs(): string {
+		return this.__tailAttrs;
+	}
+
+	setTailAttrs(tailAttrs: string): void {
+		this.getWritable().__tailAttrs = tailAttrs;
 	}
 
 	isKeyboardSelectable(): boolean {
@@ -127,10 +190,28 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 		writable.__alt = alt;
 	}
 
+	setTitle(title: string): void {
+		const writable = this.getWritable();
+		writable.__title = title;
+	}
+
+	getSrc(): string {
+		return this.__src;
+	}
+
+	getAlt(): string {
+		return this.__alt;
+	}
+
+	getTitle(): string {
+		return this.__title;
+	}
+
 	private buildImage(): HTMLImageElement {
 		const img = document.createElement('img');
 		img.src = this.__src;
 		img.alt = this.__alt;
+		if (this.__title) img.title = this.__title;
 		img.loading = 'lazy';
 		img.draggable = false;
 		applyTailSize(img, this.__tailAttrs);
@@ -138,8 +219,14 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 	}
 }
 
-export function $createImageNode(src = '', alt = '', tailAttrs = ''): ImageNode {
-	return new ImageNode(src, alt, tailAttrs);
+export function $createImageNode(
+	src = '',
+	alt = '',
+	tailAttrs = '',
+	inline = false,
+	title = ''
+): ImageNode {
+	return new ImageNode(src, alt, tailAttrs, undefined, inline, title);
 }
 
 export function $isImageNode(node: LexicalNode | null | undefined): node is ImageNode {

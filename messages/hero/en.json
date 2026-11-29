@@ -1,0 +1,9 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"hero_avatar_alt": "Avatar",
+	"hero_description": "An independent developer coding with love.",
+	"hero_subtitle_highlight": "<Developer />",
+	"hero_subtitle_prefix": "A SvelteKit Full Stack",
+	"hero_title": "Hi, I'm {name} 👋",
+	"hero_welcome": "When the first satellite flew beyond the atmosphere, we thought we would conquer the universe someday."
+}

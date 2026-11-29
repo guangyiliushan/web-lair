@@ -41,7 +41,7 @@ if (!parsedArgs.ok) {
 const { dryRun, limitPerPass } = parsedArgs.args;
 
 const client = postgres(DATABASE_URL, { max: 2, onnotice: () => {} });
-const db = drizzle(client);
+const db = drizzle({ client: client });
 const lockConnection = await client.reserve().catch((err: unknown) => {
 	console.error(
 		`[links] failed to acquire the lock connection: ${sanitizeErrorText(err instanceof Error ? err.message : err)}`

@@ -27,11 +27,7 @@
 	});
 </script>
 
-<SeoHead path="/photos" />
-
-<svelte:head>
-	<title>{m.photos_title()}</title>
-</svelte:head>
+<SeoHead path="/photos" title={m.photos_title()} />
 
 <!-- The visible page title lives in the header; this keeps the route's
      accessible name while the gallery itself starts immediately. -->

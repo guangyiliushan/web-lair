@@ -9,6 +9,9 @@ bun.lockb
 /static/
 /drizzle/
 
+# Astro docs site: own Astro/TypeScript toolchain and formatter conventions
+/docs/
+
 # dotenv example — prettier has no env parser (explicit --check on it errors)
 /.env.example
 

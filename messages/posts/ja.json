@@ -1,0 +1,18 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"posts_back_to_top": "トップへ戻る",
+	"posts_browse": "一覧",
+	"posts_categories_empty": "カテゴリはまだありません。",
+	"posts_categories_title": "カテゴリ",
+	"posts_category_articles": "記事",
+	"posts_category_heading": "カテゴリ",
+	"posts_category_since": "{year} 年から",
+	"posts_category_tags": "このカテゴリのタグ",
+	"posts_tag_all": "← すべてのタグ",
+	"posts_tag_empty": "このタグの記事はこの言語ではまだありません。",
+	"posts_tag_entries": "件",
+	"posts_tag_entry": "件",
+	"posts_tag_heading": "タグ",
+	"posts_tags_empty": "タグはまだありません。",
+	"posts_tags_title": "タグ"
+}

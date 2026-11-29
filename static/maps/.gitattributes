@@ -1,0 +1,5 @@
+# Glyph tiles are protobuf binaries: keep them byte-exact (no EOL normalisation,
+# no textual diff) so the sha256 values in glyphs.manifest.json stay valid on
+# every platform. The manifest itself is text.
+*.pbf binary
+*.json text eol=lf

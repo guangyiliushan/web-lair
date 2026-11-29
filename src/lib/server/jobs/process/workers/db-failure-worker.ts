@@ -29,7 +29,7 @@ const sql = postgres(url, {
 	onnotice: () => {},
 	connection: { application_name: 'j10-dbfail-worker' }
 });
-const store = createJobScriptsStore(drizzle(sql));
+const store = createJobScriptsStore(drizzle({ client: sql }));
 
 try {
 	const code = await readFile(codeFile, 'utf8');

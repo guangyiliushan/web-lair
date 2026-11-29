@@ -17,6 +17,12 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
  * exact link it mailed (resend cooldown, failed-send rollback).
  */
 const TOKEN_DERIVATION_LABEL = 'wl:subscribe:token:v1:';
+/**
+ * Separate label for the stable opt-out credential: a different derivation
+ * input from the same secret means neither token reveals the other, while
+ * both are re-derivable from their stored nonce.
+ */
+const UNSUBSCRIBE_DERIVATION_LABEL = 'wl:unsubscribe:token:v1:';
 
 /** Random per-issue nonce: 32 bytes, base64url, 43 characters. */
 export function newSubscriptionNonce(): string {
@@ -27,6 +33,17 @@ export function newSubscriptionNonce(): string {
 export function deriveSubscriptionToken(nonce: string, key: Buffer): string {
 	return createHmac('sha256', key)
 		.update(TOKEN_DERIVATION_LABEL + nonce)
+		.digest('base64url');
+}
+
+/**
+ * Derive the stable unsubscribe token. Unlike the confirmation token it is
+ * issued once per address and never rotated by a resend, so an opt-out link
+ * mailed months ago still works after the reader re-subscribes and re-confirms.
+ */
+export function deriveUnsubscribeToken(nonce: string, key: Buffer): string {
+	return createHmac('sha256', key)
+		.update(UNSUBSCRIBE_DERIVATION_LABEL + nonce)
 		.digest('base64url');
 }
 

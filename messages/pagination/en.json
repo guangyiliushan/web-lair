@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"pagination_next": "Next page",
+	"pagination_page": "Page {page} of {total}",
+	"pagination_previous": "Previous page"
+}

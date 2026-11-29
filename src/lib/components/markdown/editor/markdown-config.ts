@@ -14,6 +14,7 @@ import { remarkContainerDirective } from '$lib/components/markdown/plugins/remar
 import { remarkImageAttr } from '$lib/components/markdown/plugins/remark-image-attr';
 import { remarkCodeMeta } from '$lib/components/markdown/plugins/remark-code-meta';
 import { remarkImageEmbed } from '$lib/components/markdown/plugins/remark-image-embed';
+import { remarkLinkCard } from '$lib/components/markdown/plugins/remark-link-card';
 import { rehypeCodeMeta } from '$lib/components/markdown/plugins/rehype-code-meta';
 import { rehypeMermaid } from '$lib/components/markdown/plugins/rehype-mermaid';
 import { rehypeCodeLines } from '$lib/components/markdown/plugins/rehype-code-lines';
@@ -24,6 +25,10 @@ import { remarkMathGuard } from '$lib/components/markdown/plugins/remark-math-gu
 import { remarkMathParen } from '$lib/components/markdown/plugins/remark-math-paren';
 import { remarkMention } from '$lib/components/markdown/plugins/remark-mention';
 import { remarkAlert } from '$lib/components/markdown/plugins/remark-alert';
+import { remarkInlineFootnote } from '$lib/components/markdown/footnote/inline-footnote';
+import { rehypeFootnoteAnchors } from '$lib/components/markdown/plugins/rehype-footnote-anchors';
+import { rehypeTaskListLabels } from '$lib/components/markdown/plugins/rehype-task-list-labels';
+import { parseFrontMatter, type FrontMatterResult } from '$lib/components/markdown/frontmatter';
 import { attentionHandlers } from '$lib/components/markdown/plugins/attention-marker';
 import {
 	rehypeMarkPipelineNodes,
@@ -283,6 +288,7 @@ function getLightProcessor(): MarkdownProcessor {
 		.use(remarkMath)
 		.use(remarkMathParen)
 		.use(remarkMathGuard)
+		.use(remarkInlineFootnote)
 		.use(remarkDirective)
 		.use(remarkContainerDirective)
 		.use(remarkSpoiler)
@@ -292,6 +298,8 @@ function getLightProcessor(): MarkdownProcessor {
 		.use(remarkImageAttr)
 		.use(remarkCodeMeta)
 		.use(remarkImageEmbed)
+		// standalone bare https URL → LinkCard placeholder (spec 3.4 ⑤ tail)
+		.use(remarkLinkCard)
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TS overload limitations
 		.use(remarkRehype as any, { allowDangerousHtml: true, handlers: attentionHandlers })
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any -- rehype-katex Options vs boolean overload
@@ -306,6 +314,8 @@ function getLightProcessor(): MarkdownProcessor {
 		// ids and anchors are generated after the sanitizer: it clobbers id
 		// attributes and cannot tell pipeline ids from raw ones (spec 3.6)
 		.use(rehypeHeadingAnchors)
+		.use(rehypeFootnoteAnchors)
+		.use(rehypeTaskListLabels)
 		.use(rehypeStringify);
 	lightProcessor = p;
 	return p;
@@ -318,12 +328,30 @@ function getLightProcessor(): MarkdownProcessor {
  * Used by:
  * - MarkdownRenderer's client rendering mode (no html prop passed)
  *
+ * Front matter is parsed and stripped exactly like the server entry point, so
+ * the preview never shows a YAML block (spec 0/10).
+ *
  * @returns sanitized, safe HTML string
  */
 export function renderMarkdownToHtmlSync(markdown: string): string {
-	if (!markdown?.trim()) return '';
+	const source = markdown ?? '';
+	const frontMatter = parseFrontMatter(source);
+	const body = frontMatter.present ? frontMatter.body : source;
+	if (!body.trim()) return '';
 	const processor = getLightProcessor();
-	return String(processor.processSync(markdown));
+	return String(processor.processSync(body));
+}
+
+/** Document-aware client parity entry point (metadata for preview surfaces). */
+export function renderMarkdownDocumentSync(markdown: string): {
+	html: string;
+	frontMatter: FrontMatterResult;
+} {
+	const source = markdown ?? '';
+	const frontMatter = parseFrontMatter(source);
+	const body = frontMatter.present ? frontMatter.body : source;
+	if (!body.trim()) return { html: '', frontMatter };
+	return { html: String(getLightProcessor().processSync(body)), frontMatter };
 }
 
 /** Clear the processor cache (mainly for tests) */

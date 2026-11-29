@@ -54,6 +54,55 @@ export function resetPasswordMail(lang: MailLang, url: string): RenderedMail {
 	}
 }
 
+/**
+ * Organization-role labels. The mail is plain text in the site language, so the
+ * label is resolved here rather than through paraglide (the recipient is not
+ * the requester; the request locale is not theirs).
+ */
+const INVITATION_ROLE_LABELS: Record<MailLang, Record<string, string>> = {
+	en: { member: 'a member', reviewer: 'a reviewer', moderator: 'a moderator' },
+	'zh-cn': { member: '成员', reviewer: '审阅者', moderator: '版主' },
+	ja: { member: 'メンバー', reviewer: 'レビュアー', moderator: 'モデレーター' }
+};
+
+export interface InvitationMailInput {
+	/** Absolute accept URL; carries the invitation id. */
+	url: string;
+	organizationName: string;
+	inviterName: string;
+	/** Organization role name (`member` / `reviewer` / `moderator`). */
+	role: string;
+	/** Lifetime in hours; the text and better-auth's `invitationExpiresIn` must agree. */
+	expiresHours: number;
+}
+
+/**
+ * Invitation mail. The expiry sentence is data, not copy, so the template can
+ * never drift from `invitationExpiresIn` in auth.ts — the caller passes the
+ * same number it configured.
+ */
+export function invitationMail(lang: MailLang, input: InvitationMailInput): RenderedMail {
+	const role =
+		INVITATION_ROLE_LABELS[lang][input.role] ?? INVITATION_ROLE_LABELS.en[input.role] ?? input.role;
+	switch (lang) {
+		case 'zh-cn':
+			return {
+				subject: `邀请你加入「${input.organizationName}」`,
+				text: `你好：\n\n${input.inviterName} 邀请你以${role}身份加入「${input.organizationName}」。\n\n请打开下面的链接接受邀请：\n\n${input.url}\n\n链接 ${input.expiresHours} 小时内有效。如果这不是给你的邀请，忽略本邮件即可。\n`
+			};
+		case 'ja':
+			return {
+				subject: `「${input.organizationName}」への招待`,
+				text: `こんにちは。\n\n${input.inviterName} さんから「${input.organizationName}」への招待が届いています（役割：${role}）。\n\n以下のリンクを開いて招待を承諾してください：\n\n${input.url}\n\nリンクの有効期限は ${input.expiresHours} 時間です。心当たりがない場合はこのメールを破棄してください。\n`
+			};
+		default:
+			return {
+				subject: `You're invited to ${input.organizationName}`,
+				text: `Hello,\n\n${input.inviterName} invited you to join ${input.organizationName} as ${role}.\n\nOpen the link below to accept the invitation:\n\n${input.url}\n\nThe link expires in ${input.expiresHours} hours. If you were not expecting this invitation, ignore this email.\n`
+			};
+	}
+}
+
 export function subscriptionConfirmMail(
 	lang: MailLang,
 	url: string,

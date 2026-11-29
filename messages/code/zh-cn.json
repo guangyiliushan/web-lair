@@ -1,0 +1,12 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"code_block_description": "搜索并选择语言(任意标识均可)。",
+	"code_block_empty": "没有匹配的语言。",
+	"code_block_group_custom": "自定义",
+	"code_block_group_languages": "语言",
+	"code_block_group_plaintext": "文本",
+	"code_block_plaintext": "纯文本(无语言)",
+	"code_block_search": "搜索语言…",
+	"code_block_title": "插入代码块",
+	"code_block_use_custom": "使用“{language}”作为语言"
+}
