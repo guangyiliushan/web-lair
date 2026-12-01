@@ -242,7 +242,7 @@ describe('presence service (site / content / day / peak)', () => {
 		});
 	});
 
-	it('refreshes the TTL on every write instead of NX (R-1)', async () => {
+	it('refreshes the TTL on every write instead of NX', async () => {
 		let now = T0;
 		const store = new MemoryCacheStore({ clock: () => now });
 		const deps = { store, now: () => now, timezone: 'UTC' };

@@ -1,0 +1,13 @@
+[Unit]
+Description=web-lair whisper
+
+[Container]
+Image=ghcr.io/guangyiliushan/web-lair/whisper:v0.0.1
+Volume=/srv/web-lair/models:/models:Z
+Network=web-lair.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=web-lair valkey
+
+[Container]
+Image=valkey/valkey:9.1.2
+HealthCmd=valkey-cli ping
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=12
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

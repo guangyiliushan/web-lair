@@ -181,8 +181,7 @@ export async function updateProjectFields(id: string, fields: ProjectEditFields)
 				// Repo-row URLs stay sync-owned: the edit dialog renders them
 				// read-only and the write path omits the column entirely, so a
 				// constructed POST cannot rewrite it and a stale read cannot
-				// clobber a concurrent sync rename (closing + nine-dimension
-				// reviews).
+				// clobber a concurrent sync rename (closing and review passes).
 				...(isProjectSyncProvider(current.provider)
 					? {}
 					: { projectUrl: normalizeUrlForWrite(current.provider, projectUrl) }),

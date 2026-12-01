@@ -22,3 +22,9 @@ project.inlang/.meta.json
 # paraglide CLI output (bare `paraglide-js compile`; the app runs the vite
 # plugin into src/lib/paraglide, which stays prettier-checked)
 /src/paraglide/
+
+# Go module: gofmt's territory, and its fixtures are golden files
+/installer/
+
+# Helm templates: Go template syntax is not YAML (prettier rewrites {{ }} into { { }})
+/deploy/helm/web-lair/templates/

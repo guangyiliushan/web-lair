@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 /**
- * Keyed email hashing for rate-limit buckets and (E2) the suppression list.
+ * Keyed email hashing for rate-limit buckets and the suppression list.
  *
  * Emails are low-entropy identifiers, so a bare SHA-256 would be reversible by
  * a dictionary attack if the database leaked. Each domain gets its own key

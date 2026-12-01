@@ -1,0 +1,24 @@
+[Unit]
+Description=web-lair rustfs
+
+[Container]
+Image=rustfs/rustfs:1.0.0
+Environment=RUSTFS_ACCESS_KEY=golden-rustfs_access_key
+Environment=RUSTFS_ADDRESS=:9000
+Environment=RUSTFS_CONSOLE_ADDRESS=:9001
+Environment=RUSTFS_CONSOLE_ENABLE=true
+Environment=RUSTFS_OBS_LOGGER_LEVEL=error
+Environment=RUSTFS_SECRET_KEY=golden-rustfs_secret_key
+Environment=RUSTFS_VOLUMES=/data
+Volume=rustfsdata:/data
+HealthCmd=curl -fsS http://127.0.0.1:9000/health
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=12
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

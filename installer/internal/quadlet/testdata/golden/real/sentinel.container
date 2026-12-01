@@ -1,0 +1,37 @@
+[Unit]
+Description=web-lair sentinel
+
+[Container]
+Image=ghcr.io/coollabsio/sentinel@sha256:b3ee40d4d00b508c1018e67dc6a9e5693d0027b117f560c9fb003f464879243e
+Environment=BIND_ADDRESS=::
+Environment=COLLECTOR_ENABLED=false
+Environment=CONTROL_PLANE_ENABLED=false
+Environment=DOCKER_HOST=/tmp/not-a-docker.sock
+Environment=GEOIP_ENABLED=false
+Environment=PORT=8888
+Environment=PUSH_ENABLED=false
+Environment=PUSH_ENDPOINT=http://127.0.0.1:1
+Environment=RUST_LOG=info
+Environment=STORAGE_ENABLED=false
+Environment=TOKEN=golden-sentinel_token
+Environment=TRAFFIC_ACCESS_LOG_PATH=/var/log/caddy/access.log
+Environment=TRAFFIC_ENABLED=true
+Environment=TRAFFIC_IP_MODE=off
+Environment=TRAFFIC_PROXY_TYPE=caddy
+Environment=TRAFFIC_RETENTION_1D_DAYS=395
+Environment=TRAFFIC_RETENTION_1H_DAYS=30
+Environment=TRAFFIC_RETENTION_1M_HOURS=48
+Environment=TRAFFIC_TOPN=50
+Volume=caddy_logs:/var/log/caddy
+Volume=sentinel_data:/app/db
+HealthCmd=wget -q --spider http://127.0.0.1:8888/api/health || exit 1
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

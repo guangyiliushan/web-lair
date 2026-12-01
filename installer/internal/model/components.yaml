@@ -1,0 +1,50 @@
+# web-lair installer component table (compose files are the source of
+# truth; this table only maps wizard components onto them).
+# composeFile paths are relative to the repository root (APP_DIR).
+schemaVersion: 1
+components:
+  - id: app
+    composeFile: compose.prod.yaml
+    services: [app]
+    required: true
+    dependsOn: [db, valkey, rustfs, whisper]
+  - id: db
+    composeFile: compose.yaml
+    services: [db]
+    image: postgres:18
+    required: true
+  - id: caddy
+    composeFile: compose.prod.yaml
+    services: [caddy]
+    image: caddy:2.11.7
+    required: true
+  - id: valkey
+    composeFile: compose.yaml
+    services: [valkey]
+    image: valkey/valkey:9.1.2
+  - id: rustfs
+    composeFile: compose.yaml
+    services: [rustfs]
+    image: rustfs/rustfs:1.0.0
+  - id: whisper
+    composeFile: compose.yaml
+    services: [whisper]
+    localBuild: true
+    dependsOn: [rustfs]
+  - id: gatus
+    composeFile: deploy/monitoring/compose.monitoring.yaml
+    services: [gatus]
+    image: ghcr.io/twin/gatus:v5.38.0
+  - id: kuma
+    composeFile: compose.prod.yaml
+    services: [kuma]
+    image: louislam/uptime-kuma:2.5.6
+  - id: backrest
+    composeFile: compose.prod.yaml
+    services: [backrest]
+    localBuild: true
+  - id: sentinel
+    composeFile: deploy/monitoring/compose.sentinel.yaml
+    services: [sentinel]
+    image: ghcr.io/coollabsio/sentinel@sha256:b3ee40d4d00b508c1018e67dc6a9e5693d0027b117f560c9fb003f464879243e
+    dependsOn: [gatus]

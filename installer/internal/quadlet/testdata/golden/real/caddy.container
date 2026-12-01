@@ -1,0 +1,23 @@
+[Unit]
+Description=web-lair caddy
+After=app.service
+Requires=app.service
+
+[Container]
+Image=caddy:2.11.7
+Environment=ACME_EMAIL=golden-acme_email
+Environment=DOMAIN=
+PublishPort=80:80
+PublishPort=443:443
+PublishPort=443:443
+Volume=../Caddyfile:/etc/caddy/Caddyfile:Z,rw
+Volume=caddy_data:/data
+Volume=caddy_config:/config
+Volume=caddy_logs:/var/log/caddy
+Network=edge.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

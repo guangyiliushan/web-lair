@@ -122,7 +122,7 @@ const SNAPSHOT_KEYS = [
 	'lastErrorKind'
 ];
 
-describe('projects runSync (write rules, plan §3.5)', () => {
+describe('projects runSync (write rules)', () => {
 	it('inserts a new repo as a pending row with snapshot + prefill', async () => {
 		const { state, db } = makeFakeDb();
 		const fetchJson: FetchJson = async (url) => {

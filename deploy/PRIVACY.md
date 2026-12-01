@@ -1,4 +1,4 @@
-# Privacy operations and DSR runbook (W6.11)
+# Privacy operations and DSR runbook
 
 Operator-side companion to `/privacy`: every claim on the public page maps to an implementation fact here; if one becomes false, change both files in the same batch.
 
@@ -45,7 +45,7 @@ select email, lang, state, created_at from subscriptions where email = $1;
 **Deletion**:
 
 1. Comments: the reader can delete each comment from the UI (soft delete clears `country_code`, `region_code`, `meta`). For an erasure request, additionally anonymise `author`/`avatar` and hard-delete after the audit window if required by the jurisdiction.
-2. Account: the account-deletion flow (W8) must (a) delete `session`, `user` rows and (b) clear comment country/region/meta for that reader. Until the flow ships, run:
+2. Account: the account-deletion flow must (a) delete `session`, `user` rows and (b) clear comment country/region/meta for that reader. Until the flow ships, run:
 
    ```sql
    update comments set country_code = null, region_code = null, meta = null

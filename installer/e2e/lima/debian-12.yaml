@@ -1,0 +1,33 @@
+# Lima VM: Debian 12 bookworm (target: Docker CE, cgroup v2)
+# Images use the rotating "latest" symlink; pin a digest after the first pull.
+vmType: qemu
+cpus: 4
+memory: 8GiB
+disk: 60GiB
+images:
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-amd64.qcow2"
+    arch: "x86_64"
+  - location: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-arm64.qcow2"
+    arch: "aarch64"
+mounts:
+  - location: "~"
+    writable: false
+  - location: "/tmp/lima"
+    writable: true
+provision:
+  - mode: system
+    script: |
+      apt-get update
+      apt-get install -y ca-certificates curl gnupg
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.asc
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+      apt-get update
+      apt-get install -y docker-ce docker-ce-cli containerd.io
+      systemctl enable --now docker
+      groupadd -g 1000 deploy || true
+      useradd -u 1000 -g 1000 -m -s /bin/bash deploy || true
+probes:
+  - script: |
+      test -f /sys/fs/cgroup/cgroup.controllers && echo "cgroup v2 ok"
+      docker version --format '{{.Server.Version}}' && echo "docker ok"

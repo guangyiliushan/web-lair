@@ -390,7 +390,7 @@ test.describe('subscription double opt-in', () => {
 
 		await page.goto(`/zh-cn/subscribe/confirm?token=${token}`);
 		await page.getByRole('button', { name: '确认', exact: true }).click();
-		// F-07: confirming against a hard suppression (complained/bounced) is
+		// Confirming against a hard suppression (complained/bounced) is
 		// refused — the page says so, and neither row changes state.
 		await expect(
 			page.getByText(

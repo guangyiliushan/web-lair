@@ -36,29 +36,29 @@ describe('SECRETS keyring', () => {
 	});
 
 	it('runs the three-phase rotation: distribute, activate, retire', () => {
-		// Phase 1: only v1 is known; new writes use v1.
-		const phase1 = parseKeyring({ keys: `1:${B64_1}`, active: '1' });
-		const oldEnvelope = encryptSecret('old-secret', phase1.resolve(1)!, phase1.activeVersion, AAD);
+		// Stage 1: only v1 is known; new writes use v1.
+		const stage1 = parseKeyring({ keys: `1:${B64_1}`, active: '1' });
+		const oldEnvelope = encryptSecret('old-secret', stage1.resolve(1)!, stage1.activeVersion, AAD);
 
-		// Phase 2: v2 distributed and activated. Old rows stay readable; new
+		// Stage 2: v2 distributed and activated. Old rows stay readable; new
 		// writes use v2.
-		const phase2 = parseKeyring({ keys: `2:${B64_2},1:${B64_1}`, active: '2' });
-		expect(decryptSecret(oldEnvelope, phase2.resolve, AAD).plaintext).toBe('old-secret');
-		const newEnvelope = encryptSecret('new-secret', phase2.resolve(2)!, phase2.activeVersion, AAD);
+		const stage2 = parseKeyring({ keys: `2:${B64_2},1:${B64_1}`, active: '2' });
+		expect(decryptSecret(oldEnvelope, stage2.resolve, AAD).plaintext).toBe('old-secret');
+		const newEnvelope = encryptSecret('new-secret', stage2.resolve(2)!, stage2.activeVersion, AAD);
 		expect(newEnvelope.startsWith('v1:2:')).toBe(true);
-		expect(decryptSecret(newEnvelope, phase2.resolve, AAD).plaintext).toBe('new-secret');
+		expect(decryptSecret(newEnvelope, stage2.resolve, AAD).plaintext).toBe('new-secret');
 
-		// Phase 3: v1 retired. Old ciphertext fails closed with a typed code;
+		// Stage 3: v1 retired. Old ciphertext fails closed with a typed code;
 		// it does not fall back to v2.
-		const phase3 = parseKeyring({ keys: `2:${B64_2}`, active: '2' });
+		const stage3 = parseKeyring({ keys: `2:${B64_2}`, active: '2' });
 		try {
-			decryptSecret(oldEnvelope, phase3.resolve, AAD);
+			decryptSecret(oldEnvelope, stage3.resolve, AAD);
 			throw new Error('expected a SecretError');
 		} catch (caught) {
 			expect(caught).toBeInstanceOf(SecretError);
 			expect((caught as SecretError).code).toBe('unknown_key_version');
 		}
-		expect(decryptSecret(newEnvelope, phase3.resolve, AAD).plaintext).toBe('new-secret');
+		expect(decryptSecret(newEnvelope, stage3.resolve, AAD).plaintext).toBe('new-secret');
 	});
 
 	it('is not configured when neither variable is set', () => {

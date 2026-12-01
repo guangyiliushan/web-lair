@@ -20,7 +20,7 @@
 	 *
 	 * Display gates are per-layer: `readerView` owns the
 	 * badge + histogram (reader-facing), `readerDots` owns the anonymous
-	 * dots layer (the site option OR an admin viewer, register E2). The
+	 * dots layer (the site option OR an admin viewer). The
 	 * stream opens while EITHER layer is wanted, so admin dots survive
 	 * `readerView=false`, while heartbeats always flow.
 	 */

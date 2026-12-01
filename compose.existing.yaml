@@ -1,0 +1,6 @@
+# Existing-edge overlay: the host reverse proxy terminates TLS and forwards to
+# the app's loopback-only port. Caddy from compose.prod.yaml is not started.
+services:
+  app:
+    ports:
+      - '127.0.0.1:3000:3000'

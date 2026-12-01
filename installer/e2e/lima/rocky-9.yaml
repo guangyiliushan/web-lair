@@ -1,0 +1,27 @@
+# Lima VM: Rocky 9 (target: Podman rootful + SELinux Enforcing)
+vmType: qemu
+cpus: 4
+memory: 8GiB
+disk: 60GiB
+images:
+  - location: "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2"
+    arch: "x86_64"
+    digest: "sha256:4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e"
+mounts:
+  - location: "~"
+    writable: false
+provision:
+  - mode: system
+    script: |
+      dnf install -y podman container-tools crun
+      # SELinux Enforcing
+      setenforce 1 || true
+      # Quadlet directory
+      mkdir -p /etc/containers/systemd /usr/share/containers/systemd
+      # uid 1000
+      groupadd -g 1000 deploy || true
+      useradd -u 1000 -g 1000 -m -s /bin/bash deploy || true
+probes:
+  - script: |
+      podman info --format '{{.Host.Security.Rootless}}' && echo "podman ok"
+      getenforce && echo "selinux ok"

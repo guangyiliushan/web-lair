@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
 
       - name: package docs
         run: pnpm --dir docs build

@@ -44,12 +44,13 @@ project.inlang/cache/
 # Local tool directories
 .zcode/
 
-# Jobs data dir (dev default; J-2)
+# Jobs data dir (dev default)
 /data/
 deploy/backup.env
 
-# Gatus config rendered by deploy/monitoring/render-config.sh (M6 P3)
+# Gatus config rendered by deploy/monitoring/render-config.sh
 deploy/monitoring/conf.d/
 
 # Subagent-driven development scratch (plans, ledgers, review packages)
 .superpowers/
+.gomodcache/

@@ -5,7 +5,7 @@
  * shapes: the shared `<SeoHead>` component (which requires `title`) and a
  * literal `<title>` inside `<svelte:head>`. A page with neither ships an empty
  * SSR title — invisible to type-checking, unit tests and smoke tests because
- * hydration can still fill it in later (the F-01 regression class).
+ * hydration can still fill it in later (a known regression class).
  *
  * This file must stay node-pure (it runs directly, like check-entries.ts).
  */

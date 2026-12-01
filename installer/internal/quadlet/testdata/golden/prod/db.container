@@ -1,0 +1,17 @@
+[Unit]
+Description=web-lair db
+
+[Container]
+Image=postgres:18
+Environment=POSTGRES_PASSWORD=
+Volume=/srv/web-lair/pg:/var/lib/postgresql/data:Z
+HealthCmd=pg_isready
+HealthInterval=10s
+HealthRetries=5
+Network=web-lair.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+# Nightly installer matrix . Skeleton: unit tests run now;
+# the Lima VM matrix needs VM provisioning that does not exist yet.
+name: e2e-nightly
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One nightly at a time; a manual dispatch queues behind it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: installer (go test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: installer/go.mod
+          cache-dependency-path: installer/go.sum
+      - name: installer unit tests
+        working-directory: installer
+        run: go test -count=1 ./...
+
+  # One job per VM. Each runs the full lifecycle matrix. The jobs stay
+  # off until provisioning lands: set the repository variable
+  # ENABLE_E2E_VM_MATRIX=true to run them.
+  # fresh / rerun(no-op) / kill-resume / upgrade / rollback / repair / restore / uninstall.
+  # Provisioning (lima templates + compose-prod smoke) does not exist yet.
+  vm-ubuntu-24-04:
+    name: VM ubuntu 24.04
+    if: vars.ENABLE_E2E_VM_MATRIX == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Lima ubuntu 24.04 matrix"
+
+  vm-debian-12:
+    name: VM debian 12
+    if: vars.ENABLE_E2E_VM_MATRIX == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Lima debian 12 matrix"
+
+  vm-rocky-9:
+    name: VM rocky 9
+    if: vars.ENABLE_E2E_VM_MATRIX == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Lima rocky 9 (Podman/Quadlet, SELinux Enforcing)"

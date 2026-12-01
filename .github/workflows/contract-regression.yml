@@ -31,7 +31,7 @@ jobs:
       contents: read
       issues: write # the rolling regression issue is the only write
     steps:
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
 
       # Both gates run even when the first fails, so one issue records the whole
       # picture. The job still fails below.

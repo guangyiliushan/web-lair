@@ -1,0 +1,24 @@
+[Unit]
+Description=web-lair app
+After=db.service
+Requires=db.service
+
+[Container]
+Image=ghcr.io/guangyiliushan/web-lair/app:v0.0.1
+EnvFile=.env
+Environment=DATABASE_URL=postgres://db/web_lair
+Environment=DOMAIN=
+Environment=POSTGRES_PASSWORD=golden
+PublishPort=3000:3000
+Volume=/srv/web-lair/data:/data:Z
+HealthCmd=curl -f http://localhost:3000/api/health
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+Network=web-lair.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

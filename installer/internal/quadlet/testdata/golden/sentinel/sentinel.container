@@ -1,0 +1,12 @@
+[Unit]
+Description=web-lair sentinel
+
+[Container]
+Image=ghcr.io/guangyiliushan/web-lair/sentinel:v0.0.1
+Network=web-lair.network
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

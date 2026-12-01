@@ -17,7 +17,7 @@ async function solid(width: number, height: number): Promise<Buffer> {
 		.toBuffer();
 }
 
-describe('processImage (ledger §21 pipeline)', { timeout: 30_000 }, () => {
+describe('processImage pipeline', { timeout: 30_000 }, () => {
 	it('keeps aspect ratios and never enlarges (landscape / portrait / square / panorama)', async () => {
 		const cases: Array<{ w: number; h: number }> = [
 			{ w: 800, h: 600 },
@@ -132,7 +132,7 @@ describe('processImage (ledger §21 pipeline)', { timeout: 30_000 }, () => {
 		);
 	});
 
-	it('keeps the libheif floor at ≥1.22 (CVE line, ledger §21)', async () => {
+	it('keeps the libheif floor at ≥1.22 (CVE line)', async () => {
 		const pkg = JSON.parse(
 			await readFile(
 				new URL('../../../../node_modules/libheif-js/package.json', import.meta.url),

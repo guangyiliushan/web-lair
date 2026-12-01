@@ -125,7 +125,7 @@ app container so the bind mount disappears. A consumed token is not dangerous
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`  | strong, unique, **URL-safe** (`openssl rand -hex 32`) — the password is interpolated into `DATABASE_URL` verbatim                                                         |
 | `BETTER_AUTH_SECRET`                                   | ≥32 chars, high entropy                                                                                                                                                   |
-| `SECRETS_KEYS` / `SECRETS_KEY_ACTIVE`                  | runtime secret keyring (W2); see §4.2 — required once an encrypted key exists                                                                                             |
+| `SECRETS_KEYS` / `SECRETS_KEY_ACTIVE`                  | runtime secret keyring ; see §4.2 — required once an encrypted key exists                                                                                                 |
 | `ORIGIN`                                               | `https://<domain>` (no trailing slash)                                                                                                                                    |
 | `DOMAIN`                                               | same host, used by Caddy                                                                                                                                                  |
 | `ACME_EMAIL`                                           | Let's Encrypt expiry notices                                                                                                                                              |
@@ -150,7 +150,7 @@ app container so the bind mount disappears. A consumed token is not dangerous
 missing or not URL-safe (the table row covers the DSN mechanics). `SUPPRESSION_HMAC_KEY` is mandatory
 before the first start (production boot refuses; dev needs it for
 subscribe/unsubscribe) — `openssl rand -base64 32`, back it up.
-`SUBSCRIBE_TOKEN_SECRET` is mandatory too (F-13): the mailed token derives from
+`SUBSCRIBE_TOKEN_SECRET` is mandatory too: the mailed token derives from
 the stored nonce, so a missing secret leaves the app unable to mint a link.
 `MAIL_EVENTS_HMAC_KEY` is only needed when a bounce/complaint relay is
 configured.
@@ -181,7 +181,7 @@ $EDITOR deploy/backup.env      # POSTGRES_PASSWORD already mirrored from .env; a
                                #   + AWS_* + BACKUP_PING_URL + CHECK_PING_URL; see §4
 ```
 
-### 1.2 Mail route probes (deploy note Q7)
+### 1.2 Mail route probes
 
 Run on the box; the results pick **direct MTA** (default) or **relay**:
 
@@ -207,7 +207,7 @@ curl -s https://api.ipify.org; dig +short -x "$(curl -s https://api.ipify.org)"
   covers the RFC 4871 default header set **plus `List-Unsubscribe-Post`**
   (RFC 8058 §4).
 
-**DNS records (D-3 checklist):**
+**DNS records:**
 
 | Record | Name                                      | Value                                                                                           |
 | ------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -218,7 +218,7 @@ curl -s https://api.ipify.org; dig +short -x "$(curl -s https://api.ipify.org)"
 
 Send from the **subdomain** so a reputation problem never touches the apex.
 
-Subscription tokens (email hardening E1):
+Subscription tokens:
 
 - `SUBSCRIBE_TOKEN_TTL_DAYS` (default `1` = 24h; ceiling `3` = 72h, larger
   values are clamped and logged) bounds the confirmation link; expired links
@@ -226,7 +226,7 @@ Subscription tokens (email hardening E1):
   but a pending/unsubscribed resubmit outside the 15-minute resend cooldown
   rotates the token, so older mails' links stop working — the newest mail always
   carries a valid opt-out. A stable, never-rotating unsubscribe token is a
-  registered follow-up (F-15).
+  registered follow-up.
 - `SUBSCRIBE_HMAC_KEY` (`openssl rand -base64 32`) keys the per-address
   **5 / 24 h** cap. Empty/invalid degrades to IP-only limiting (`10 / h`) and
   logs `[email-hash] SUBSCRIBE_HMAC_KEY is missing...`; set it in production.
@@ -300,7 +300,7 @@ curl -sI https://$DOMAIN | head -1                    # 200
 curl -sI http://$DOMAIN | head -1                     # 308 → https
 deploy/compose-prod.sh exec app node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>console.log(r.status))"
 
-# M6: readiness (needs READY_TOKEN) and the ops surfaces that must be reachable
+# readiness (needs READY_TOKEN) and the ops surfaces that must be reachable
 deploy/compose-prod.sh exec app sh -lc \
   'wget -qO- --header="Authorization: Bearer $READY_TOKEN" http://127.0.0.1:3000/api/ready'
 deploy/compose-prod.sh ps gatus sentinel backrest     # sentinel/backrest "(healthy)"; gatus "Up" (no healthcheck: scratch image)
@@ -336,11 +336,11 @@ Then run the §1.4 migrate block unchanged (it is idempotent) and finish with
 `.env` so a rollback is a tag change. Never roll back a migration without
 restoring the pre-migration dump.
 
-### 2.1 E2 baseline rebuild (one-off, 2026-10-18)
+### 2.1 Consolidated baseline rebuild (one-off, 2026-10-18)
 
-E2 regenerated the single `0000_baseline.sql` in place (49 tables) instead of
-appending a migration, so `scripts/migrate.ts` **refuses to start** on a pre-E2
-database (`[migrate] this database predates the E2 baseline`). Upgrade such a
+A consolidation pass regenerated the single `0000_baseline.sql` in place (49 tables) instead of
+appending a migration, so `scripts/migrate.ts` **refuses to start** on a pre-consolidation
+database (`[migrate] this database predates the consolidated baseline`). Upgrade such a
 box by rebuilding the schema and restoring data. Run from the app directory
 with the target image pinned in `.env` (`APP_IMAGE=web-lair-app:<sha>`):
 
@@ -352,7 +352,7 @@ export APP_IMAGE=$(grep -E '^APP_IMAGE=' .env | cut -d= -f2- | tr -d '"')
 case "$APP_IMAGE" in *:local) echo 'APP_IMAGE=:local is overwritten per build; pin a SHA tag' >&2; exit 1;; esac
 docker image inspect "$APP_IMAGE" > /dev/null
 docker run --rm --entrypoint node "$APP_IMAGE" -e \
-  "const fs=require('node:fs'); if(!fs.readFileSync('drizzle/0000_baseline.sql','utf8').includes('CREATE TABLE \"email_suppressions\"')){console.error('image predates the E2 baseline');process.exit(1)}"
+  "const fs=require('node:fs'); if(!fs.readFileSync('drizzle/0000_baseline.sql','utf8').includes('CREATE TABLE \"email_suppressions\"')){console.error('image predates the consolidated baseline');process.exit(1)}"
 STAMP=$(date +%F_%H%M%S)
 BK=/srv/web-lair/pre-migrate
 mkdir -p "$BK"
@@ -373,11 +373,11 @@ echo "pre-rebuild user rows=$USERS" | tee "$BK/pre-counts-$STAMP.txt"
 
 # Full backup first; no -t (a TTY merges pg_dump warnings into stdout).
 deploy/compose-prod.sh exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-  > "$BK/pre-e2-$STAMP.dump"
-deploy/compose-prod.sh exec -T db pg_restore -l < "$BK/pre-e2-$STAMP.dump" > /dev/null
+  > "$BK/pre-consolidation-$STAMP.dump"
+deploy/compose-prod.sh exec -T db pg_restore -l < "$BK/pre-consolidation-$STAMP.dump" > /dev/null
 # TOC presence is not data: an empty dump still lists every table. Count the
 # user rows inside the archive before dropping anything.
-DUMP_USERS=$(docker exec -i db pg_restore -a -f - < "$BK/pre-e2-$STAMP.dump" 2>/dev/null | \
+DUMP_USERS=$(docker exec -i db pg_restore -a -f - < "$BK/pre-consolidation-$STAMP.dump" 2>/dev/null | \
   bash deploy/backup/count-user-rows.sh)
 [ "$DUMP_USERS" = "$USERS" ] || { echo "dump has $DUMP_USERS user rows, expected $USERS; aborting" >&2; exit 1; }
 
@@ -385,9 +385,9 @@ DUMP_USERS=$(docker exec -i db pg_restore -a -f - < "$BK/pre-e2-$STAMP.dump" 2>/
 { echo 'BEGIN;'; echo 'SET LOCAL session_replication_role = replica;'; \
   deploy/compose-prod.sh exec -T db sh -c \
   'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --column-inserts --no-owner --no-privileges -n public'; \
-  echo 'COMMIT;'; } > "$BK/pre-e2-data-$STAMP.sql"
-test -s "$BK/pre-e2-data-$STAMP.sql"
-grep -q '^INSERT INTO' "$BK/pre-e2-data-$STAMP.sql" || { echo 'data dump has no rows; aborting' >&2; exit 1; }
+  echo 'COMMIT;'; } > "$BK/pre-consolidation-data-$STAMP.sql"
+test -s "$BK/pre-consolidation-data-$STAMP.sql"
+grep -q '^INSERT INTO' "$BK/pre-consolidation-data-$STAMP.sql" || { echo 'data dump has no rows; aborting' >&2; exit 1; }
 
 # The suppression backfill runs after the drop; a bad key here would leave the
 # app stopped with an empty schema. Check it while the old database is intact.
@@ -401,7 +401,7 @@ deploy/compose-prod.sh exec -T db sh -c \
 deploy/compose-prod.sh run --rm app node bin/lair db migrate-prod
 deploy/compose-prod.sh exec -T db sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-  < "$BK/pre-e2-data-$STAMP.sql"
+  < "$BK/pre-consolidation-data-$STAMP.sql"
 RESTORED=$(deploy/compose-prod.sh exec -T db sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from \"user\""')
 [ "$RESTORED" = "$USERS" ] || { echo "restored user rows=$RESTORED, expected $USERS; aborting" >&2; exit 1; }
@@ -430,7 +430,7 @@ Requirements/notes:
   refuse unkeyed hashes; production boot checks it too).
 - `SET LOCAL session_replication_role = replica` requires the compose Postgres
   superuser (the default `POSTGRES_USER` here). It disables FK triggers for the
-  restore only; `--column-inserts` makes the dump immune to the two E2 columns.
+  restore only; `--column-inserts` makes the dump immune to the two consolidation columns.
 - The data-only restore never touches `drizzle.__drizzle_migrations`: the fresh
   ledger written by `migrate.ts` must remain the only row.
 - **tags are ASCII-only since 2026-10-23.** Before restoring a pre-taxonomy
@@ -438,10 +438,10 @@ Requirements/notes:
   a legacy CJK tag name aborts the data restore _after_ the schema drop (CHECKs
   are not disabled by `session_replication_role = replica`). Rename/drop those
   rows in the source dump first, or the restore will fail with `23514`.
-- Verify output must match the baseline generation the image carries — M7.5
+- Verify output must match the baseline generation the image carries — the current single baseline
   images print **60 tables / 138 indexes / 131 checks / 62 FKs / 41 uuidv7**
   (§2.3); older images print their own generation. If anything fails after the
-  drop, **do not re-run §2.1**; restore the full `pre-e2-<stamp>.dump` per §3
+  drop, **do not re-run §2.1**; restore the full `pre-consolidation-<stamp>.dump` per §3
   and ask for review.
 
 ### 2.2 Provenance baseline rebuild (one-off, 2026-10-20)
@@ -477,9 +477,9 @@ A pre-provenance full dump is a **different generation**: §3 detects it by the
 absence of `posts.writing_origin` and skips `verify-baseline`; restore it with
 the image tag that matches that dump.
 
-### 2.3 M7.5 single-baseline rebuild (one-off, 2026-11-21)
+### 2.3 Single-baseline rebuild (one-off, 2026-11-21)
 
-M7.5 regenerated `drizzle/0000_baseline.sql` from the live schema, folding every
+This rebuild regenerated `drizzle/0000_baseline.sql` from the live schema, folding every
 migration through `0009` (the `job_scripts` table included) into one file: 60
 tables, sha256
 `f240bab8c71d627f48f5ce2d20ee57f99ab516d426eaf3ab2ecdb36b63031dea`. The journal
@@ -493,7 +493,7 @@ nine-entry journal cannot be paired with the ten-row pre-stamp ledger (the gate
 goes red on A1 because that baseline has no `job_scripts`).
 
 Existing databases are upgraded by **stamping** the new ledger row (A′), not by
-replaying the baseline. An unstamped pre-M7.5 database usually fails `migrate`
+replaying the baseline. An unstamped pre-rebuild database usually fails `migrate`
 on the first `CREATE TABLE` (relation already exists), and that is expected: do
 not drop the schema by hand and do not retry. It is not a reliable signal,
 though. The migrator compares only the newest ledger row's `created_at` with
@@ -509,19 +509,18 @@ deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
 ```
 
 - Stamp = one row in `drizzle.__drizzle_migrations` carrying the baseline sha256
-  and the journal `when`. Back up the old rows first; the rebuild's local
-  backups are `notes/backups/m75-ledger-before-*.txt`. The copy drill
-  (`m75_copy`) and the live stamp both ended with `migrate` a no-op and this
-  gate green.
+  and the journal `when`. Back up the old rows first; the rebuild kept its
+  pre-stamp rows in `ledger-before-*.txt` beside the backups. A copy drill and
+  the live stamp both ended with `migrate` a no-op and this gate green.
 - The baseline is frozen once stamped: editing the SQL without bumping the
   journal `when` is silently skipped by the migrator (it compares timestamps
   only).
 - A box whose ledger shape is unknown: rebuild with the §2.1/§2.2 sequence (full
   dump → empty `public`/`drizzle` → `migrate-prod` → data-only restore →
   verify). Never hand-apply the baseline over a live schema.
-- `scripts/migrate.ts` keeps its historical preflights (pre-E2, pre-provenance,
-  …). Decision (B-05): no cleanup in P0 — they still name the rebuild procedure
-  for old boxes; revisit at the P1 exit together with 0009b.
+- `scripts/migrate.ts` keeps its historical preflights (pre-consolidation, pre-provenance,
+  …). Decision: keep the old names for now — they still name the rebuild procedure
+  for old boxes; revisit when the 0009b cleanup ships.
 
 ### 2.4 Append squash + rebuild, generic baseline name (one-off, 2026-11-28)
 
@@ -578,10 +577,10 @@ deploy/compose-prod.sh up -d --no-build   # after APP_IMAGE points at the previo
 If a migration ran (or a rebuild was performed): stop `app`, restore the
 matching full dump, then start the previous image. Migration-before-backup is
 forbidden (§4). Treat a dump and the image generation that wrote it as a pair:
-a post-E2 dump is schema-compatible with the old image (the new table and
+a post-consolidation dump is schema-compatible with the old image (the new table and
 columns are additive), but the old code neither writes `email_suppressions`
-nor `consent_version`, so running it over E2 data silently violates the E2
-invariants. Do not mix generations. Since M7.5 the pairing is three-way: the
+nor `consent_version`, so running it over pre-consolidation data silently violates those
+invariants. Do not mix generations. Since the single-baseline rebuild the pairing is three-way: the
 dump also carries `drizzle.__drizzle_migrations` rows, and a dump from another
 generation can be schema-identical yet unstampable (§4.7).
 
@@ -612,7 +611,7 @@ deploy/compose-prod.sh exec -T db sh -c \
 deploy/compose-prod.sh exec -T db sh -c \
   'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges -1 -e' \
   < "$DUMP"
-# The dump may be pre-E2 (48 tables), pre-provenance (49 tables, E2, no
+# The dump may be pre-consolidation (48 tables), pre-provenance (49 tables, no
 # writing_origin) or current. Probe both generation shapes and stop on
 # anything else.
 TABLES=$(deploy/compose-prod.sh exec -T db sh -c \
@@ -631,9 +630,9 @@ if [ "$HAS_SECRETS" = "t" ] && [ "$HAS_E2" = "t" ] && [ "$HAS_PROV" = "t" ]; the
 elif [ "$TABLES" = "49" ] && [ "$HAS_E2" = "t" ] && [ "$HAS_PROV" = "t" ]; then
   deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
 elif [ "$TABLES" = "49" ] && [ "$HAS_E2" = "t" ] && [ "$HAS_PROV" = "f" ]; then
-  echo "restored pre-provenance schema (49 tables, E2, no writing_origin); verify-baseline skipped — use the matching pre-provenance image"
+  echo "restored pre-provenance schema (49 tables, no writing_origin); verify-baseline skipped — use the matching pre-provenance image"
 elif [ "$TABLES" = "48" ] && [ "$HAS_E2" = "f" ]; then
-  echo "restored pre-E2 schema (48 public tables); verify-baseline skipped"
+  echo "restored pre-consolidation schema (48 public tables); verify-baseline skipped"
 else
   echo "unexpected restore shape (tables=$TABLES e2=$HAS_E2 provenance=$HAS_PROV secrets=$HAS_SECRETS); refusing to start" >&2
   exit 1
@@ -644,18 +643,18 @@ deploy/compose-prod.sh start backrest
 ```
 
 If §2.1 failed after the schema drop, **do not re-run it**; restore the
-`pre-e2-<stamp>.dump` exactly as above and ask for review. Never restore a
-pre-E2 dump into a schema that already has E2 tables without dropping it first:
+`pre-consolidation-<stamp>.dump` exactly as above and ask for review. Never restore a
+pre-consolidation dump into a schema that already has the consolidated tables without dropping it first:
 `pg_restore` without `--clean` fails on existing objects, and `--clean` leaves
 `email_suppressions` behind because it is absent from the old dump.
 
-**Code-only rollback across E2 is not symmetric.** The pre-E2 image writes
+**Code-only rollback across the consolidation is not symmetric.** The pre-consolidation image writes
 subscriptions without `consent_version` and opt-outs without
-`email_suppressions`; after rolling back and later re-deploying E2, run the
+`email_suppressions`; after rolling back and later re-deploying the consolidated image, run the
 three idempotent backfills again (§8) before enabling mail. Otherwise historical
 opt-outs can become mailable and new rows keep a NULL consent version.
 
-### 3.1 Auth keyring and OAuth token encryption (W1.5)
+### 3.1 Auth keyring and OAuth token encryption
 
 `src/lib/server/auth.ts` enables better-auth's official
 `account.encryptOAuthTokens`. New OAuth access/refresh tokens are stored as
@@ -718,12 +717,12 @@ Rollback:
   Budget one re-sign-in per affected account, and do not restore a
   pre-encryption dump unless every row written after it can be lost.
 
-### 3.2 Admin/GitHub sign-in policy (W1.6)
+### 3.2 Admin/GitHub sign-in policy
 
 GitHub can no longer mint an admin/owner session (`user.validateUserInfo`
 rejects it with `admin_github_sign_in_blocked`; the refusal is logged as
 `[auth] admin GitHub sign-in blocked`). Email + TOTP or a passkey remain; the
-passkey sign-in UI lands with W8, so email + TOTP is the available admin path
+passkey sign-in UI is not shipped yet, so email + TOTP is the available admin path
 today. The tailnet owner hand-off (loopback/tailnet identity) is a separate,
 registered path.
 
@@ -742,7 +741,7 @@ SQL
 This logs the admins out once; their next email + TOTP (or passkey) sign-in
 re-establishes the session under the new policy. No schema change is involved.
 
-### 3.3 Password hashing and rollback (W8.8)
+### 3.3 Password hashing and rollback
 
 New credential hashes use Argon2id (`$argon2id$...`) through better-auth's
 official `emailAndPassword.password` hooks. Verification is format-aware:
@@ -760,11 +759,11 @@ The default (`PASSWORD_HASH_ALGO` unset or `argon2id`) is the recommended
 state. Node 24+ is required because Argon2id uses `node:crypto` `argon2`
 (`engines.node` enforces it).
 
-## 4. Backups (D-4)
+## 4. Backups
 
-Two repositories with two passwords (T3-A, secrets register §0.1).
+Two repositories with two passwords (secrets register §0.1).
 
-**Who runs what (M6 P2).** The schedule belongs to Backrest (the `backrest`
+**Who runs what .** The schedule belongs to Backrest (the `backrest`
 service in `compose.prod.yaml`, UI on `127.0.0.1:9898`); the systemd backup
 timers no longer carry a schedule. The dump still comes from
 `deploy/backup/backup.sh --dump-only`, which Backrest runs as its
@@ -902,7 +901,7 @@ age, so deploy count does not grow the backup repo.
   (`DEADMAN_PING_URL`) — sharing one check would make a silent backup failure
   invisible on the next liveness tick.
 
-### 4.2 Restoring encrypted runtime credentials (W2.10)
+### 4.2 Restoring encrypted runtime credentials
 
 `ai_provider_secrets` and `webhook_secrets` are AES-256-GCM ciphertext under
 `SECRETS_KEYS`. The key is in the **config** repository (`.env`); the ciphertext
@@ -944,7 +943,7 @@ nullable). The **data** step is the one-way edge:
 Keep `SECRETS_KEYS` and the encrypted rows together: an image rollback without
 the keyring turns every stored credential into `decrypt_failed`.
 
-### 4.3 Retire the legacy webhook secret (W2.6, one-way data step)
+### 4.3 Retire the legacy webhook secret (one-way data step)
 
 Migrations 0001/0002 are additive and reversible; moving the plaintext value
 into `webhook_secrets` is not. Do it in this order:
@@ -983,22 +982,22 @@ volume.
 
 | Knob — set in `.env` (compose interpolation), **not** `deploy/backup.env` | Default                   |
 | ------------------------------------------------------------------------- | ------------------------- |
-| `BACKREST_DATA_CRON` (nightly data snapshot)                              | `0 30 3 * * *`            |
-| `BACKREST_CONFIG_CRON` (`.env` → config repository)                       | `0 40 3 * * *`            |
-| `BACKREST_CHECK_CRON` (data repo `check --read-data-subset`)              | `0 30 4 * * 0` (Sunday)   |
-| `BACKREST_CONFIG_CHECK_CRON` (config repo, full read)                     | `0 0 6 1 * *` (monthly)   |
-| `BACKREST_PRUNE_CRON`                                                     | `0 0 5 * * 0` (Sunday)    |
+| `BACKREST_DATA_CRON` (nightly data snapshot)                              | `30 3 * * *`              |
+| `BACKREST_CONFIG_CRON` (`.env` → config repository)                       | `40 3 * * *`              |
+| `BACKREST_CHECK_CRON` (data repo `check --read-data-subset`)              | `30 4 * * 0` (Sunday)     |
+| `BACKREST_CONFIG_CHECK_CRON` (config repo, full read)                     | `0 6 1 * *` (monthly)     |
+| `BACKREST_PRUNE_CRON`                                                     | `0 5 * * 0` (Sunday)      |
 | `BACKREST_TZ`                                                             | `UTC`                     |
 | `BACKREST_RENDER_CONFIG`                                                  | unset; `force` re-renders |
 
-- Cron is Backrest's 6-field format (seconds first) evaluated in `BACKREST_TZ`.
+- Cron is Backrest's 5-field standard format evaluated in `BACKREST_TZ`.
   `03:30` therefore means 03:30 **UTC** unless TZ is changed — deliberate: a host
   timezone change must not silently move the backup. A 5-field (systemd-style)
   value is rejected at render time instead of being accepted as "never fires".
 - The rendered file wins after the first start, so UI edits survive a restart.
   A `*_CRON` change in `.env` needs `BACKREST_RENDER_CONFIG=force` once
   (`deploy/compose-prod.sh up -d backrest`) before it takes effect.
-- **Network isolation (review P0).** Backrest listens on `0.0.0.0:9898` inside
+- **Network isolation.** Backrest listens on `0.0.0.0:9898` inside
   the container with `auth.disabled`, and its hooks are shell commands — so any
   container that can route to it can execute commands in the container that holds
   both restic passwords. It therefore has two networks and shares neither with
@@ -1088,7 +1087,7 @@ It restores the newest snapshot of both repositories into a scratch directory,
 starts a `postgres:18` container (no published port, removed on exit),
 `pg_restore`s the staging dump into it, compares row counts with the live
 database (read-only), runs `deploy/backup/orphan-check.sql` over every foreign
-key (F-22: the restore path disables FK triggers, so "exit 0" proves nothing),
+key (the restore path disables FK triggers, so "exit 0" proves nothing),
 compares N media objects byte-for-byte against the live RustFS volume and prints
 `rto_seconds` / `rpo_seconds` plus the snapshot ids.
 
@@ -1098,7 +1097,7 @@ compares N media objects byte-for-byte against the live RustFS volume and prints
   that is drift, not a bad backup. Without the flag the difference is a warning.
 - `--sample N` changes the media sample size (default 5), `--keep` leaves the
   scratch tree and the drill database for inspection.
-- Local-repository rehearsal (no offsite credentials — what the M6 P2 rehearsal
+- Local-repository rehearsal (no offsite credentials — what the rehearsal
   used):
 
 ```bash
@@ -1107,7 +1106,7 @@ RESTIC_REPOSITORY=/repos/lair-data RESTIC_CONFIG_REPOSITORY=/repos/lair-config \
 deploy/restore-drill.sh
 ```
 
-### 4.6 External media provider (W7) and the restore drill
+### 4.6 External media provider and the restore drill
 
 **What backs up what.** Database and config stay restic repositories (§4); the
 media objects follow the provider:
@@ -1144,7 +1143,7 @@ A cutover is refused unless: a complete copy of exactly this target exists
 provider is explicitly set to **logical delete** (deletes become delete
 markers; space is not reclaimed).
 
-Provider support is tiered (decision Q11): **Tier 1 = AWS S3, Cloudflare R2,
+Provider support is tiered : **Tier 1 = AWS S3, Cloudflare R2,
 MinIO** — the tested matrix (`providerType` aws-s3 / r2 / minio).
 **Tier 2 = B2, Wasabi, Spaces** are best-effort: run the connection test and
 one real upload before trusting them, and treat a failure there as a provider
@@ -1172,14 +1171,14 @@ source/key version from the page, `/i` status for one live and one deleted key,
 and how long the drill took (RTO) — the page's read-only Database block shows
 the mode, masked host and applied-migration count after the restore.
 
-### 4.7 Restoring across the M7.5 baseline split
+### 4.7 Restoring across the baseline split
 
 A dump is not only row data. `deploy/backup/backup.sh` runs `pg_dump -Fc`
 against the whole database, so every `pg.dump` carries the `public` schema
 **and** the migration ledger `drizzle.__drizzle_migrations`. The dump comes
 from Backrest's snapshot-start hook, in the same run that snapshots
 `$DATA_DIR`, so one snapshot is one consistent tuple. What the dump cannot
-carry is the image generation that wrote it, and since M7.5 (§2.3) the ledger
+carry is the image generation that wrote it, and since the single-baseline rebuild (§2.3) the ledger
 no longer matches images built before the regeneration. A restore is therefore
 a triple — dump, ledger rows, image generation — and all three must agree.
 
@@ -1187,31 +1186,31 @@ Classify the restored shape with the gate, before `up` and before `migrate`:
 
 ```bash
 deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
-# green                       → M7.5 shape: start the M7 image
+# green                       → current shape: start the pre-rebuild image
 # A8 red, job_scripts present → 0009-era, not stamped: stamp per §2.3, then
 #                               migrate (no-op) and re-run this gate
 # job_scripts missing         → pre-0009: rebuild per the §2.3 bullet
 ```
 
 A8 is what makes this reliable: it requires one ledger row per journal entry
-and the baseline hash in the ledger, so it rejects both pre-M7.5 shapes.
+and the baseline hash in the ledger, so it rejects both pre-rebuild shapes.
 `migrate` alone does not, because it compares only the newest ledger row's
 `created_at` with the journal `when`; "migrate did not complain" proves nothing
 here. On the stamp itself, back up the old rows first (the §2.3 procedure).
 
 Undoing the stamp — putting a stamped box back on the 0009-era ledger so a
-pre-M7.5 image can run on it — is the mirror image, and it is drill-verified
-(B-08; the receipt is in the release coordination notes, not in this repo):
+pre-rebuild image can run on it — is the mirror image, and it is drill-verified
+(the receipt is kept outside this repo):
 
-1. back up the current rows (`id`, `hash`, `created_at`, ordered by `id`); the
-   M7.5 rebuild kept its pre-stamp rows in
-   `notes/backups/m75-ledger-before-*.txt`;
+1. back up the current rows (`id`, `hash`, `created_at`, ordered by `id`);
+   the single-baseline rebuild kept its pre-stamp rows in
+   `ledger-before-*.txt` (operator-side copy);
 2. restore those ten rows (`0000`–`0009`) into `drizzle.__drizzle_migrations`;
 3. check out the matching drizzle tree —
    `git worktree add ../pre-regen pre-baseline-regen` — and run **that**
    generation's `node bin/lair db verify-baseline`; green means the ten-row
    ledger and the ten-entry journal agree;
-4. only then start the pre-M7.5 image that matches the dump.
+4. only then start the pre-rebuild image that matches the dump.
 
 Neither half works on its own: a stamped ledger against the tag's tree fails A8
 (ten rows, one journal entry), and `8cb780fe` against the ten-row ledger fails
@@ -1240,10 +1239,10 @@ Forbidden combinations, none of them "just for a few minutes":
   Dry-run first (no `--apply`): a name whose file and row hash differ is a
   conflict and aborts the whole import instead of guessing.
 
-- **An M7.5 dump on a pre-M7.5 image.** The image's journal is older than the
+- **A current dump on a pre-rebuild image.** The image's journal is older than the
   ledger, so `migrate` no-ops and the app runs without touching
   `job_scripts`: edits land in `$DATA_DIR` only, the rows stay stale, and the
-  next M7 start reads the stale rows. Nothing errors.
+  next start on the older image reads the stale rows. Nothing errors.
 - **A dump restored over live schemas.** `pg_restore` fails on existing
   objects; `--clean` leaves the tables the old dump does not contain. §3 drops
   `public` and `drizzle` first for this reason.
@@ -1273,7 +1272,7 @@ gate output with the drill receipt.
 | Disk / memory thresholds                   | `system.resources` job: 85% warn / 75% clear per mount + cgroup memory, one alert per metric per day via `notify()`; pings `HEALTHCHECKS_RESOURCES_URL` (`/fail` while latched, on a collection error, or when the latch file is unwritable) |
 | SMTP transport                             | `mail.probe` job: daily `verify()`, one real Sunday mail to the owner; pings `HEALTHCHECKS_MAIL_URL` on failure                                                                                                                              |
 
-In-box monitoring is Gatus (config-as-code, M6 P3); setup and the full env
+In-box monitoring is Gatus (config-as-code); setup and the full env
 list live in `deploy/monitoring/README.md`. Bark alerts stay off until
 `BARK_URL` is set; `SITE_DOMAIN` gates the TLS/domain checks. Gatus UI is
 `127.0.0.1:8080` (SSH tunnel only; loopback-bound). **Uptime Kuma is still
@@ -1293,7 +1292,7 @@ endpoint alerts by design) and keep the Kuma/healthchecks drain check as the
 liveness signal. Admin **login over HTTPS** is likewise not watched: only the
 internal `/admin` 303 guard is.
 
-### 5.1 healthchecks checks owned by the backup stack (M6 P2)
+### 5.1 healthchecks checks owned by the backup stack
 
 | Variable                | Fires on                                                  | Check period    |
 | ----------------------- | --------------------------------------------------------- | --------------- |
@@ -1306,7 +1305,7 @@ internal `/admin` 303 guard is.
 All five are unset-tolerant (the hook logs and skips), so a fresh install without
 healthchecks does not fail every run.
 
-**P3 handoff:** the P3 task list says "deadman (5m), backup, optional external
+**Handoff note:** the original monitoring task list said "deadman (5m), backup, optional external
 HTTP" — the backup stack alone now owns four of these, and `CHECK_PING_URL`
 changed owner (systemd weekly unit → Backrest `checkPolicy`). Do not copy the
 old timer's period; use the table above.
@@ -1351,7 +1350,7 @@ per-window top-N (`TRAFFIC_TOPN`, the 1.1.5 default 50 here); paths outside the 
 The exact 404 count comes from the status breakdown; per-path rows expose only
 the 4xx class.
 
-### 5.3 Readiness probe (`/api/ready`, M6 P4 / F-10)
+### 5.3 Readiness probe (`/api/ready`)
 
 `/api/health` is **liveness** (never touches dependencies, used by the container
 supervisor). `/api/ready` is **readiness**: `select 1` on PG plus a Valkey `PING`
@@ -1380,7 +1379,7 @@ removes it otherwise (an unconditional endpoint would be permanently red on an
 install that never configured the token). Verify both directions with
 `bash deploy/monitoring/verify-config.sh`.
 
-### 5.4 Resource thresholds (F-7) and the mail probe (F-10)
+### 5.4 Resource thresholds and the mail probe
 
 `system.resources` (every 15 min) reads **the real data volume and the
 container's cgroup limit**, not `process.cwd()` / host `os.freemem()`:
@@ -1397,7 +1396,7 @@ container's cgroup limit**, not `process.cwd()` / host `os.freemem()`:
   in the `ops` preference group) **and** `HEALTHCHECKS_RESOURCES_URL` (`/fail`
   while latched, on a collection error, or when the latch file is unwritable).
   A probe that cannot write its own state counts as a failure — silently losing
-  the latch is exactly the failure mode F-7 exists to prevent.
+  the latch is exactly the failure mode this latch exists to prevent.
 - State file: `$DATA_DIR/system-resources-state.json` (uid 1000 must be able to
   write it; a missing or corrupt file resets the latch rather than throwing).
 
@@ -1406,7 +1405,7 @@ real mail** to the owner. Failure → `mail.probe.failed` in the outbox +
 `HEALTHCHECKS_MAIL_URL` `/fail`. `MAIL_ENABLED=false` and a broken relay are
 reported separately (a disabled feature is not an alarm).
 
-### 5.5 Notification delivery (M6 P5: outbox → email / Bark)
+### 5.5 Notification delivery (outbox → email / Bark)
 
 Business events are written to `notification_deliveries` **inside the producing
 transaction** (savepoint), then delivered by the drain's fourth segment.
@@ -1432,8 +1431,8 @@ backlog of stale alerts).
 
 ### 5.6 Alert handling
 
-Per-alert runbooks (meaning / first five minutes / recovery / escalation) live
-in `notes/coordination/m6/p7/alert-runbooks.md`. Escalation ladder: L1 single
+Per-alert runbooks (meaning / first five minutes / recovery / escalation) are
+operator-side documents. Escalation ladder: L1 single
 endpoint red → L2 two core endpoints red or two failed backup nights (freeze
 releases, run a restore drill) → L3 admin exposure, corrupt repo/volume, or a
 box unreachable for 15 minutes (stop the bleeding first).
@@ -1463,7 +1462,7 @@ ALLOW_GAME_DAY=1 bash deploy/game-day.sh --drill all --receipt /srv/web-lair/dri
   recovery in ~10 s: it measures the detection path, not production noise
   thresholds.
 
-Local receipt (2026-11-16, `notes/coordination/m6/p7/logs/game-day-20261116.json`):
+Local receipt (2026-11-16):
 **pg detected 10 s / recovered 10 s · container detected 10 s / recovered 11 s**
 (gatus v5.38.0, `postgres:18`, `nginx:alpine`).
 
@@ -1479,12 +1478,12 @@ sudo systemctl enable --now web-lair-drain.timer web-lair-deadman.timer
 systemctl list-timers --all | grep web-lair      # verification
 ```
 
-| Unit                          | Cadence                    | Job                                                                                                                                                    |
-| ----------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `web-lair-drain.timer`        | 1 min                      | `deploy/compose-prod.sh run --rm --no-deps --name web-lair-drain app node jobs/drain.ts`                                                               |
-| `web-lair-deadman.timer`      | 5 min                      | liveness ping (`HC_DEADMAN_URL`, falls back to `DEADMAN_PING_URL`), skipped when both are unset; reports `/fail` when Gatus' `/health` is down (M6 P3) |
-| `web-lair-backup.timer`       | **none — removed (M6 P2)** | schedule moved to the `backrest` service (RUNBOOK)                                                                                                     |
-| `web-lair-backup-check.timer` | **none — removed (M6 P2)** | `checkPolicy` in the rendered Backrest config (§4.4)                                                                                                   |
+| Unit                          | Cadence            | Job                                                                                                                                            |
+| ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web-lair-drain.timer`        | 1 min              | `deploy/compose-prod.sh run --rm --no-deps --name web-lair-drain app node jobs/drain.ts`                                                       |
+| `web-lair-deadman.timer`      | 5 min              | liveness ping (`HC_DEADMAN_URL`, falls back to `DEADMAN_PING_URL`), skipped when both are unset; reports `/fail` when Gatus' `/health` is down |
+| `web-lair-backup.timer`       | **none — removed** | schedule moved to the `backrest` service (RUNBOOK)                                                                                             |
+| `web-lair-backup-check.timer` | **none — removed** | `checkPolicy` in the rendered Backrest config (§4.4)                                                                                           |
 
 `run --rm` (not `exec`) so each tick is an independent container and a dead app
 container cannot masquerade as a running timer. Exit codes: 0 tick done,
@@ -1506,7 +1505,7 @@ without cookies. Run this from the box (compose binds the app on the internal
 network; use `deploy/compose-prod.sh exec app` or an equivalent local URL):
 
 ```bash
-# F-13: the token is derived from the stored nonce, so print it instead of
+# The token is derived from the stored nonce, so print it instead of
 # reading a (no longer existing) plaintext column.
 TOKEN=$(deploy/compose-prod.sh run --rm app node bin/lair site print-subscribe-token reader@example.com)
 curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
@@ -1524,7 +1523,7 @@ a silent `200` would let the receiver drop a valid opt-out. The ordinary form
 endpoints must keep rejecting Origin-less POSTs with `403` — see
 `src/lib/server/security/csrf.ts`.
 
-### 6.2 Stop-write window drill (`job_scripts`, M7 J-08)
+### 6.2 Stop-write window drill (`job_scripts`)
 
 `0009b` makes `job_scripts` the only script source, so the cutover needs a
 short **stop-write window**: stop the drain, migrate, export the table to the
@@ -1567,9 +1566,7 @@ the banner; the drill script prints the child's resolution
 
 Measured 2026-11-22 on the local Windows host (`local` -> `m7_drill`, 60
 tables, two seeded fixture rows — `local` ships `job_scripts` empty, so the
-drill seeds two scripts or the round trip would "pass" on zero rows). Script:
-`notes/coordination/m7/scripts/j08-stop-write-drill.sh`; log:
-`notes/coordination/m7/logs/j08-drill.log`.
+drill seeds two scripts or the round trip would "pass" on zero rows). Script and log are operator-side drill artifacts.
 
 | Step                | Command                                        | Expected                                         | Measured   |
 | ------------------- | ---------------------------------------------- | ------------------------------------------------ | ---------- |
@@ -1616,11 +1613,10 @@ before that build must not treat a failed import as "0 rows, nothing to do".
 | A notification never arrived             | `/admin/settings/notifications` delivery log: `failed` + `response_code`/error, or the group/channel is off in preferences                    |
 | Alert arrives but no recovery            | Gatus sends RESOLVED after `success-threshold`; if the endpoint was deleted instead of fixed the fragment was re-rendered (touch `zz-*.yaml`) |
 
-Per-alert detail (meaning / first five minutes / recovery / escalation) lives in
-`notes/coordination/m6/p7/alert-runbooks.md`. In-repo config truth:
+Per-alert detail (meaning / first five minutes / recovery / escalation) are operator-side documents. In-repo config truth:
 `deploy/monitoring/` (Gatus) and `deploy/systemd/` (host timers).
 
-## 8. Email retention and suppression (E2)
+## 8. Email retention and suppression
 
 **Suppression list.** `email_suppressions` stores only `HMAC-SHA256(email)` with
 the independent `SUPPRESSION_HMAC_KEY` (`openssl rand -base64 32`), a reason
@@ -1639,7 +1635,7 @@ every suppression operation, reads included — never an unkeyed hash
 - Keep the key in backups. Rotating it orphans every existing hash. Addresses
   that still exist in `subscriptions.email` can be rehashed by a migration;
   addresses that exist **only** in `email_suppressions` cannot be recomputed.
-  Do not rotate without a key-version migration (F-14).
+  Do not rotate without a key-version migration.
 - Retention: keep suppression rows **for as long as the address could ever be
   contacted**; never prune them with the subscription sweep. (Two years is a
   common audit floor, not a CAN-SPAM/ICO limit.)
@@ -1651,25 +1647,25 @@ consent/opt-out evidence; `consent_version` records which text the reader
 agreed to (`2026-10-v1` from this release, `legacy` for rows restored from
 before the column existed). A previously subscribed address that re-submits
 re-enters `pending` with `verified_at` cleared; its earlier consent is not
-retained in this table (registered follow-up F-16: append-only consent
-history). Pre-E2 pending opt-outs were deleted without a suppression row and
-are **not recoverable** by the backfill; suppression coverage starts at E2.
+retained in this table (append-only consent
+history is a registered follow-up). Pre-consolidation pending opt-outs were deleted without a suppression row and
+are **not recoverable** by the backfill; suppression coverage starts with the consolidated baseline.
 
-**Consent backfill (once, after restoring pre-E2 data):**
+**Consent backfill (once, after restoring pre-consolidation data):**
 
 ```bash
 deploy/compose-prod.sh run --rm app node bin/lair db backfill-consent            # dry-run
 deploy/compose-prod.sh run --rm app node bin/lair db backfill-consent --apply
 ```
 
-**Suppression backfill (once, after restoring pre-E2 opt-outs):**
+**Suppression backfill (once, after restoring pre-consolidation opt-outs):**
 
 ```bash
 deploy/compose-prod.sh run --rm app node bin/lair db backfill-suppressions             # dry-run
 deploy/compose-prod.sh run --rm app node bin/lair db backfill-suppressions --apply
 ```
 
-**Subscription tokens (F-13).** Rows store `token_nonce` (random 32B, 43 chars)
+**Subscription tokens.** Rows store `token_nonce` (random 32B, 43 chars)
 and `token_hash = sha256(token)`. The mailed token is
 `HMAC-SHA256(SUBSCRIBE_TOKEN_SECRET, 'wl:subscribe:token:v1:' || nonce)`, so the
 database holds no usable link and the service can still re-derive the exact URL
@@ -1688,7 +1684,7 @@ link (the nonce stays, but the derivation changes); with the 24-72h TTL that is
 a bounded loss — pending readers just request a new mail. Rotate it together
 with a mail-template check, never mid-broadcast.
 
-**Suppression key versions (F-14).** `email_suppressions.key_version` records
+**Suppression key versions.** `email_suppressions.key_version` records
 which derivation produced a row's hash. Version 1 is the master key itself
 (`HMAC(SUPPRESSION_HMAC_KEY, email)`); v≥2 derive their key from the same master
 (`HMAC(master, 'wl:suppression:key:vN')`), so the box keeps one secret and every
@@ -1712,7 +1708,7 @@ that mismatch. Replacing the _master_ key is not a rotation — it makes v1 rows
 unreadable by construction; treat it as a data-loss event and keep the old key
 in the backup set if it must be retired.
 
-**Bounce / complaint webhook (E2-4).** `POST /api/mail/events` expects JSON
+**Bounce / complaint webhook.** `POST /api/mail/events` expects JSON
 `{ "email": "...", "reason": "bounced" | "complained" }` signed over
 `<timestamp>.<raw-body>`:
 
@@ -1746,3 +1742,82 @@ A red stays red at most 4 days, then exactly one of: fixed, or the test is
 isolated/quarantined with the reason written down. Retries in CI are capped at
 1 (`playwright.config.ts`); Playwright's own "flaky" label (passed on retry)
 marks the entries to log.
+
+## 10. Installer anchors (web-lair installer)
+
+The installer's error codes (`WL-<area>-<n>`) and probe `Fix` hints reference
+these anchors. Each anchor below is the operator action for that check.
+
+### install/docker
+
+The Docker CE runtime is missing or the daemon is down (`PF-02` /
+`WL-PF-02`). Ubuntu 24.04 / Debian 12 path:
+
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io
+sudo systemctl enable --now docker && docker version
+```
+
+Rocky 9 uses rootful Podman + Quadlet instead; the installer detects it
+and warns.
+
+### install/cgroup
+
+`/sys/fs/cgroup/cgroup.controllers` missing (`WL-PF-03`): the box booted with
+legacy cgroup v1. Enable the unified hierarchy:
+
+```bash
+grep cgroup /proc/mounts          # expect cgroup2 on /sys/fs/cgroup
+# on GRUB boxes:
+sudo sed -i 's/^GRUB_CMDLINE_LINUX="/GRUB_CMDLINE_LINUX="systemd.unified_cgroup_hierarchy=1 /' /etc/default/grub
+sudo update-grub && sudo reboot
+```
+
+### install/user
+
+No uid/gid 1000 user (`WL-PF-04`) — bind mounts under `${DATA_DIR}` are not
+writable by the image's node user:
+
+```bash
+sudo groupadd -g 1000 deploy && sudo useradd -u 1000 -g 1000 -m deploy
+```
+
+### install/dns
+
+The domain does not resolve (`WL-PF-06`): create the A/AAAA record for
+`${DOMAIN}` pointing at this host and confirm before retrying:
+
+```bash
+dig +short <domain> A
+```
+
+### install/disk
+
+Under 20 GiB free below `${DATA_DIR}` (`WL-PF-07`): prune docker artifacts or
+extend the volume; the installer never deletes data.
+
+### install/clock
+
+NTP not synchronized (`WL-PF-10`); TLS and HMAC checks depend on it:
+
+```bash
+sudo timedatectl set-ntp true && timedatectl status
+```
+
+### install/keys
+
+`SECRETS_KEYS` / keyring mismatch on restore or upgrade: the
+snapshot cannot be decrypted/verified by this install. Restore the exact
+`SECRETS_KEYS` + `SECRETS_KEY_ACTIVE` pair from the offline password manager
+into the managed `.env` block, or restore from a snapshot taken under the
+current keys. The installer refuses (exit 2/3) rather than guessing.
+
+### install/first-deploy
+
+Without the installer binary, the manual path is §1 (First deploy) with
+`bootstrap-secrets.sh` for the secret set; the installer automates exactly
+that flow and records `install-report/v1`.

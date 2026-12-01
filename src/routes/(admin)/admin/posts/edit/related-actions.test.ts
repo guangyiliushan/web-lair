@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Route-level tests for the editor's `related` action (Z-03): the guard runs
+ * Route-level tests for the editor's `related` action: the guard runs
  * first, a malformed id never reaches the uuid column, a missing post answers
  * 404, and a storage fault answers a banner (500) instead of throwing - the
  * editor's unsaved working copy survives either way.

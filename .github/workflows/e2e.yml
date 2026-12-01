@@ -51,7 +51,7 @@ jobs:
     # A local full run is 17 minutes at one worker; the cap is for hangs.
     timeout-minutes: 60
     steps:
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
 
       # compose.yaml reads `.env` and the fixtures script loads it explicitly,
       # so the credentials here must match the workflow env above.

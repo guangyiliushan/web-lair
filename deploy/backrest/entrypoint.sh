@@ -30,7 +30,7 @@ json_safe() { # name value
 }
 
 # Schedule fragment: "disabled" (or empty) turns the operation off; anything else
-# must be a 6-field cron expression (seconds first, Backrest's format). Formatting
+# must be a 5-field standard cron expression (Backrest 1.14+ format). Formatting
 # only — validation happens up front in validate_schedule(), because a function
 # called inside $( ) cannot abort the render with `exit`.
 schedule_json() {
@@ -63,8 +63,8 @@ validate_schedule() { # name value
 	set -- $value
 	IFS=$old_ifs
 	set +f
-	if [ "$#" -ne 6 ]; then
-		log "$name has $# fields; Backrest needs 6 (seconds first), e.g. '0 30 3 * * *'"
+	if [ "$#" -ne 5 ]; then
+		log "$name has $# fields; Backrest needs 5 fields, e.g. '30 3 * * *'"
 		exit 1
 	fi
 	for field in "$@"; do
@@ -104,11 +104,11 @@ render() {
 	json_safe RESTIC_CONFIG_PASSWORD "$RESTIC_CONFIG_PASSWORD"
 	json_safe BACKREST_INSTANCE "$INSTANCE"
 
-	validate_schedule BACKREST_DATA_CRON "${BACKREST_DATA_CRON:-0 30 3 * * *}"
-	validate_schedule BACKREST_CONFIG_CRON "${BACKREST_CONFIG_CRON:-0 40 3 * * *}"
-	validate_schedule BACKREST_CHECK_CRON "${BACKREST_CHECK_CRON:-0 30 4 * * 0}"
-	validate_schedule BACKREST_CONFIG_CHECK_CRON "${BACKREST_CONFIG_CHECK_CRON:-0 0 6 1 * *}"
-	validate_schedule BACKREST_PRUNE_CRON "${BACKREST_PRUNE_CRON:-0 0 5 * * 0}"
+	validate_schedule BACKREST_DATA_CRON "${BACKREST_DATA_CRON:-30 3 * * *}"
+	validate_schedule BACKREST_CONFIG_CRON "${BACKREST_CONFIG_CRON:-40 3 * * *}"
+	validate_schedule BACKREST_CHECK_CRON "${BACKREST_CHECK_CRON:-30 4 * * 0}"
+	validate_schedule BACKREST_CONFIG_CHECK_CRON "${BACKREST_CONFIG_CHECK_CRON:-0 6 1 * *}"
+	validate_schedule BACKREST_PRUNE_CRON "${BACKREST_PRUNE_CRON:-0 5 * * 0}"
 
 	add_repo_env AWS_ACCESS_KEY_ID
 	add_repo_env AWS_SECRET_ACCESS_KEY
@@ -142,8 +142,8 @@ render() {
           "actionCommand": { "command": "sh /hooks/hook-check-end.sh --failed" }
         }
       ],
-      "checkPolicy": { "schedule": $(schedule_json "${BACKREST_CHECK_CRON:-0 30 4 * * 0}"), "readDataSubsetPercent": 5 },
-      "prunePolicy": { "schedule": $(schedule_json "${BACKREST_PRUNE_CRON:-0 0 5 * * 0}"), "maxUnusedPercent": 5 }
+      "checkPolicy": { "schedule": $(schedule_json "${BACKREST_CHECK_CRON:-30 4 * * 0}"), "readDataSubsetPercent": 5 },
+      "prunePolicy": { "schedule": $(schedule_json "${BACKREST_PRUNE_CRON:-0 5 * * 0}"), "maxUnusedPercent": 5 }
     },
     {
       "id": "lair-config",
@@ -164,7 +164,7 @@ render() {
           "actionCommand": { "command": "sh /hooks/hook-check-end.sh --config --failed" }
         }
       ],
-      "checkPolicy": { "schedule": $(schedule_json "${BACKREST_CONFIG_CHECK_CRON:-0 0 6 1 * *}"), "readDataSubsetPercent": 100 }
+      "checkPolicy": { "schedule": $(schedule_json "${BACKREST_CONFIG_CHECK_CRON:-0 6 1 * *}"), "readDataSubsetPercent": 100 }
     }
   ],
   "plans": [
@@ -172,7 +172,7 @@ render() {
       "id": "lair-nightly",
       "repo": "lair-data",
       "paths": ["/staging", "/lair-data", "/lair-rustfs"],
-      "schedule": $(schedule_json "${BACKREST_DATA_CRON:-0 30 3 * * *}"),
+      "schedule": $(schedule_json "${BACKREST_DATA_CRON:-30 3 * * *}"),
       "retention": { "policyTimeBucketed": { "daily": 7, "weekly": 4, "monthly": 6 } },
       "hooks": [
         {
@@ -191,7 +191,7 @@ render() {
       "id": "lair-config-daily",
       "repo": "lair-config",
       "paths": ["/lair-env"],
-      "schedule": $(schedule_json "${BACKREST_CONFIG_CRON:-0 40 3 * * *}"),
+      "schedule": $(schedule_json "${BACKREST_CONFIG_CRON:-40 3 * * *}"),
       "retention": { "policyTimeBucketed": { "daily": 30, "monthly": 12 } },
       "hooks": [
         {

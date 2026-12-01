@@ -1,20 +1,20 @@
 # Gatus 监控（箱内）
 
-M6 P3 的监控层：Gatus 在箱子**里面**跑，负责“部分故障”（应用路由坏、PG/RustFS
+监控层：Gatus 在箱子**里面**跑，负责“部分故障”（应用路由坏、PG/RustFS
 端口死、证书/域名将过期、drain 停跑）。整机/线路全灭只能由箱外的 healthchecks
-发现——两层不可互相替代（plan §3.3 判据 C1）。
+发现——两层不可互相替代。
 
 ## 1. 文件
 
-| 文件                       | 作用                                                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gatus.yaml`               | 核心配置，永远加载：HTTP `/`、`/zh-cn/posts`、`/sitemap.xml`、`/admin`（303）、TCP PG/RustFS、Bark 告警块（`/api/ready` 在片段里，见下一行）         |
-| `fragments/domain.yaml`    | TLS 证书 + 域名到期，仅当 `SITE_DOMAIN` 非空时渲染                                                                                                   |
-| `fragments/drain.yaml`     | drain 心跳 external endpoint（**30m** 无心跳即告警，窗口须覆盖最长 tick），仅当 `DRAIN_HEARTBEAT_TOKEN` 非空时渲染                                   |
-| `fragments/app-ready.yaml` | `/api/ready` 就绪探针（Bearer），**仅当 `READY_TOKEN` 非空时渲染**：生产无 token 时该路由对所有来源 404，常驻核心配置会永久红（P4 合入后从核心移出） |
-| `render-config.sh`         | 把核心 + 片段装进 `conf.d/`（gitignored）。**内容幂等**（`cmp` 后才写）：Gatus 每 30s 按 mtime 热重载，无变化写入会清空内存状态与已触发告警          |
-| `verify-config.sh`         | 启动校验（T3.5）：核心 / 全量 / 两个负例 / 硬化参数，五条断言（含 app-ready 双向）                                                                   |
-| `compose.monitoring.yaml`  | 生产 overlay：pin 镜像、`127.0.0.1:8080`、`internal`+`edge`、`read_only`、无 `depends_on: app`                                                       |
+| 文件                       | 作用                                                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gatus.yaml`               | 核心配置，永远加载：HTTP `/`、`/zh-cn/posts`、`/sitemap.xml`、`/admin`（303）、TCP PG/RustFS、Bark 告警块（`/api/ready` 在片段里，见下一行）                |
+| `fragments/domain.yaml`    | TLS 证书 + 域名到期，仅当 `SITE_DOMAIN` 非空时渲染                                                                                                          |
+| `fragments/drain.yaml`     | drain 心跳 external endpoint（**30m** 无心跳即告警，窗口须覆盖最长 tick），仅当 `DRAIN_HEARTBEAT_TOKEN` 非空时渲染                                          |
+| `fragments/app-ready.yaml` | `/api/ready` 就绪探针（Bearer），**仅当 `READY_TOKEN` 非空时渲染**：生产无 token 时该路由对所有来源 404，常驻核心配置会永久红（就绪探针随后从核心配置移出） |
+| `render-config.sh`         | 把核心 + 片段装进 `conf.d/`（gitignored）。**内容幂等**（`cmp` 后才写）：Gatus 每 30s 按 mtime 热重载，无变化写入会清空内存状态与已触发告警                 |
+| `verify-config.sh`         | 启动校验：核心 / 全量 / 两个负例 / 硬化参数，五条断言（含 app-ready 双向）                                                                                  |
+| `compose.monitoring.yaml`  | 生产 overlay：pin 镜像、`127.0.0.1:8080`、`internal`+`edge`、`read_only`、无 `depends_on: app`                                                              |
 
 为什么只有这三个需要片段：空 `SITE_DOMAIN` 会得到 `https:///` 永久红端点；external
 endpoint 的空 token 会被 Gatus 直接拒绝（panic）；`/api/ready` 在无 `READY_TOKEN` 的
@@ -53,7 +53,7 @@ HTTP/TCP（含 `app-ready`）的间隔与阈值来自 `MONITOR_INTERVAL`（默�
 
 直连 `app:3000` 而不是公网域名：Caddy/证书/DNS 由 `site-tls` 覆盖，箱内检查只回答
 “应用进程还能不能正确响应路由”。`/api/ready` 必须走 internal：`deploy/Caddyfile`
-已有 `respond /api/ready* 404`（P4 落地）并把该路径加入 `log_skip`（URI 里有 Bearer，
+已有 `respond /api/ready* 404`（已落地）并把该路径加入 `log_skip`（URI 里有 Bearer，
 不能进访问日志）；Gatus 的 `app-ready` 只在同目录里存在私网调用，不经过公网边缘。
 
 ## 3. 部署
@@ -110,7 +110,7 @@ payload 只有三个字段：
   （`minimum-reminder-interval` 未设）。如果实际太吵，先删掉冗余端点的 `alerts`
   （sitemap / posts 这类可从 UI 看），不要为此再加一层网关。
 
-邮件兜底未在 P3 实现（Gatus email provider 需要 SMTP 凭据，属 P5/P7）；
+邮件兜底未在 P3 实现（Gatus email provider 需要 SMTP 凭据，属后续阶段）；
 当前单通道，`BARK_URL` 未配置时等于“只有 UI”。
 
 ## 5. 需要设置/替换的环境变量
@@ -141,7 +141,7 @@ payload 只有三个字段：
 与 `restart` 不再被监控配置错误拖住。反过来说，**改了监控 env 后只有 `up -d` 才会
 生效并校验**——`restart` 既不重渲染也不重建容器。
 
-## 6. 校验（T3.5，供 P1 的 CI 接入）
+## 6. 校验
 
 ```bash
 # 本地（直接跑；仓库内没有 heavy.sh，它是作者协调目录里的全局锁包装）
@@ -165,7 +165,7 @@ bash deploy/monitoring/verify-config.sh
    且日志里没有 `endpoint=app-ready`（无 `READY_TOKEN` 时该端点不渲染）；
 2. **全量**（domain + drain + app-ready + 非空 `BARK_URL`）：`/health` 200、
    `Validated 9 endpoints / 1 external endpoints`、`configuredProviders=[custom]`，且
-   `endpoint=app-ready;` 出现（P4 的 `/api/ready` 在配了 token 后必须真的被监控）；
+   `endpoint=app-ready;` 出现（`/api/ready` 在配了 token 后必须真的被监控）；
 3. **负例 A**：端点缺 `url` → **exit 2** 且日志含 `you must specify an url`；
 4. **负例 B**：drain 片段在但 token 为空 → **exit 2** 且含 `must specify a token`；
 5. 两次正向启动都带 `--read-only --cap-drop ALL --tmpfs /tmp` 与 `GATUS_LOG_LEVEL=INFO`，
@@ -187,7 +187,7 @@ bash deploy/monitoring/verify-config.sh
 - 两个 check 都要在 healthchecks 侧配 **邮件 + Bark** 通知；这是整机死时唯一能出声的
   通道，不能只依赖箱内 Gatus。Gatus 自己在 scratch 镜像里没有 shell，无法加
   Docker healthcheck——它挂了只能靠这里的 deadman 发现。
-- 接线状态与切换窗口见 `notes/coordination/m6/P3-WAITING.md`（W2）。
+- 接线状态与切换窗口登记在仓外协调记录。
 
 ## 8. drain 心跳（接线未完成）
 
@@ -205,7 +205,7 @@ Bearer，也不走这个 POST。所以：
   curl）**之前，不要设置 `DRAIN_HEARTBEAT_TOKEN`**；
 - 一旦设置，**30 分钟**内没有推送就会告警（窗口覆盖最长 tick；5m 会在健康的慢 tick 上误报）——这是 deadman 的正确行为，不是 bug。
 
-接线登记在 `P3-WAITING.md` W5（切换窗口与 Kuma 下线一起做）。
+接线登记在仓外协调记录（切换窗口与 Kuma 下线一起做）。
 
 ## 9. Kuma 退出（未执行）
 
@@ -218,7 +218,7 @@ Kuma 仍在 `compose.prod.yaml`（`127.0.0.1:3001` + `kuma_data` 卷）。删除
 3. 停 Kuma；观察 24h；
 4. 最后才删 `kuma` 服务与 `kuma_data` 卷（历史监控数据会丢，可接受）。
 
-登记在 `P3-WAITING.md` W4。
+登记在仓外协调记录。
 
 ## 10. 已知边界
 
@@ -231,5 +231,5 @@ Kuma 仍在 `compose.prod.yaml`（`127.0.0.1:3001` + `kuma_data` 卷）。删除
 - 恢复通知（`RESOLVED`）只在 Gatus 自己观察到连续成功时发出；Gatus 重启（含热重载）
   会清空已触发告警，因此重启期间的恢复不会补发。
 - `/admin` 的 **303** 由应用代码保证（`authz.ts` 的 `redirect(303, …)`），但 P3 只在
-  mock 上验证过（mock 固定返回 303）；真实栈的首个 `curl -i /admin` 应作为 P4/上线
+  mock 上验证过（mock 固定返回 303）；真实栈的首个 `curl -i /admin` 应作为上线
   检查项复核。

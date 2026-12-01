@@ -1,0 +1,8 @@
+.gocache/
+.gomodcache/
+/web-lair-installer
+/web-lair-installer-gui
+
+# Machine-local answers (absolute paths must stay out of git); the example is tracked.
+testdata/*
+!testdata/answers.json

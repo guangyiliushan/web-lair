@@ -873,7 +873,7 @@ async function deliverOne(deps: ResolvedDeps): Promise<DeliveryOutcome | null> {
 				signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS)
 			});
 			// The terminal stamp is the attempt-CLOSE time, not the claim time
-			// (nine-dimension DB-03: a slow POST must not record ~0 latency).
+			// (a slow POST must not record ~0 latency).
 			const finishedAt = deps.now();
 			const attemptsMade = delivery.attemptCount + 1;
 			const responseClass = classifyWebhookResponse(response.status);

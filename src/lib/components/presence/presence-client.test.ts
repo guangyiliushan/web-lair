@@ -85,7 +85,7 @@ class FakeEventSource {
 }
 
 describe('shouldTrackPath', () => {
-	it('covers public surfaces and excludes /account plus the auth pages (R-6)', () => {
+	it('covers public surfaces and excludes /account plus the auth pages', () => {
 		expect(shouldTrackPath('/')).toBe(true);
 		expect(shouldTrackPath('/posts/hello')).toBe(true);
 		expect(shouldTrackPath('/notes/topics/travel')).toBe(true);

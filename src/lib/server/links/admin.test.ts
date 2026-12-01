@@ -31,7 +31,7 @@ function codeOf(fn: () => unknown): string {
 
 const DAY = 86_400_000;
 
-describe('links admin manual state machine (plan §3, manual edges)', () => {
+describe('links admin manual state machine (manual edges)', () => {
 	it('declares exactly the five manual edges and refuses everything else', () => {
 		expect(MANUAL_TRANSITIONS).toEqual([
 			['pending', 'approved'],
@@ -155,7 +155,7 @@ describe('links admin manual state machine (plan §3, manual edges)', () => {
 	});
 });
 
-describe('links admin derived badges (plan §2.5)', () => {
+describe('links admin derived badges ', () => {
 	const now = new Date('2026-10-26T00:00:00Z');
 
 	it('flags a two-strike backlink loss on live rows only', () => {

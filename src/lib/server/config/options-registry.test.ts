@@ -144,7 +144,7 @@ describe('options registry', () => {
 		await expect(getOption('site.default_lang')).resolves.toBe('zh-cn');
 	});
 
-	it('ships the micro line ai.translation key with ledger §17.5 defaults', async () => {
+	it('ships the micro line ai.translation key with the documented defaults', async () => {
 		state.selectRows = [[]];
 		await expect(getOption('ai.translation')).resolves.toEqual({
 			minChars: 300,
@@ -285,7 +285,7 @@ describe('options registry', () => {
 		expect(pgTz.isPgAcceptableTimeZone).not.toHaveBeenCalled();
 	});
 
-	it('ships the links friends / site.info keys with plan §2.6 defaults', async () => {
+	it('ships the links friends / site.info keys with the documented defaults', async () => {
 		state.selectRows = [[], [], [], []];
 		await expect(getOption('friends.apply')).resolves.toEqual({
 			enabled: true,

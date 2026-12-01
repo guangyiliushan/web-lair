@@ -298,7 +298,7 @@ export const load: PageServerLoad = async (event) => {
 		})),
 		webhookDeliveries: deliveryRows.map((row) => {
 			// The FK cascade removes a deleted endpoint's deliveries, so this
-			// lookup is total by construction (nine-dimension DB-04: the dead
+			// lookup is total by construction (the dead
 			// "endpoint deleted" fallback and its message key are retired).
 			const endpoint = byId.get(row.webhookId);
 			return {

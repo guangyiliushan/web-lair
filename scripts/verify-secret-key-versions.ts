@@ -1,8 +1,8 @@
 /**
  * Keyring coverage check: a key version a row still references must exist in
  * `SECRETS_KEYS`, or that row can never be read again. Run before retiring an
- * old version (phase 3) and before restoring a dump.
- * `--retire <n>` answers the phase-3 question directly: every live row whose
+ * old version and before restoring a dump.
+ * `--retire <n>` answers the retire question directly: every live row whose
  * envelope says v<n> is listed and the exit code is 1 while the version is
  * still in `SECRETS_KEYS`. Every live row is also decrypted with its real
  * AAD, so a same-version/different-key restore fails here too.

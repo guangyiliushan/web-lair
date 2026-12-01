@@ -164,7 +164,7 @@ beforeEach(() => {
 });
 
 describe('uploadFile', () => {
-	it('locks the plan §4.2 limits', () => {
+	it('locks the documented limits', () => {
 		expect(MAX_UPLOAD_BYTES).toBe(25 * 1024 * 1024);
 		expect(MAX_BATCH_COUNT).toBe(10);
 	});
@@ -423,7 +423,7 @@ describe('uploadFile', () => {
 		]);
 	});
 
-	it('stores GIFs as-is without variants (plan §4.3 pass-through)', async () => {
+	it('stores GIFs as-is without variants (pass-through)', async () => {
 		const GIF = Uint8Array.from('GIF89a', (char) => char.charCodeAt(0));
 		const gifHash = createHash('sha256').update(GIF).digest('hex');
 		const gifKey = `${gifHash.slice(0, 2)}/${gifHash}.gif`;

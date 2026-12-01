@@ -49,7 +49,7 @@ describe('links normalize (§2.1)', () => {
 	});
 });
 
-describe('normalizeLinkUrl (admin write form, plan §2.1)', () => {
+describe('normalizeLinkUrl (admin write form)', () => {
 	it('accepts a bare host and canonicalises it to https', () => {
 		expect(normalizeLinkUrl('example.com')).toEqual({
 			ok: true,

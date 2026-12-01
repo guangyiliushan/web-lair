@@ -1,0 +1,24 @@
+{{- /* Pre-upgrade hook: run migrations inside the app container before rollout. */ -}}
+{{- if .Values.migrations.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "web-lair.name" . }}-pre-upgrade
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ include "web-lair.image" . }}
+          command: ["node", "bin/lair", "db", "migrate-prod"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.externalPostgres.secretRef }}
+{{- end }}

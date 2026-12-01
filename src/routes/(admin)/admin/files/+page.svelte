@@ -115,7 +115,7 @@
 		detached: m.admin_files_status_detached()
 	};
 
-	// Provenance badge (F-12): where the row came from. An unknown source
+	// Provenance badge: where the row came from. An unknown source
 	// falls through to its raw value rather than hiding the fact.
 	const PROVENANCE_LABELS: Record<string, string> = {
 		upload: m.admin_files_provenance_upload(),

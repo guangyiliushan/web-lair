@@ -1,0 +1,4 @@
+services:
+  sentinel:
+    image: ghcr.io/guangyiliushan/web-lair/sentinel:v0.0.1
+    restart: on-failure

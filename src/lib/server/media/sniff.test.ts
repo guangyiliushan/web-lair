@@ -15,7 +15,7 @@ const ZIP_EMPTY = bytes(ascii('PK'), [5, 6]);
 const TIFF = bytes([0x49, 0x49, 0x2a, 0x00], [0, 0]);
 const TIFF_BE = bytes([0x4d, 0x4d, 0x00, 0x2a], [0, 0]);
 
-describe('sniffUpload (plan §4.2 whitelist)', () => {
+describe('sniffUpload (whitelist)', () => {
 	it('accepts each whitelisted family when extension and magic agree', () => {
 		expect(sniffUpload('photo.jpg', JPEG)).toEqual({
 			kind: 'image',

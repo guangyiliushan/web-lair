@@ -82,7 +82,7 @@ async function readProviderKey(provider: AiProviderRow, deps: AiDeps): Promise<s
  * and resolve to globally routable addresses before the key goes out.
  * Results are cached per base URL for the process lifetime; a failed check is
  * evicted so an operator fixing DNS can retry. Connection-time DNS pinning
- * (links-checker style) remains a hardening TODO - the same TOCTOU residual
+ * (links-checker style) remains a hardening gap - the same TOCTOU residual
  * the favicon proxy documents.
  */
 const validatedBaseUrls = new Map<string, Promise<void>>();

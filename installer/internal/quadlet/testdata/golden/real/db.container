@@ -1,0 +1,23 @@
+[Unit]
+Description=web-lair db
+
+[Container]
+Image=postgres:18
+EnvFile=.env
+Environment=DOMAIN=golden.example
+Environment=POSTGRES_DB=golden-postgres_db
+Environment=POSTGRES_PASSWORD=golden-postgres_password
+Environment=POSTGRES_USER=golden-postgres_user
+Volume=pgdata:/var/lib/postgresql
+HealthCmd=pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=12
+Network=backup.network
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

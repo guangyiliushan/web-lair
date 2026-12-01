@@ -167,7 +167,7 @@ const RETIRED_TABLE_NAMES = [
 	'device_codes',
 	'admin_account',
 	'owner_profiles',
-	// Retired by an append (Z-04): zero consumers, LinkCard caches instead.
+	// Retired by an append: zero consumers, LinkCard caches instead.
 	'enrichment_captures'
 ];
 
@@ -440,7 +440,7 @@ const text = MIGRATION_FOLDERS.map((folder) => readFileSync(folder.sqlPath).toSt
 const sha = BASELINE.hash;
 
 // The parsed inventory is the LIVE schema, so a table retired by a later
-// folder (`DROP TABLE`, Z-04) must disappear from every count below — the
+// folder (`DROP TABLE`) must disappear from every count below — the
 // baseline still creates it, and leaving it in would pin a table no database
 // has. Retirement is asserted in fileChecks (`RETIRED_TABLE_NAMES`).
 const DROPPED_TABLE_NAMES = new Set(

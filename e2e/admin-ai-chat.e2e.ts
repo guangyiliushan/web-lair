@@ -4,7 +4,7 @@ import { zhCnLocale } from './locale-fixture';
 test.use(zhCnLocale);
 
 /**
- * Read-only agent chat (v3 phase 5 slice): the page creates a conversation,
+ * Read-only agent chat: the page creates a conversation,
  * shows the empty state, and hard-deletes it. The send path needs a configured
  * provider and is covered by unit-level tool tests later.
  */

@@ -1,0 +1,88 @@
+# Chart build, called by release.yml on v* tags (one release chain).
+# Lint + template gate (fail invariants) + OCI push to ghcr.
+name: release-chart
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-template:
+    name: lint + template
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.16.3
+      - name: helm lint
+        run: helm lint deploy/helm/web-lair \
+          --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+          --set domain.host=lint.example.com \
+          --set domain.origin=https://lint.example.com \
+          --set domain.acmeEmail=ops@example.com \
+          --set externalPostgres.host=pg.example \
+          --set externalPostgres.secretRef=web-lair-pg \
+          --set externalS3.endpoint=https://s3.example \
+          --set externalS3.bucket=b \
+          --set externalS3.secretRef=web-lair-s3
+      - name: helm template (fail invariants must pass with filled values)
+        run: helm template web-lair deploy/helm/web-lair \
+          --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+          --set domain.host=lint.example.com \
+          --set domain.origin=https://lint.example.com \
+          --set domain.acmeEmail=ops@example.com \
+          --set externalPostgres.host=pg.example \
+          --set externalPostgres.secretRef=web-lair-pg \
+          --set externalS3.endpoint=https://s3.example \
+          --set externalS3.bucket=b \
+          --set externalS3.secretRef=web-lair-s3 > /dev/null
+      - name: render for kubeconform
+        run: helm template web-lair deploy/helm/web-lair --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 --set domain.host=lint.example.com --set domain.origin=https://lint.example.com --set domain.acmeEmail=ops@example.com --set externalPostgres.host=pg.example --set externalPostgres.secretRef=web-lair-pg --set externalS3.endpoint=https://s3.example --set externalS3.bucket=b --set externalS3.secretRef=web-lair-s3 > rendered.yaml
+      - name: kubeconform
+        uses: docker://ghcr.io/yannh/kubeconform@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+        with:
+          entrypoint: /kubeconform
+          args: -strict -summary -ignore-missing-schemas rendered.yaml
+
+  push-oci:
+    name: push chart to OCI
+    needs: lint-template
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # helm push to oci://ghcr.io/<owner>/charts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: v3.16.3
+      - name: package
+        run: |
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#v}"
+          helm package deploy/helm/web-lair -d dist --version "$VERSION" --app-version "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-tgz
+          path: dist/*.tgz
+          if-no-files-found: error
+      - name: login + push OCI
+        env:
+          HELM_EXPERIMENTAL_OCI: '1'
+          # Through env, never inline: an inline secret is expanded into the
+          # script text before bash starts (visible to `set -x`, `ps`, logs).
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART_OWNER: ${{ github.repository_owner }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io -u "$REGISTRY_USER" --password-stdin
+          helm push dist/web-lair-*.tgz "oci://ghcr.io/$CHART_OWNER/charts"

@@ -360,7 +360,7 @@ describe('saveScript', { timeout: 30_000 }, () => {
 		expect(auditRows[0]).toMatchObject({ event: 'job.save' });
 	});
 
-	it('surfaces non-missing IO failures instead of reading them as "absent" (review round 2, P1-1)', async () => {
+	it('surfaces non-missing IO failures instead of reading them as "absent"', async () => {
 		const dataDir = await tempDataDir();
 		const { db } = makeDb();
 		// A directory squatting on the target path: fileInfo must throw, not

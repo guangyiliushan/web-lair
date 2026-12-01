@@ -166,7 +166,7 @@
 		// The form content is kept until the next open (which re-seeds it):
 		// bits-ui paints the closing animation for ~100 ms, and clearing here
 		// flashed an empty "Add endpoint" frame plus swapped the form action
-		// mid-exit (nine-dimension SY8-5).
+		// mid-exit.
 		endpointDialogOpen = false;
 	}
 
@@ -374,7 +374,7 @@
 					     content arrives. The one-time reveal lives in dedicated state so
 					     unrelated submissions cannot wipe it. -->
 					<!-- The status region stays text-only: the interactive reveal
-					     moved out of it (nine-dimension NOTIF-SY-05: aria-atomic
+					     moved out of it (aria-atomic
 					     re-announced the credential and the button on every copy
 					     state change). -->
 					<div role="status" class="space-y-2">

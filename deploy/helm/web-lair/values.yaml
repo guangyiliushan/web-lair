@@ -1,0 +1,45 @@
+# External-only: the chart refuses to deploy Postgres/S3/SMTP .
+# Fill these from the install contract (deploy/contract.json).
+image:
+  repository: ghcr.io/guangyiliushan/web-lair
+  tag: '' # digest-pinned installers set image.digest instead
+  digest: '' # sha256:... — required in production (fail invariant)
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+migrations:
+  enabled: true # pre-upgrade Job runs node bin/lair db migrate-prod
+
+domain:
+  host: '' # e.g. lair.example.com (fail invariant)
+  origin: '' # https://lair.example.com
+  acmeEmail: ''
+
+externalPostgres:
+  host: '' # fail invariant
+  port: 5432
+  database: web_lair
+  user: web_lair
+  secretRef: web-lair-pg # Secret with POSTGRES_PASSWORD / DATABASE_URL
+
+externalS3:
+  endpoint: '' # fail invariant
+  bucket: ''
+  secretRef: web-lair-s3 # Secret with RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY
+
+externalSMTP:
+  host: ''
+  port: 587
+  secretRef: '' # optional: empty drops the secret and the app runs without mail
+
+service:
+  type: ClusterIP
+  port: 3000
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 1Gi

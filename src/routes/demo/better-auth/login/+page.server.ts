@@ -48,7 +48,7 @@ export const actions: Actions = {
 		if (!(await isMailDeliveryAvailableLive())) {
 			// Same catalog key as the register page: the demo action used to answer
 			// with an English literal, so a zh-cn/ja reader got a message in a
-			// language the rest of the page does not use (F-04).
+			// language the rest of the page does not use.
 			return fail(503, { message: m.auth_register_mail_unconfigured() });
 		}
 		const formData = await event.request.formData();

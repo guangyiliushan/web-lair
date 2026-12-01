@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://web-lair.invalid/installer/api/schema.json",
+  "title": "web-lair installer API (frozen)",
+  "description": "Answers v1.1 (additive, schemaVersion stays 1): integrations, domain.topology, smtp user/from/dkim, offlineImages/load-image. Secret VALUES never travel in Answers.",
+  "type": "object",
+  "$defs": {
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "digest": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+@sha256:[0-9a-f]{64}$" },
+    "stateName": { "enum": ["absent","planned","applying","installed","degraded","upgrading","repairing"] },
+    "paths": {
+      "type": "object",
+      "required": ["appDir","dataDir","backupDir"],
+      "additionalProperties": false,
+      "properties": {
+        "appDir": { "type": "string", "pattern": "^/" },
+        "dataDir": { "type": "string", "pattern": "^/" },
+        "backupDir": { "type": "string", "pattern": "^/" }
+      }
+    },
+    "externalService": {
+      "type": "object",
+      "required": ["mode"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["internal","external","disabled"] },
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "database": { "type": "string" },
+        "bucket": { "type": "string" },
+        "user": { "type": "string" },
+        "secretRef": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "from": { "type": "string" },
+        "dkimDomain": { "type": "string" },
+        "dkimSelector": { "type": "string" }
+      }
+    },
+    "answers": {
+      "type": "object",
+      "required": ["schemaVersion","components","paths","domain","external"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "components": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "paths": { "$ref": "#/$defs/paths" },
+        "domain": {
+          "type": "object",
+          "required": ["domain","acmeEmail","origin"],
+          "additionalProperties": false,
+          "properties": {
+            "domain": { "type": "string", "minLength": 3 },
+            "acmeEmail": { "type": "string", "format": "email" },
+            "origin": { "type": "string" },
+            "topology": { "enum": ["direct","cloudflare","nat","existing"] }
+          }
+        },
+        "external": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "postgres": { "$ref": "#/$defs/externalService" },
+            "s3": { "$ref": "#/$defs/externalService" },
+            "smtp": { "$ref": "#/$defs/externalService" }
+          }
+        },
+        "integrations": { "type": "object", "description": "Optional integration env, flat key→value (Answers v1.1). Keys are env names. Sensitive keys (contract.json sensitive:true) MUST have an empty value here: the value travels via the user-owned 0600 secrets channel, never in Answers. Non-sensitive keys (GITHUB_CLIENT_ID, TAILSCALE_OWNER_LOGINS, AI_ALLOW_PRIVATE_HOSTS, BARK_SERVER_URL) carry their value inline.", "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$" }, "additionalProperties": { "type": "string" } },
+        "offlineImages": {
+          "type": "array",
+          "description": "Optional offline image archives. apply runs docker load then verifies the committed digest before compose starts.",
+          "items": {
+            "type": "object",
+            "required": ["component","tar","digest"],
+            "additionalProperties": false,
+            "properties": {
+              "component": { "type": "string", "minLength": 1 },
+              "tar": { "type": "string", "pattern": "^/" },
+              "digest": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id","title","kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "enum": ["write-file","pull-image","load-image","exec","migrate","restart","verify","delete-file"] },
+        "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "writePath": { "type": "string", "pattern": "^/" },
+        "image": { "type": "string", "minLength": 1 },
+        "digest": { "$ref": "#/$defs/sha256" },
+        "destructive": { "type": "boolean" },
+        "estimatedSeconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "required": ["schemaVersion","installId","planHash","steps","estimatedSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "installId": { "$ref": "#/$defs/uuid" },
+        "planHash": { "$ref": "#/$defs/sha256" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "estimatedSeconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": ["schemaVersion","installId","hostId","machineIdHash","contractVersion","imageDigest","state","createdAt","updatedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "installId": { "$ref": "#/$defs/uuid" },
+        "hostId": { "$ref": "#/$defs/uuid" },
+        "machineIdHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "contractVersion": { "type": "string" },
+        "imageDigest": { "$ref": "#/$defs/digest" },
+        "state": { "$ref": "#/$defs/stateName" },
+        "planHash": { "$ref": "#/$defs/sha256" },
+        "stepIndex": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["schemaVersion","installId","seq","ts","step","phase","level","msg"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "installId": { "$ref": "#/$defs/uuid" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "ts": { "type": "string", "format": "date-time" },
+        "step": { "type": "string" },
+        "phase": { "enum": ["start","post","pause","abort","resume","done"] },
+        "level": { "enum": ["info","warn","error"] },
+        "code": { "type": "string", "pattern": "^WL-[A-Z]+-[0-9]+$" },
+        "msg": { "type": "string" }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "required": ["schemaVersion","installId","versions","imageDigest","planHash","steps","verify","files","secretRefs"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "installId": { "$ref": "#/$defs/uuid" },
+        "versions": {
+          "type": "object",
+          "required": ["installer","appImage","contract","schema"],
+          "additionalProperties": false,
+          "properties": {
+            "installer": { "type": "string" },
+            "appImage": { "$ref": "#/$defs/digest" },
+            "contract": { "type": "string" },
+            "schema": { "type": "string" }
+          }
+        },
+        "imageDigest": { "$ref": "#/$defs/digest" },
+        "planHash": { "$ref": "#/$defs/sha256" },
+        "decisions": { "type": "object", "additionalProperties": { "type": "string" } },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id","exitCode","durationMs"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "exitCode": { "type": "integer" },
+              "durationMs": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "verify": { "$ref": "#/$defs/verify" },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path","sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "secretRefs": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+        "secretRecovery": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name","path"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+              "path": { "type": "string", "pattern": "^/" }
+            }
+          }
+        }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "required": ["schemaVersion","items","passedRequired"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id","name","required","status"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^VL-[0-9]{2}$" },
+              "name": { "type": "string" },
+              "required": { "type": "boolean" },
+              "status": { "enum": ["pass","warn","fail","skipped"] },
+              "code": { "type": "string" },
+              "detail": { "type": "string" }
+            }
+          }
+        },
+        "passedRequired": { "type": "boolean" }
+      }
+    }
+  }
+}

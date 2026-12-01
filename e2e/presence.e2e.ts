@@ -150,7 +150,7 @@ test('two tabs on the same post fan in to two readers', async ({ browser }) => {
 	await second.context.close();
 });
 
-test('a beat refreshes the key TTL instead of leaving the short one (R-1)', async ({ browser }) => {
+test('a beat refreshes the key TTL instead of leaving the short one', async ({ browser }) => {
 	valkeyDel(CONTENT_KEY);
 	const { context, page } = await openReader(browser);
 	await expect(badgeCount(page)).toHaveText('1 人正在读', { timeout: 30_000 });

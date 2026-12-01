@@ -341,7 +341,7 @@ receipt "rows.sampled_total=$restored_total"
 
 # --- 5b. orphan sweep -------------------------------------------------------
 
-echo "[drill] orphan sweep (F-22)"
+echo "[drill] orphan sweep"
 docker exec -i "$PG_CTR" psql -U drill -d drill -q -v ON_ERROR_STOP=1 -tA \
 	< "$SCRIPT_DIR/backup/orphan-check.sql" > "$WORK/orphans.txt" 2> "$WORK/orphans.err" ||
 	die "the orphan sweep failed to run: $(head -n 3 "$WORK/orphans.err")"

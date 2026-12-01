@@ -249,7 +249,7 @@ describe('createRequestLogHandle', () => {
  * `resolve` rejects for three very different reasons, and this line is what a
  * 5xx alert pages on. A redirect is kit's control flow, not a fault: logging it
  * as 500 made every signed-out `/admin` visit look like a server error while the
- * edge answered 303 (QA finding F-02).
+ * edge answered 303.
  */
 describe('status of a rejected resolve', () => {
 	it('records a 303 redirect as 303, not a server error', async () => {

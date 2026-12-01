@@ -38,7 +38,7 @@ export const subscriptions = pgTable(
 		 */
 		tokenHash: text('token_hash').notNull(),
 		/**
-		 * Stable opt-out credential (F-05): nonce + lookup hash of a token
+		 * Stable opt-out credential: nonce + lookup hash of a token
 		 * derived under its own label. Issued once per address and never
 		 * rotated by a resend, so an opt-out link keeps working after the
 		 * confirmation token rotates (or after a re-subscription). Nullable

@@ -14,7 +14,7 @@ import { clickUntil, psql } from './support';
  * languages only), scheduled-in-future invisibility, a content-page language
  * switch with exactly one document navigation, and the canonical chrome
  * links; the SPA canonicalisation path lives in the taxonomy spec. Fixtures are
- * `e2e-p3a%` slugs on the shared dev database, cleaned in beforeAll/afterAll.
+ * `e2e-post%` slugs on the shared dev database, cleaned in beforeAll/afterAll.
  */
 
 const CATEGORY_ID = '00000000-0000-7000-8000-0000000003a1';
@@ -28,30 +28,30 @@ const GROUP_ONLY_EN = '00000000-0000-7000-8000-0000000003b1';
 const GROUP_SCHEDULED = '00000000-0000-7000-8000-0000000003b2';
 const GROUP_ZH_DRAFT = '00000000-0000-7000-8000-0000000003b3';
 
-const SLUG_MAIN = 'e2e-p3a-post';
-const SLUG_ONLY_EN = 'e2e-p3a-only-en';
-const SLUG_SCHEDULED = 'e2e-p3a-scheduled';
-const TITLE_EN = 'E2E P3A English post';
-const TITLE_ZH = 'E2E P3A 中文文章';
-const TITLE_ONLY_EN = 'E2E P3A only english';
-const TITLE_SCHEDULED = 'E2E P3A scheduled future';
-const TITLE_ZH_DRAFT = 'E2E P3A 中文草稿';
-const BODY_TEXT = 'Hello world from P3-a.';
+const SLUG_MAIN = 'e2e-post-main';
+const SLUG_ONLY_EN = 'e2e-post-only-en';
+const SLUG_SCHEDULED = 'e2e-post-scheduled';
+const TITLE_EN = 'E2E post English';
+const TITLE_ZH = 'E2E post 中文文章';
+const TITLE_ONLY_EN = 'E2E post only english';
+const TITLE_SCHEDULED = 'E2E post scheduled future';
+const TITLE_ZH_DRAFT = 'E2E post 中文草稿';
+const BODY_TEXT = 'Hello world from the routing fixture.';
 
 function cleanup(): void {
-	psql(`delete from posts where slug like 'e2e-p3a%'`);
-	psql(`delete from categories where slug = 'e2e-p3a-cat'`);
+	psql(`delete from posts where slug like 'e2e-post%'`);
+	psql(`delete from categories where slug = 'e2e-post-cat'`);
 }
 
 test.beforeAll(() => {
 	cleanup();
 	psql(
-		`insert into categories (id, name, slug) values ('${CATEGORY_ID}', 'E2E P3A', 'e2e-p3a-cat')`
+		`insert into categories (id, name, slug) values ('${CATEGORY_ID}', 'E2E post', 'e2e-post-cat')`
 	);
 	psql(
 		[
 			`insert into posts (id, slug, title, content, lang, status, published_at, category_id, translation_group, translated_from_post_id, translation_origin, writing_origin, ai_help) values`,
-			`('${EN_ID}', '${SLUG_MAIN}', '${TITLE_EN}', 'Hello **world** from P3-a.', 'en', 'published', now() - interval '2 days', '${CATEGORY_ID}', '${GROUP_MAIN}', null, null, 'mostly_ai', ARRAY['ideas', 'wording'])`,
+			`('${EN_ID}', '${SLUG_MAIN}', '${TITLE_EN}', 'Hello **world** from the routing fixture.', 'en', 'published', now() - interval '2 days', '${CATEGORY_ID}', '${GROUP_MAIN}', null, null, 'mostly_ai', ARRAY['ideas', 'wording'])`,
 			`;`,
 			`insert into posts (id, slug, title, content, lang, status, published_at, category_id, translation_group, translated_from_post_id, translation_origin) values`,
 			`('${ZH_ID}', '${SLUG_MAIN}', '${TITLE_ZH}', '中文正文段落。', 'zh-cn', 'published', now() - interval '1 day', '${CATEGORY_ID}', '${GROUP_MAIN}', '${EN_ID}', 'human')`,
@@ -262,7 +262,7 @@ test.describe('routing nails', () => {
 		// trigger can slide out from under the pointer and the pointerleave
 		// cancels the tooltip's open delay. A single `hover()` + assertion then
 		// waits out the full assertion timeout on a tooltip that never opened
-		// (T-02 flake). Re-issue the hover against the settled element instead of
+		// Re-issue the hover against the settled element instead of
 		// widening the retry budget: `toPass` re-runs both halves of the
 		// interaction, and the per-attempt 1s budget keeps the loop responsive.
 		await expect(async () => {
@@ -342,7 +342,7 @@ test.describe('read side', () => {
 		const postLink = page.locator(`a[href="/en/posts/${SLUG_MAIN}"]`).last();
 		const metadata = postLink.locator('[data-testid="post-meta"]');
 
-		await expect(metadata.locator('[data-testid="post-meta-info"]')).toContainText('E2E P3A');
+		await expect(metadata.locator('[data-testid="post-meta-info"]')).toContainText('E2E post');
 		await expect(metadata.locator('[data-testid="post-engagement"]')).toBeVisible();
 		await expect(
 			metadata.locator('[data-testid="post-engagement"] [data-testid="post-views"]')

@@ -22,7 +22,7 @@
 	}
 }
 
-# Production site (deploy note D-3). Grey-cloud DNS only: Caddy issues and
+# Production site. Grey-cloud DNS only: Caddy issues and
 # renews over HTTP-01, which needs port 80 to reach this origin.
 {$DOMAIN} {
 	encode zstd gzip

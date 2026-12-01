@@ -1,0 +1,6 @@
+services:
+  whisper:
+    image: ghcr.io/guangyiliushan/web-lair/whisper:v0.0.1
+    restart: unless-stopped
+    volumes:
+      - /srv/web-lair/models:/models

@@ -1,0 +1,6 @@
+services:
+  gatus:
+    image: ghcr.io/guangyiliushan/web-lair/gatus:v0.0.1
+    restart: always
+    volumes:
+      - /srv/web-lair/monitoring:/config:ro

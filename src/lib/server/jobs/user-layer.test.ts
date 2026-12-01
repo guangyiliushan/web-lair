@@ -259,7 +259,7 @@ describe('canonical names and IO error classes', () => {
 		await expect(loader('system-resources')).rejects.toThrow(/canonical/);
 	});
 
-	it('surfaces non-missing IO failures instead of folding them into "absent" (P1-1)', async () => {
+	it('surfaces non-missing IO failures instead of folding them into "absent"', async () => {
 		const dataDir = await tempDataDir();
 		// A directory on the job path: the loader must reject with the IO
 		// error, not fall back to the builtin loader (a mask-all

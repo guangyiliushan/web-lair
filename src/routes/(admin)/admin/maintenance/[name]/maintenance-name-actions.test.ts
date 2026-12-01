@@ -262,7 +262,7 @@ describe('admin maintenance [name] actions', () => {
 		expect((await callAction('ignoreUpdate')).result).toMatchObject({ status: 400 });
 	});
 
-	// M7-12: a storage fault is a page-level answer, not a thrown 500. The
+	// A storage fault is a page-level answer, not a thrown 500. The
 	// editor buffer and the optimistic-lock token survive, and the driver's
 	// text (statement, bound values) never reaches the page.
 	it('save: a storage fault answers a 500 banner instead of throwing', async () => {

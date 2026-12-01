@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { overwriteGetLocale } from '$lib/paraglide/runtime';
 
 /**
- * SSR proof for the F-01 regression class: the title/meta tags must be in the
+ * SSR proof for the missing-in-SSR regression class: the title/meta tags must be in the
  * server-rendered head, not only appear after hydration. The client spec
  * covers the DOM behaviour; this one pins the wire format.
  */

@@ -1,0 +1,104 @@
+# One release train: a single v* tag builds the installer, the chart and the
+# app image, then creates one GitHub Release with generated notes and every
+# artifact attached. Installer and chart must pass before the image is tagged;
+# the release job runs only after all three succeed.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# A second run on the same tag queues instead of racing the tag writes.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-installer.yml
+
+  chart:
+    permissions:
+      contents: read
+      packages: write # helm push to oci://ghcr.io/<owner>/charts
+    uses: ./.github/workflows/release-chart.yml
+
+  image:
+    needs: [installer, chart]
+    permissions:
+      contents: read
+      packages: write # build legs and the manifest list push to GHCR
+    uses: ./.github/workflows/release-image.yml
+
+  release:
+    name: GitHub release
+    needs: [installer, chart, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # gh release create / upload
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-linux-*'
+          path: dist/installer
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart-tgz
+          path: dist/chart
+
+      - name: write image manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          IMAGE: ${{ needs.image.outputs.image }}
+          MANIFEST: ${{ needs.image.outputs.manifest_digest }}
+          AMD64: ${{ needs.image.outputs.amd64_digest }}
+          ARM64: ${{ needs.image.outputs.arm64_digest }}
+          CONTRACT_VERSION: ${{ needs.image.outputs.contract_version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          mkdir -p dist
+          cat > dist/release-image.json <<EOF
+          {
+            "tag": "$TAG",
+            "image": "$IMAGE",
+            "manifest_digest": "$MANIFEST",
+            "platforms": {
+              "linux/amd64": "$AMD64",
+              "linux/arm64": "$ARM64"
+            },
+            "contract_version": "$CONTRACT_VERSION",
+            "commit": "$COMMIT"
+          }
+          EOF
+
+      - name: checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          find installer -type f -name 'web-lair-installer-*' -print0 | sort -z | xargs -0 sha256sum > checksums.txt
+          sha256sum chart/*.tgz >> checksums.txt
+          cat checksums.txt
+
+      - name: create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=(--generate-notes --title "$TAG")
+          case "$TAG" in *-alpha*|*-beta*|*-rc*) args+=(--prerelease);; esac
+          files=()
+          while IFS= read -r -d '' file; do files+=("$file"); done < <(find dist -type f -print0)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${files[@]}"
+          else
+            gh release create "$TAG" "${args[@]}" "${files[@]}"
+          fi

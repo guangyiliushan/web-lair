@@ -186,7 +186,7 @@ test('permanently deletes a discarded record', async ({ page }) => {
 	expect(psql(`select count(*) from translations where title = '${DISCARDED_TITLE}'`)).toBe('0');
 });
 
-test('refuses to resync once the target is published (P0-1)', async ({ page }) => {
+test('refuses to resync once the target is published', async ({ page }) => {
 	const targetId = psql(
 		`select id from posts where translated_from_post_id = (select id from posts where slug = '${SOURCE_SLUG}' and lang = 'en') and lang = 'zh-cn'`
 	);

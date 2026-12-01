@@ -1,0 +1,6 @@
+apiVersion: v2
+name: web-lair
+description: web-lair app — external-only chart (Postgres/S3/SMTP come from values
+type: application
+version: 0.1.0
+appVersion: 'v0.0.1-alpha.1'

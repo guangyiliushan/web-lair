@@ -78,7 +78,7 @@ type PoolFailPayload = {
 	poolErrors?: Record<string, string>;
 };
 
-/** Application rule for memory cards (AI-2): one owner, one small set of notes. */
+/** Application rule for memory cards: one owner, one small set of notes. */
 const MEMORY_LIMIT = 50;
 
 /** Provider key bounds: a pasted credential, never a short PIN. */

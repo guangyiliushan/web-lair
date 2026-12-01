@@ -158,7 +158,7 @@ export type RequestSubscriptionResult =
 			kind: 'pending';
 			token: string;
 			/**
-			 * Stable opt-out token to put in the mail (F-05). Falls back to
+			 * Stable opt-out token to put in the mail. Falls back to
 			 * nothing when the row predates the column, in which case the
 			 * caller keeps using `token` for the opt-out link.
 			 */
@@ -231,7 +231,7 @@ export async function requestSubscription(input: {
 	if (existing) {
 		// A resubscribe keeps the existing opt-out credential: rotating it would
 		// void a link already sitting in the reader's mailbox (the whole point
-		// of F-05). Only a legacy row gets one now, on its next mail — which is
+		// of keeping it). Only a legacy row gets one now, on its next mail — which is
 		// exactly the branch where the update below writes the fresh pair.
 		const unsubscribeToken = existing.unsubscribeNonce
 			? unsubscribeTokenFor(existing.unsubscribeNonce)
@@ -424,7 +424,7 @@ export async function confirmSubscription(token: string): Promise<ConfirmResult>
 	// this block re-adds the suppression, and one that committed first makes the
 	// status predicate miss (so we never delete a fresh opt-out).
 	//
-	// Re-check the suppression list before confirming (F-07): the form already
+	// Re-check the suppression list before confirming: the form already
 	// blocks hard bounces/complaints, but a link mailed before the bounce is
 	// still in the inbox. Confirming it would put the address back on the list
 	// for a domain that just told us it does not exist. The read shares the

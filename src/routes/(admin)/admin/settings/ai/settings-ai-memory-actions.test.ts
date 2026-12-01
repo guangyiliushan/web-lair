@@ -8,7 +8,7 @@ import { overwriteGetLocale } from '$lib/paraglide/runtime';
 overwriteGetLocale(() => 'zh-cn');
 
 /**
- * Route-level tests for the memory-card actions (AI-2): validation, the
+ * Route-level tests for the memory-card actions: validation, the
  * 50-card cap and the 404 paths. The cards live under AI settings "context"
  * beside the style guide - they moved here from the AI console, which observes
  * and never mutates.

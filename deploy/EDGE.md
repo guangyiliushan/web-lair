@@ -1,4 +1,4 @@
-# Edge and anti-abuse baseline (W6.10 / W6.11)
+# Edge and anti-abuse baseline
 
 Layered defence: Cloudflare Free at the edge when the operator accepts the proxy, Caddy bounds at the origin, and fail-closed application buckets per account **and** per client address. No raw IP is stored in a business table (see deploy/PRIVACY.md).
 
@@ -29,7 +29,7 @@ Free plan capabilities used here (Cloudflare docs, 2026): unmetered DDoS mitigat
 
 ### Verified-bot and webhook exceptions
 
-Do not rate-limit or challenge: `/api/health` (monitor); verified search/AI crawlers you want (the robots policy in `ai.crawl` is a signal, not access control); any provider webhook path — none exist in M4, register when they do.
+Do not rate-limit or challenge: `/api/health` (monitor); verified search/AI crawlers you want (the robots policy in `ai.crawl` is a signal, not access control); any provider webhook path — none exist yet, register when they do.
 
 ## 2. Caddy at the origin
 

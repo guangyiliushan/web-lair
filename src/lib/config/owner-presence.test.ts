@@ -8,7 +8,7 @@ import {
 } from './owner-presence';
 
 describe('owner presence view model', () => {
-	it('classifies owner names by grapheme count (R-5: short <= 6)', () => {
+	it('classifies owner names by grapheme count (short <= 6)', () => {
 		expect(ownerNameTier('Lair')).toBe('short');
 		expect(ownerNameTier('mikoto')).toBe('short');
 		expect(ownerNameTier('Web Lair')).toBe('medium');

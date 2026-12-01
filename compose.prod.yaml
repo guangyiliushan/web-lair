@@ -151,15 +151,15 @@ services:
       - path: deploy/backup.env
         required: false
     environment:
-      # Schedules are cron expressions (6 fields, seconds first) in container
+      # Schedules are standard 5-field cron expressions in container
       # time; TZ pins that so "03:30" does not drift with the host.
       TZ: ${BACKREST_TZ:-UTC}
       BACKREST_INSTANCE: ${BACKREST_INSTANCE:-web-lair}
-      BACKREST_DATA_CRON: ${BACKREST_DATA_CRON:-0 30 3 * * *}
-      BACKREST_CONFIG_CRON: ${BACKREST_CONFIG_CRON:-0 40 3 * * *}
-      BACKREST_CHECK_CRON: ${BACKREST_CHECK_CRON:-0 30 4 * * 0}
-      BACKREST_CONFIG_CHECK_CRON: ${BACKREST_CONFIG_CHECK_CRON:-0 0 6 1 * *}
-      BACKREST_PRUNE_CRON: ${BACKREST_PRUNE_CRON:-0 0 5 * * 0}
+      BACKREST_DATA_CRON: ${BACKREST_DATA_CRON:-30 3 * * *}
+      BACKREST_CONFIG_CRON: ${BACKREST_CONFIG_CRON:-40 3 * * *}
+      BACKREST_CHECK_CRON: ${BACKREST_CHECK_CRON:-30 4 * * 0}
+      BACKREST_CONFIG_CHECK_CRON: ${BACKREST_CONFIG_CHECK_CRON:-0 6 1 * *}
+      BACKREST_PRUNE_CRON: ${BACKREST_PRUNE_CRON:-0 5 * * 0}
       BACKREST_RENDER_CONFIG: ${BACKREST_RENDER_CONFIG:-}
       # The dump gates run here, against db:5432 — no Docker socket.
       BACKUP_PG_MODE: local

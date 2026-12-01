@@ -1,0 +1,13 @@
+{{ .Chart.Name }} {{ .Chart.Version }} deployed.
+
+{{- if .Values.externalPostgres.host }}
+External PostgreSQL: {{ .Values.externalPostgres.host }}:{{ .Values.externalPostgres.port }}
+{{- else }}
+WARNING: externalPostgres.host is empty.
+{{- end }}
+
+Verify:
+  kubectl rollout status deployment/{{ include "web-lair.name" . }}
+  kubectl logs deployment/{{ include "web-lair.name" . }} --tail=20
+
+Admin setup: open https://{{ .Values.domain.host }}/admin/setup

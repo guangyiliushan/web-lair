@@ -352,7 +352,7 @@ describe('markdown transformers roundtrip', () => {
 	});
 });
 
-describe('phase 1-6 新增能力 roundtrip', () => {
+describe('新增能力 roundtrip', () => {
 	it('roundtrips horizontal rule (---)', () => {
 		const out = roundtrip('前文\n\n---\n\n后文');
 		expect(out).toContain('---');

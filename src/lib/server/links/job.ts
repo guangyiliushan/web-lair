@@ -47,9 +47,9 @@ export interface LinkRunConfig {
 	enabled: boolean;
 	cadenceHours: number;
 	failStreak: number;
-	/** L3/L4 threshold (pending-queue); NOT consumed by L2 yet. */
+	/** Backlink streak threshold for the ban path; not consumed by the current state machine yet. */
 	backlinkStreak: number;
-	/** L4 prune grace; NOT consumed by L2 yet. */
+	/** Prune grace for stale rows; not consumed by the current state machine yet. */
 	graceDays: number;
 	timeoutMs: number;
 	concurrency: number;
@@ -134,10 +134,10 @@ export interface RowUpdatePlan {
 }
 
 /**
- * State-machine subset for L2 (pure, unit-tested): automatic transitions
+ * State-machine subset (pure, unit-tested): automatic transitions
  * only - `approved -> outdated` on the fail streak, recovery to `approved`
  * when reachable AND the backlink is present; `robots` and other
- * not-counted outcomes move nothing. Ban/prune stay manual/L4.
+ * not-counted outcomes move nothing. Ban/prune stay manual.
  */
 export function deriveRowUpdate(
 	row: LinkRowSnapshot,
@@ -308,13 +308,13 @@ export async function runLinkCheck(options: LinkRunOptions): Promise<LinkRunSumm
 	if (!backlinkEnabled) {
 		summary.backlinkSkippedReason = 'origin-missing';
 		options.logger.error(
-			'[links] backlink axis disabled: ORIGIN is unset and acceptedBacklinkHosts is empty (see plan §4.5)'
+			'[links] backlink axis disabled: ORIGIN is unset and acceptedBacklinkHosts is empty'
 		);
 	} else if (!options.origin) {
 		// Running on extras alone is allowed, but a missing ORIGIN must be
 		// called out rather than pass silently.
 		options.logger.error(
-			'[links] ORIGIN is unset: backlink acceptance relies on acceptedBacklinkHosts only (plan §4.5)'
+			'[links] ORIGIN is unset: backlink acceptance relies on acceptedBacklinkHosts only'
 		);
 	}
 
@@ -460,7 +460,7 @@ export async function runLinkCheck(options: LinkRunOptions): Promise<LinkRunSumm
 			})
 			.where(
 				// CAS: never clobber state the
-				// snapshot did not see (L3 admin edits run lock-free); a
+				// snapshot did not see (admin edits run lock-free); a
 				// mismatch skips + warns. Shared with the admin surface via
 				// `linkWritePredicate` so both writers pin the
 				// same columns.

@@ -1,0 +1,27 @@
+[Unit]
+Description=web-lair gatus
+
+[Container]
+Image=ghcr.io/twin/gatus:v5.38.0
+Environment=BARK_URL=golden-bark_url
+Environment=DRAIN_HEARTBEAT_TOKEN=golden-drain_heartbeat_token
+Environment=GATUS_CONFIG_PATH=/config
+Environment=GATUS_LOG_LEVEL=golden-gatus_log_level
+Environment=MONITOR_APP_ADDR=golden-monitor_app_addr
+Environment=MONITOR_FAILURE_THRESHOLD=golden-monitor_failure_threshold
+Environment=MONITOR_INTERVAL=golden-monitor_interval
+Environment=MONITOR_PG_ADDR=golden-monitor_pg_addr
+Environment=MONITOR_RUSTFS_ADDR=golden-monitor_rustfs_addr
+Environment=MONITOR_SUCCESS_THRESHOLD=golden-monitor_success_threshold
+Environment=READY_TOKEN=golden-ready_token
+Environment=SITE_DOMAIN=golden-site_domain
+PublishPort=8080:8080
+Volume=../monitoring/conf.d:/config:Z,rw
+Network=edge.network
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

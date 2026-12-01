@@ -1,0 +1,15 @@
+[Unit]
+Description=web-lair kuma
+
+[Container]
+Image=louislam/uptime-kuma:2.5.6
+PublishPort=3001:3001
+Volume=kuma_data:/app/data
+Network=edge.network
+Network=internal.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

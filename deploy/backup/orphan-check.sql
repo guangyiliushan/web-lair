@@ -1,4 +1,4 @@
--- F-22 orphan review for a restored database (M6 P2, T2.5).
+-- Orphan review for a restored database (run after a restore drill).
 --
 -- Why: the manual restore path applies a dump with
 -- `SET session_replication_role = replica`, which disables FK triggers, so a

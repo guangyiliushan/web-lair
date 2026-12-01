@@ -38,7 +38,7 @@ try {
 			taxonomy: boolean;
 			defaultCategory: boolean;
 			translationRuntime: boolean;
-			m4Foundation: boolean;
+			foundationObjects: boolean;
 			jobScripts: boolean;
 			abcNight: boolean;
 			fileProvenance: boolean;
@@ -105,7 +105,7 @@ try {
 				or (table_name = 'site_identity' and column_name = 'owner_user_id')
 				or (table_name = 'home_hero' and column_name = 'subtitle_highlight')
 			)
-		) as "m4Foundation",
+		) as "foundationObjects",
 		(
 			select count(*) = 4 from information_schema.columns
 			where table_schema = 'public' and (
@@ -128,7 +128,7 @@ try {
 		) as "noteCover"`;
 	if (!schema?.suppressions || !schema.consent || !schema.tokenHash || !schema.tokenHashIndex) {
 		console.error(
-			'[migrate] this database predates the E2 baseline (missing email_suppressions / consent_version / token_hash / token_hash index).'
+			'[migrate] this database predates the consolidated baseline (missing email_suppressions / consent_version / token_hash / token_hash index).'
 		);
 		console.error(
 			'[migrate] the baseline was regenerated rather than appended; rebuild per deploy/RUNBOOK.md (backup -> empty schema -> migrate -> data-only restore -> backfills).'
@@ -180,9 +180,9 @@ try {
 		);
 		process.exitCode = 1;
 	}
-	if (schema?.m4Foundation === false) {
+	if (schema?.foundationObjects === false) {
 		console.error(
-			'[migrate] this database is missing the M4 foundation objects (user_profiles.header_label / site_identity / home_hero).'
+			'[migrate] this database is missing the foundation objects (user_profiles.header_label / site_identity / home_hero).'
 		);
 		console.error(
 			'[migrate] append 0003 did not land; do not start the app. Re-run migrate and check the SQL.'
@@ -213,7 +213,7 @@ try {
 		process.exitCode = 1;
 	}
 	if (schema?.enrichmentRetired === false) {
-		// Z-04: the table has no consumer; a surviving copy means the DROP in
+		// The table has no consumer; a surviving copy means the DROP in
 		// the append did not run.
 		console.error(
 			'[migrate] enrichment_captures still exists; the 20261126173344_abc_night DROP did not run.'
@@ -235,7 +235,7 @@ try {
 	console.error('[migrate] failed:', error);
 	console.error('[migrate] ABORT — do not start the app.');
 	console.error(
-		'[migrate] a failure here may mean the database predates the E2 or provenance baseline; rebuild per deploy/RUNBOOK.md (a dump restore cannot add the missing ledger row).'
+		'[migrate] a failure here may mean the database predates the consolidated or provenance baseline; rebuild per deploy/RUNBOOK.md (a dump restore cannot add the missing ledger row).'
 	);
 	process.exitCode = 1;
 } finally {

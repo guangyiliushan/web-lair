@@ -1,0 +1,13 @@
+[Unit]
+Description=web-lair gatus
+
+[Container]
+Image=ghcr.io/guangyiliushan/web-lair/gatus:v0.0.1
+Volume=/srv/web-lair/monitoring:/config:Z,rw
+Network=web-lair.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

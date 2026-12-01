@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "components": ["gatus", "sentinel", "valkey", "rustfs"],
+  "paths": { "appDir": "/opt/web-lair", "dataDir": "/srv/web-lair", "backupDir": "/srv/backups/web-lair" },
+  "domain": { "domain": "lair.example.com", "acmeEmail": "ops@example.com", "origin": "https://lair.example.com" },
+  "external": {
+    "postgres": { "mode": "internal" },
+    "s3": { "mode": "internal" },
+    "smtp": { "mode": "external", "host": "smtp.example.com", "port": 587, "secretRef": "SMTP_PASSWORD" }
+  }
+}

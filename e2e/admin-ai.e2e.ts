@@ -5,7 +5,7 @@ import { zhCnLocale } from './locale-fixture';
 test.use(zhCnLocale);
 
 /**
- * AI admin surface (AI-2) - owner flow against the real pages and database:
+ * AI admin surface - owner flow against the real pages and database:
  * providers CRUD, the connection probe, assignments, moderation settings and
  * the memory-card round trip. The localhost origin auto-authenticates as the
  * site owner (see auth.e2e.ts / TAILSCALE_ALLOW_LOOPBACK).

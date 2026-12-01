@@ -1,6 +1,6 @@
 name: release-image
 
-# Publishes the app image to GHCR on a `v*` tag push or by manual dispatch.
+# Called by release.yml on a `v*` tag; publishes the app image to GHCR.
 # Two native runners build one platform each (amd64 on ubuntu-24.04, arm64 on
 # ubuntu-24.04-arm); nothing runs under emulation. Every job pins the same
 # Ubuntu generation and buildx version because layer layout and the measured
@@ -21,22 +21,20 @@ name: release-image
 # reported as a release. Not a required check: it never runs on a pull request.
 
 on:
-  push:
-    tags: ['v*']
-  # `workflow_dispatch` only offers the default branch, so a release cut from a
-  # branch goes through a tag push. `tag` replaces the default `manual-<run_number>`.
-  workflow_dispatch:
-    inputs:
+  workflow_call:
+    outputs:
+      image:
+        value: ${{ jobs.prepare.outputs.image }}
       tag:
-        description: 'Image tag to publish (default: manual-<run_number>)'
-        required: false
-        type: string
-
-# One release per ref, never cancelled mid-flight: a run killed between the two
-# pushes would leave untagged manifests behind. A second run on the same ref queues.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+        value: ${{ jobs.prepare.outputs.tag }}
+      contract_version:
+        value: ${{ jobs.prepare.outputs.contract_version }}
+      manifest_digest:
+        value: ${{ jobs.merge.outputs.manifest_digest }}
+      amd64_digest:
+        value: ${{ jobs.merge.outputs.amd64_digest }}
+      arm64_digest:
+        value: ${{ jobs.merge.outputs.arm64_digest }}
 
 permissions:
   contents: read
@@ -62,16 +60,14 @@ jobs:
           persist-credentials: false
 
       # The contract names the image repository; this repository is only the
-      # fallback for a dispatch build before the contract exists. A contract
-      # that names no repository is an error, not a fallback case.
+      # fallback if the contract is absent. A contract that names no repository
+      # is an error, not a fallback case.
       - name: resolve image and tag
         id: meta
         env:
           DEFAULT_IMAGE: ghcr.io/${{ github.repository }}
-          INPUT_TAG: ${{ inputs.tag }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           image=""
@@ -105,15 +101,14 @@ jobs:
             exit 1
           fi
 
-          if [ "$REF_TYPE" = tag ]; then
-            tag="$REF_NAME"
-          else
-            tag="${INPUT_TAG:-manual-$RUN_NUMBER}"
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::release-image is called for a tag ref; got '$REF_TYPE'"
+            exit 1
           fi
+          tag="$REF_NAME"
           # Docker's tag grammar, checked before the build rather than inside
-          # it. A bash string match, not a per-line `grep`: a dispatch input can
-          # carry newlines, and a line-local check would accept the first line
-          # while GITHUB_OUTPUT took the rest as extra keys.
+          # it. A bash string match, not a per-line `grep`: the tag is checked
+          # as one value, so a newline cannot smuggle extra GITHUB_OUTPUT keys.
           if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
             echo "::error::invalid image tag '$tag' (expected [A-Za-z0-9_][A-Za-z0-9._-]{0,127})"
             exit 1
@@ -134,8 +129,8 @@ jobs:
           echo "publishing $image:$tag and $image:$sha_tag"
 
       # The label values are read from the contract once so both legs stamp
-      # byte-identical labels. A tagged release requires the contract; a manual
-      # dispatch may run before it lands and keeps the warning visible.
+      # byte-identical labels. A tag release requires the contract; the else
+      # branch is a safety net for a non-tag call.
       - name: read contract labels
         id: contract
         env:
@@ -169,7 +164,7 @@ jobs:
               echo "::error file=$CONTRACT_FILE::a tagged release needs $CONTRACT_FILE; refusing to publish an image whose contract labels would be empty"
               exit 1
             fi
-            echo "::warning file=$CONTRACT_FILE::contract.json not present; image contract labels will be empty (dispatch build)"
+            echo "::warning file=$CONTRACT_FILE::contract.json not present; image contract labels will be empty (non-tag call)"
           fi
 
           # The values become build args and then labels, so they may not carry
@@ -472,6 +467,10 @@ jobs:
   merge:
     name: merge manifest
     needs: [prepare, build]
+    outputs:
+      manifest_digest: ${{ steps.manifest.outputs.manifest_digest }}
+      amd64_digest: ${{ steps.manifest.outputs.amd64_digest }}
+      arm64_digest: ${{ steps.manifest.outputs.arm64_digest }}
     # Same pinned generation as the legs: the manifest assertions run on this
     # runner's Docker.
     runs-on: ubuntu-24.04
@@ -763,6 +762,7 @@ jobs:
       # Reads both tags back and refuses to succeed unless they resolve to the
       # same manifest list with exactly the two verified leg digests.
       - name: verify manifest list and write summary
+        id: manifest
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -833,3 +833,7 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
             console.log(lines.join("\n"));
           '
+          echo "manifest_digest=$reported" >> "$GITHUB_OUTPUT"
+          for arch in amd64 arm64; do
+            echo "${arch}_digest=$(cat "digests/digest-$arch")" >> "$GITHUB_OUTPUT"
+          done

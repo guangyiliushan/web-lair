@@ -36,7 +36,7 @@ describe('WEBHOOK_EVENT_ROSTER', () => {
 		}
 	});
 
-	it('keeps settings/owner events out of the fan-out roster (R-7)', () => {
+	it('keeps settings/owner events out of the fan-out roster', () => {
 		for (const event of ['profile.update', 'home.update', 'site.update', 'account.2fa_enable']) {
 			expect(isWebhookEventName(event), event).toBe(false);
 		}
