@@ -28,11 +28,30 @@
 	} = $props();
 
 	const shell = getContext<{ detailOpen: boolean }>('list-detail:shell');
+
+	let settled = false;
+
+	/**
+	 * Move focus into the panel when the selection changes. Below 840px the
+	 * list is `display:none` while a record is open, so without this focus
+	 * stays on a hidden link and keyboard/SR users lose their place. The
+	 * first render is skipped so a deep link does not steal focus.
+	 */
+	$effect(() => {
+		const selected = id;
+		if (!settled) {
+			settled = true;
+			return;
+		}
+		if (!selected) return;
+		(ref?.querySelector<HTMLElement>('h1') ?? ref)?.focus({ preventScroll: true });
+	});
 </script>
 
 <div
 	bind:this={ref}
 	data-slot="list-detail-detail"
+	tabindex="-1"
 	class={cn(
 		'min-w-0 flex-col',
 		// Single pane: only present while a record is selected.

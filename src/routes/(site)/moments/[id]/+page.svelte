@@ -21,7 +21,7 @@
 
 <SeoHead path={`/moments/${data.row.id}`} title={data.title} />
 
-<article class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
+<article class="mx-auto mt-6 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<a
 		href={siteHref('/moments')}
 		class="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"

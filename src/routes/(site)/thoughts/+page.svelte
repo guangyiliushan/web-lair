@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { SeoHead } from '$lib/components/seo';
+	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import PageShell from '$lib/components/layout/PageShell.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { m } from '$lib/paraglide/messages';
 	import { siteHref } from '$lib/utils/href';
@@ -7,30 +9,27 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const headingId = $props.id();
+	const pageTitle = m.thoughts_title();
 </script>
 
-<SeoHead path="/thoughts" title={m.thoughts_title()} />
+<SeoHead path="/thoughts" title={pageTitle} />
 
-<div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
-	<div class="min-w-0">
-		<h1 id="thoughts-heading" class="text-[28px] leading-tight font-medium">
-			{m.thoughts_title()}
-		</h1>
-		<p class="mt-2 text-sm text-muted-foreground">{m.nav_more_thoughts_desc()}</p>
-		<div class="mt-6 mb-6 h-px w-8 bg-primary/70"></div>
-	</div>
+<PageShell>
+	<PageHeader id={headingId} title={pageTitle} description={m.nav_more_thoughts_desc()} />
 
 	{#await data.rows}
-		<div class="flex flex-col gap-4 py-6" aria-hidden="true">
+		<div class="flex flex-col gap-4 pb-6" aria-hidden="true">
 			{#each [0, 1, 2, 3] as i (i)}
 				<Skeleton class="h-20 w-full" />
 			{/each}
 		</div>
 	{:then rows}
 		{#if rows.length === 0}
-			<p class="py-6 text-sm text-muted-foreground">{m.thoughts_empty()}</p>
+			<p class="pb-6 text-sm text-muted-foreground">{m.thoughts_empty()}</p>
 		{:else}
-			<div class="divide-y divide-border/60" role="list" aria-labelledby="thoughts-heading">
+			<div class="divide-y divide-border/60" role="list" aria-labelledby={headingId}>
 				{#each rows as row (row.id)}
 					<article role="listitem" class="group py-6">
 						<a href={siteHref(`/thoughts/${row.id}`)} class="block">
@@ -49,4 +48,4 @@
 			</div>
 		{/if}
 	{/await}
-</div>
+</PageShell>

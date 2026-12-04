@@ -9,14 +9,13 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('better-auth/minimal', () => ({
 	betterAuth: (options: Record<string, unknown>) => ({ options })
 }));
-vi.mock('$env/dynamic/private', () => ({
-	env: {
-		ORIGIN: 'http://localhost:4173',
-		BETTER_AUTH_SECRET: 'unit-test-secret-0123456789abcdef',
-		GITHUB_CLIENT_ID: '',
-		GITHUB_CLIENT_SECRET: ''
-	}
+const mockEnv = vi.hoisted(() => ({
+	ORIGIN: 'http://localhost:4173',
+	BETTER_AUTH_SECRET: 'unit-test-secret-0123456789abcdef',
+	GITHUB_CLIENT_ID: '',
+	GITHUB_CLIENT_SECRET: ''
 }));
+vi.mock('$env/dynamic/private', () => ({ env: mockEnv }));
 vi.mock('$app/server', () => ({ getRequestEvent: vi.fn() }));
 vi.mock('$lib/server/db', () => ({ db: {}, authDb: {} }));
 vi.mock('$lib/server/db/auth.schema', () => ({ verification: {} }));
@@ -65,6 +64,7 @@ interface AuthOptions {
 		password?: { hash?: unknown; verify?: unknown };
 	};
 	session?: { expiresIn?: unknown; updateAge?: unknown };
+	socialProviders?: Record<string, unknown>;
 	plugins?: Array<{ id?: string; options?: OrgPluginOptions }>;
 }
 
@@ -98,6 +98,22 @@ describe('auth config security wiring', () => {
 		expect(options.session).toEqual({
 			expiresIn: 30 * 24 * 60 * 60,
 			updateAge: 24 * 60 * 60
+		});
+	});
+
+	it('registers the GitHub provider exactly when both trimmed credentials exist', async () => {
+		expect((auth.options as AuthOptions).socialProviders).toEqual({});
+
+		// A trailing-space placeholder must not register a broken provider; real
+		// values are trimmed before they reach better-auth.
+		mockEnv.GITHUB_CLIENT_ID = '  client-id  ';
+		mockEnv.GITHUB_CLIENT_SECRET = 'client-secret';
+		vi.resetModules();
+		const fresh = await import('../auth');
+
+		expect(fresh.githubOAuthEnabled).toBe(true);
+		expect((fresh.auth.options as AuthOptions).socialProviders).toEqual({
+			github: { clientId: 'client-id', clientSecret: 'client-secret' }
 		});
 	});
 

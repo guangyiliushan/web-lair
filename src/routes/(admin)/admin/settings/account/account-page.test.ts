@@ -66,7 +66,7 @@ const { state, dbMock, api, guardMock, sessionsMock, auditMock, getOptionMock } 
 });
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
-vi.mock('$lib/server/auth', () => ({ auth: { api } }));
+vi.mock('$lib/server/auth', () => ({ auth: { api }, githubOAuthEnabled: true }));
 vi.mock('$lib/server/authz', () => ({ requireAdminRole: guardMock }));
 vi.mock('$lib/server/auth/sessions', () => sessionsMock);
 vi.mock('$lib/server/audit', () => ({ recordActivity: auditMock }));

@@ -74,6 +74,25 @@ const lazyClientDeps = [
 	'thumbhash'
 ];
 
+/**
+ * Icons the article shell reaches only after hydration: the lazily imported
+ * `article-actions` / TOC modules (dynamic imports, so the startup scan stops at the
+ * boundary) and the footer (its layout is not warmed). Each one Vite discovers later
+ * re-bundles every dependency and full-reloads the page - a fresh post/note visit
+ * otherwise reloads once per icon, which on Windows looks like an endless reload loop.
+ */
+const articleShellIconDeps = [
+	'@tabler/icons-svelte-runes/icons/arrow-up',
+	'@tabler/icons-svelte-runes/icons/bell',
+	'@tabler/icons-svelte-runes/icons/check',
+	'@tabler/icons-svelte-runes/icons/chevron-down',
+	'@tabler/icons-svelte-runes/icons/code-circle-2',
+	'@tabler/icons-svelte-runes/icons/list',
+	'@tabler/icons-svelte-runes/icons/message-circle',
+	'@tabler/icons-svelte-runes/icons/rss',
+	'@tabler/icons-svelte-runes/icons/share-3'
+];
+
 /** Icon modules only browser specs mount: same mid-test reload hazard as `lazyClientDeps`. */
 const specIconDeps = [
 	// Owner presence badges (StatusTicket / OwnerStatusCard)
@@ -100,7 +119,7 @@ const specIconDeps = [
 
 export default defineConfig({
 	optimizeDeps: {
-		include: lazyClientDeps,
+		include: [...lazyClientDeps, ...articleShellIconDeps],
 		// Ships raw `.svelte` sources in dist; the dependency pre-bundler cannot parse them.
 		exclude: ['@shadcn-svelte/primitives']
 	},
@@ -117,6 +136,7 @@ export default defineConfig({
 		warmup: {
 			clientFiles: [
 				'./src/routes/+layout.svelte',
+				'./src/routes/(site)/+layout.svelte',
 				'./src/routes/(admin)/+layout.svelte',
 				'./src/routes/(admin)/admin/posts/edit/+page.svelte',
 				'./src/routes/(admin)/admin/notes/edit/+page.svelte',
@@ -191,7 +211,7 @@ export default defineConfig({
 				},
 				// Same hazard as dev, plus the icons only specs mount.
 				optimizeDeps: {
-					include: [...lazyClientDeps, ...specIconDeps]
+					include: [...lazyClientDeps, ...articleShellIconDeps, ...specIconDeps]
 				}
 			},
 			{

@@ -12,7 +12,7 @@
 
 <SeoHead path={`/posts/tags/${tag.slug}`} title={`${tag.name} - ${m.nav_posts()}`} />
 
-<div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
+<div class="mx-auto mt-6 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
 	<header>
 		<div class="mb-4 text-[10px] font-medium tracking-[4px] text-muted-foreground uppercase">
 			{m.posts_tag_heading()}

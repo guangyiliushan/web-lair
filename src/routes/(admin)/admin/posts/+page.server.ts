@@ -124,7 +124,6 @@ export const load: PageServerLoad = async ({ url }) => {
 		headerActions: [
 			{ label: m.nav_posts_categories(), iconName: 'category', href: '/admin/posts/categories' },
 			{ label: m.admin_tags_nav(), iconName: 'tag', href: '/admin/posts/tags' },
-			{ label: m.admin_nav_drafts(), iconName: 'draft', href: '/admin/drafts' },
 			{
 				label: m.admin_common_new(),
 				iconName: 'plus',

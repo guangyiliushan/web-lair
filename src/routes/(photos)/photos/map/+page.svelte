@@ -12,7 +12,7 @@
 
 <SeoHead path="/photos/map" title={m.photos_map_title()} />
 
-<div class="mx-auto mt-14 max-w-6xl px-4 lg:mt-20 lg:px-0">
+<div class="mx-auto mt-6 max-w-6xl px-4 lg:mt-20 lg:px-0">
 	<div class="min-w-0">
 		<div class="flex items-baseline justify-between gap-4">
 			<h1 id="photos-map-heading" class="text-[28px] leading-tight font-medium">

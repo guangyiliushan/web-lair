@@ -348,7 +348,7 @@
 
 	<!-- State filter: same ToggleGroup as projects / comments (URL-driven). -->
 	<nav
-		class="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b px-4"
+		class="flex min-h-11 shrink-0 [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain border-b px-3 py-2 [&::-webkit-scrollbar]:hidden"
 		aria-label={m.admin_friends_tab_aria()}
 	>
 		<ToggleGroup.Root
@@ -366,7 +366,6 @@
 			}}
 			variant="outline"
 			size="sm"
-			class="gap-1"
 		>
 			{#each STATES as state (state)}
 				<ToggleGroup.Item value={state}>

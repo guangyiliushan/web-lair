@@ -106,27 +106,29 @@
 				</a>
 			</div>
 
-			<div class="relative my-6">
-				<Separator />
-				<span
-					class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-3 text-xs text-muted-foreground"
-				>
-					{m.auth_or_continue_with()}
-				</span>
-			</div>
+			{#if data.githubEnabled}
+				<div class="relative my-6">
+					<Separator />
+					<span
+						class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-3 text-xs text-muted-foreground"
+					>
+						{m.auth_or_continue_with()}
+					</span>
+				</div>
 
-			<form method="post" action="?/signInSocial" use:enhance>
-				<input type="hidden" name="provider" value="github" />
-				<input
-					type="hidden"
-					name="redirectTo"
-					value={$page.url.searchParams.get('redirectTo') ?? '/admin'}
-				/>
-				<Button variant="outline" type="submit" class="w-full">
-					<IconBrandGithub data-icon="inline-start" />
-					GitHub
-				</Button>
-			</form>
+				<form method="post" action="?/signInSocial" use:enhance>
+					<input type="hidden" name="provider" value="github" />
+					<input
+						type="hidden"
+						name="redirectTo"
+						value={$page.url.searchParams.get('redirectTo') ?? '/admin'}
+					/>
+					<Button variant="outline" type="submit" class="w-full">
+						<IconBrandGithub data-icon="inline-start" />
+						GitHub
+					</Button>
+				</form>
+			{/if}
 		</Card.Content>
 		<Card.Footer class="justify-center">
 			<p class="text-sm text-muted-foreground">

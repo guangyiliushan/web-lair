@@ -425,7 +425,7 @@
 	</div>
 
 	<nav
-		class="flex h-10 shrink-0 items-center gap-2 border-b px-4"
+		class="flex min-h-11 shrink-0 [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain border-b px-3 py-2 [&::-webkit-scrollbar]:hidden"
 		aria-label={m.admin_projects_filter_aria()}
 	>
 		<ToggleGroup.Root
@@ -438,7 +438,6 @@
 			}}
 			variant="outline"
 			size="sm"
-			class="gap-1"
 		>
 			<ToggleGroup.Item value="all">
 				{m.admin_projects_tab_all()}

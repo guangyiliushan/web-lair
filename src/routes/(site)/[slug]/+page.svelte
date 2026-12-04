@@ -18,7 +18,7 @@
 
 <SeoHead path={data.seo.path} alternates={data.seo.alternates} title={data.page.title} />
 
-<article class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
+<article class="mx-auto mt-6 max-w-3xl px-4 lg:mt-20 lg:px-0">
 	<header class="border-b border-border/50 pb-6">
 		<h1 class="text-3xl font-normal">{data.page.title}</h1>
 		{#if data.page.description}

@@ -345,3 +345,50 @@ export function elementProgress(
 	const read = viewportHeight - rect.top;
 	return Math.min(100, Math.max(0, (read / rect.height) * 100));
 }
+
+/**
+ * Reader-rail display progress: 0 when the content's top edge reaches the
+ * viewport top, 100 when its bottom edge reaches the viewport bottom. This
+ * is deliberately NOT `elementProgress`: presence keeps measuring the whole
+ * article from the viewport bottom into 5% buckets, and the rail's number is
+ * never reported.
+ */
+export function contentProgress(
+	rect: { top: number; height: number },
+	viewportHeight: number
+): number {
+	const scrollable = rect.height - viewportHeight;
+	if (scrollable <= 0) return 100;
+	return Math.min(100, Math.max(0, (-rect.top / scrollable) * 100));
+}
+
+export interface BucketCount {
+	bucket: number;
+	count: number;
+}
+
+/**
+ * Collapse only same-bucket dots (the 5% grid cannot distinguish them
+ * vertically). Adjacent buckets stay as separate markers, so every reader
+ * remains visible instead of being flattened into one aggregate.
+ */
+export function clusterDots(dots: readonly number[]): BucketCount[] {
+	const counts = new Map<number, number>();
+	for (const bucket of dots) {
+		if (!Number.isInteger(bucket) || bucket < 0 || bucket >= 20) continue;
+		counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
+	}
+	return [...counts.entries()]
+		.sort((a, b) => a[0] - b[0])
+		.map(([bucket, count]) => ({ bucket, count }));
+}
+
+/**
+ * Same per-bucket markers rebuilt from the aggregate histogram, for when
+ * reader-facing dots are off: one marker per non-empty 5% cell.
+ */
+export function histogramBuckets(histogram: readonly number[]): BucketCount[] {
+	return histogram
+		.map((count, bucket) => ({ bucket, count }))
+		.filter((entry) => entry.count > 0 && Number.isFinite(entry.count));
+}

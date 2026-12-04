@@ -1,5 +1,5 @@
 ﻿<script lang="ts">
-	import { TranslationMenu } from '$lib/components/content';
+	import TranslationMenu from '$lib/components/content/TranslationMenu.svelte';
 
 	/**
 	 * Posts' language switcher. The markup lives in the shared component; this

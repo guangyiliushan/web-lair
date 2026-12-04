@@ -110,7 +110,7 @@
 						name="model"
 						required
 						aria-label={m.admin_settings_ai_pool_add()}
-						class="h-8 max-w-full min-w-40 rounded-lg border border-input bg-transparent px-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+						class="h-8 max-w-full min-w-40 rounded-lg border border-input bg-transparent px-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
 					>
 						<option value="">{m.admin_settings_ai_pool_add()}</option>
 						{#each addable as option (option.model)}
@@ -138,7 +138,7 @@
 						name="provider"
 						required
 						aria-label={m.admin_settings_ai_pool_bulk_provider()}
-						class="h-8 max-w-full min-w-40 rounded-lg border border-input bg-transparent px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+						class="h-8 max-w-full min-w-40 rounded-lg border border-input bg-transparent px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
 						value={bulkSelected?.name ?? ''}
 						title={bulkSelected
 							? m.admin_settings_ai_pool_bulk_counts({
@@ -231,7 +231,7 @@
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					{#if rows.length > 0}
 						<Collapsible.Trigger
-							class="inline-flex h-7 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),12px)] border border-border bg-background px-2.5 text-[0.8rem] font-medium transition-all outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+							class="inline-flex h-7 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),12px)] border border-border bg-background px-2.5 text-[0.8rem] font-medium transition-all outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
 						>
 							<IconChevronDown
 								class="size-3.5 shrink-0 text-muted-foreground transition-transform {sectionOpen

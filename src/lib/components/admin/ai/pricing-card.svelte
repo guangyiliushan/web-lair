@@ -226,7 +226,7 @@
 									     A native select on purpose - it needs no portal and its
 									     `change` event is what a keyboard user produces too. -->
 									<select
-										class="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+										class="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
 										aria-label={m.admin_settings_ai_pricing_row_model()}
 										onchange={(event) => pickKey(index, event.currentTarget.value)}
 									>
@@ -378,7 +378,7 @@
 					rows={8}
 					bind:value={jsonText}
 					aria-label={m.admin_settings_ai_pricing_json()}
-					class="min-h-40 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+					class="min-h-40 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring"
 				></textarea>
 				<div class="flex justify-end">
 					<Button type="submit" variant="outline" size="sm">

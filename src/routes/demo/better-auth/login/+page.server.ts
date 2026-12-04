@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions } from './$types';
 import type { PageServerLoad } from './$types';
-import { auth } from '$lib/server/auth';
+import { auth, githubOAuthEnabled } from '$lib/server/auth';
 import { APIError } from 'better-auth/api';
 import { isMailDeliveryAvailableLive } from '$lib/server/mail/transport';
 import { getCache } from '$lib/server/cache';
@@ -13,7 +13,7 @@ export const load: PageServerLoad = (event) => {
 	if (event.locals.user) {
 		return redirect(302, '/demo/better-auth');
 	}
-	return {};
+	return { githubEnabled: githubOAuthEnabled };
 };
 
 export const actions: Actions = {
@@ -77,11 +77,16 @@ export const actions: Actions = {
 	signInSocial: async (event) => {
 		const formData = await event.request.formData();
 		const provider = formData.get('provider')?.toString() ?? 'github';
+		// A stale form must not reach better-auth when the provider was never
+		// registered; that would surface as an unhandled 500.
+		if (provider !== 'github' || !githubOAuthEnabled) {
+			return fail(400, { message: 'This sign-in method is not available' });
+		}
 		const callbackURL = formData.get('callbackURL')?.toString() ?? '/demo/better-auth';
 
 		const result = await auth.api.signInSocial({
 			body: {
-				provider: provider as 'github',
+				provider,
 				callbackURL
 			}
 		});

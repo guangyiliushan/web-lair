@@ -1,14 +1,11 @@
 <script lang="ts">
 	import type { LayoutData } from './$types';
-	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { Empty } from '$lib/components/ui/empty';
 	import * as ListDetail from '$lib/components/admin/list-detail';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as Field from '$lib/components/ui/field';
+	import * as Collection from '$lib/components/admin/collection';
 	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
 	import IconTag from '@tabler/icons-svelte-runes/icons/tag';
 	import IconHash from '@tabler/icons-svelte-runes/icons/hash';
 	import IconPlus from '@tabler/icons-svelte-runes/icons/plus';
@@ -16,18 +13,13 @@
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
 	let createOpen = $state(false);
-	let createError = $state<string | null>(null);
 
 	/** Selection lives in the route, so back/forward and deep links just work. */
 	const selectedId = $derived(page.params.id ?? null);
 </script>
 
-<svelte:head>
-	<title>{m.admin_tags_title()} - Lair Admin</title>
-</svelte:head>
-
 <ListDetail.Root detailOpen={selectedId !== null}>
-	<ListDetail.List>
+	<ListDetail.List label={m.admin_tags_nav()}>
 		<ListDetail.Toolbar>
 			<h2 class="truncate text-sm font-semibold">{m.admin_tags_nav()}</h2>
 			<span class="ml-auto text-xs text-muted-foreground tabular-nums">
@@ -72,54 +64,19 @@
 	</ListDetail.Detail>
 </ListDetail.Root>
 
-<Dialog.Root bind:open={createOpen}>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.admin_tags_dialog_create()}</Dialog.Title>
-			<Dialog.Description>{m.admin_tags_dialog_create_desc()}</Dialog.Description>
-		</Dialog.Header>
-		<form
-			method="POST"
-			action="/admin/posts/tags?/create"
-			use:enhance={() => {
-				createError = null;
-				return async ({ result, update }) => {
-					// The dialog lives in the layout, which has no `form` prop, so the
-					// failure payload is kept locally instead of read from page data.
-					if (result.type === 'failure') {
-						createError = (result.data?.error as string | undefined) ?? null;
-					} else {
-						createOpen = false;
-					}
-					await update();
-				};
-			}}
-		>
-			<Field.FieldGroup class="gap-3 px-6 pb-4">
-				<Field.Field>
-					<Field.FieldLabel for="new-tag-name">{m.admin_tags_name()}</Field.FieldLabel>
-					<Input id="new-tag-name" name="name" required />
-				</Field.Field>
-				<Field.Field>
-					<Field.FieldLabel for="new-tag-slug">Slug</Field.FieldLabel>
-					<Input
-						id="new-tag-slug"
-						name="slug"
-						class="font-mono"
-						placeholder={m.admin_categories_slug_hint()}
-						required
-					/>
-				</Field.Field>
-			</Field.FieldGroup>
-			{#if createError}
-				<p role="alert" class="px-6 pb-2 text-sm text-destructive">{createError}</p>
-			{/if}
-			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (createOpen = false)}>
-					{m.admin_common_cancel()}
-				</Button>
-				<Button type="submit">{m.admin_common_create()}</Button>
-			</Dialog.Footer>
-		</form>
-	</Dialog.Content>
-</Dialog.Root>
+<Collection.CreateDialog
+	bind:open={createOpen}
+	action="/admin/posts/tags?/create"
+	title={m.admin_tags_dialog_create()}
+	description={m.admin_tags_dialog_create_desc()}
+	fields={[
+		{ name: 'name', label: m.admin_tags_name(), required: true },
+		{
+			name: 'slug',
+			label: 'Slug',
+			required: true,
+			mono: true,
+			placeholder: m.admin_categories_slug_hint()
+		}
+	]}
+/>

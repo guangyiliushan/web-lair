@@ -82,7 +82,7 @@
 										onclick={() => onSelect(conversation.id)}
 										aria-current={selected ? 'page' : undefined}
 										data-active={selected}
-										class="group/row flex w-full items-start gap-2 rounded-lg px-2 py-2 text-start transition-colors outline-none hover:bg-sidebar-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
+										class="group/row flex w-full items-start gap-2 rounded-lg px-2 py-2 text-start transition-colors outline-none hover:bg-sidebar-accent/60 focus-visible:ring-3 focus-visible:ring-ring data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
 									>
 										<span
 											aria-hidden="true"

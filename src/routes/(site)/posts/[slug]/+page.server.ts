@@ -20,7 +20,9 @@ import { visiblePostCondition } from '$lib/server/services/post-visibility';
 import { readRelatedForPublic } from '$lib/server/services/related-posts';
 import { resolveTaxonomyName } from '$lib/server/services/taxonomy';
 import { findSlugTargetId } from '$lib/server/services/slug-resolver';
+import { firstImageFromMarkdown } from '$lib/utils/excerpt';
 import { formatDate } from '$lib/utils/i18n';
+import { estimateReadingSeconds } from '$lib/utils/reading-time';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 /**
@@ -242,11 +244,17 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		showCountry
 	});
 	const html = rendered.html;
+	// One estimate shared by the progress rail and Article JSON-LD.
+	const readingSeconds = estimateReadingSeconds(html);
+	// OG/JSON-LD only: the body image is not promoted into a rendered hero.
+	const heroImage = firstImageFromMarkdown(row.content ?? '');
 
 	return {
 		seo: {
 			path: `/posts/${row.slug}`,
-			alternates
+			alternates,
+			image: heroImage,
+			imageAlt: null
 		},
 		post: {
 			id: row.id,
@@ -267,7 +275,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			tags: [...new Set(tagRows.map((tag) => tag.name))],
 			views: row.readCount,
 			likes: row.likeCount,
-			updatedAt: row.updatedAt,
+			publishedAt: row.publishedAt?.toISOString() ?? null,
+			updatedAt: row.updatedAt?.toISOString() ?? null,
 			translations,
 			edited:
 				row.updatedAt != null &&
@@ -285,6 +294,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			})
 		})),
 		html,
+		headings: rendered.headings,
+		readingSeconds,
 		viewer: {
 			emailVerified,
 			canComment,

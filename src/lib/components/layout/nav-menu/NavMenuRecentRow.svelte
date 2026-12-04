@@ -35,7 +35,7 @@
 	class={cn(
 		'group/row relative grid h-7 grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-2 px-1.5 text-xs leading-none',
 		'text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground',
-		'focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+		'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 		className
 	)}
 >

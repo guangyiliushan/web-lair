@@ -219,6 +219,13 @@
 		class={cn(
 			prose && 'prose max-w-none',
 			'markdown-body',
+			// Block-level wide constructs scroll inside their own box (pre/table/
+			// .katex-display below). Inline runs have no such box, so an
+			// unbreakable token (40-char mention, bare URL, identifier) would set
+			// the article's width; on mobile the layout viewport then widens to
+			// fit it and the whole page gains a horizontal scrollbar. Giving text
+			// a break opportunity keeps it inside the column instead.
+			'wrap-break-word',
 			'[&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted/50 [&_pre]:p-4',
 			'[&_code]:rounded [&_code]:bg-muted/50 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-sm',
 			'[&_pre_code]:bg-transparent [&_pre_code]:p-0',

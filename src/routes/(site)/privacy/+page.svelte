@@ -24,7 +24,7 @@
 	<meta name="description" content={m.privacy_intro()} />
 </svelte:head>
 
-<article class="mx-auto max-w-3xl px-4 py-16">
+<article class="mx-auto max-w-3xl px-4 pt-6 pb-16">
 	<h1 class="text-2xl font-semibold tracking-tight">{m.privacy_title()}</h1>
 	<p class="mt-4 text-sm leading-relaxed text-muted-foreground">{m.privacy_intro()}</p>
 	<p class="mt-2 text-xs text-muted-foreground">{m.privacy_updated()}</p>

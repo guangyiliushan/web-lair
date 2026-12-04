@@ -3,13 +3,13 @@
 	import {
 		elementProgress,
 		getOrCreatePresenceToken,
-		openPresenceStream,
 		positionBucket,
 		sendPresenceHeartbeat,
 		startPresenceHeartbeat,
 		PRESENCE_POSITION_DELTA,
 		PRESENCE_POSITION_MS
 	} from './presence-client';
+	import { subscribePresenceStream } from './presence-channel';
 
 	/**
 	 * Reader presence widget: the "N reading
@@ -105,21 +105,18 @@
 		// either way (admin stats stay live).
 		const stopStream =
 			config.readerView || config.readerDots
-				? openPresenceStream({
-						url: `/api/presence/stream?c=${encodeURIComponent(contentId)}`,
-						onSnapshot: (payload) => {
-							const data = payload as PresencePayload;
-							const content = data.content;
-							if (content === null || content === undefined) {
-								count = null;
-								histogram = [];
-								dots = [];
-								return;
-							}
-							count = content.count;
-							histogram = Array.isArray(content.hist) ? content.hist : [];
-							dots = Array.isArray(data.dots) ? data.dots : [];
+				? subscribePresenceStream(contentId, (payload) => {
+						const data = payload as PresencePayload;
+						const content = data.content;
+						if (content === null || content === undefined) {
+							count = null;
+							histogram = [];
+							dots = [];
+							return;
 						}
+						count = content.count;
+						histogram = Array.isArray(content.hist) ? content.hist : [];
+						dots = Array.isArray(data.dots) ? data.dots : [];
 					})
 				: null;
 		window.addEventListener('scroll', onScroll, { passive: true });

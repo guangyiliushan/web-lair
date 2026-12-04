@@ -144,7 +144,7 @@
 							<button
 								type="button"
 								aria-pressed={kind === option}
-								class="rounded-full border px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none {kind ===
+								class="rounded-full border px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {kind ===
 								option
 									? 'border-primary/40 bg-primary/10 text-primary'
 									: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"

@@ -49,7 +49,9 @@ function documentTitle(): string {
 
 afterEach(() => {
 	document.head
-		.querySelectorAll('link[rel="canonical"], link[rel="alternate"], meta[name="robots"], title')
+		.querySelectorAll(
+			'link[rel="canonical"], link[rel="alternate"], meta[name="robots"], meta[name="description"], meta[property^="og:"], title'
+		)
 		.forEach((element) => element.remove());
 	for (const key of Object.keys(pageState.data)) delete pageState.data[key];
 });
@@ -115,5 +117,64 @@ describe('SeoHead', () => {
 			{ hreflang: null, href: 'http://localhost:4173/admin/setup' }
 		]);
 		expect(headLinks('alternate')).toEqual([]);
+	});
+
+	it('passes an explicit robots directive through verbatim, including follow', async () => {
+		await render(SeoHead, { props: { title: 'Posts', path: '/posts', robots: 'noindex, follow' } });
+
+		expect(robots()).toEqual(['noindex, follow']);
+		// `robots` alone does not suppress the canonical of a real path.
+		expect(headLinks('canonical')).toEqual([
+			{ hreflang: null, href: 'http://localhost:4173/en/posts' }
+		]);
+	});
+
+	it('lets the directive win over the noindex shorthand instead of emitting two tags', async () => {
+		await render(SeoHead, {
+			props: { title: 'Post', path: '/posts', noindex: true, robots: 'noindex, follow' }
+		});
+
+		expect(robots()).toEqual(['noindex, follow']);
+	});
+
+	it('emits the meta description and reuses it as the og:description fallback', async () => {
+		await render(SeoHead, {
+			props: {
+				title: 'Friends',
+				path: '/friends',
+				description: 'A bosom friend afar brings a distant land near.',
+				ogTitle: 'Friends'
+			}
+		});
+
+		const meta = document.head.querySelector('meta[name="description"]');
+		expect(meta?.getAttribute('content')).toBe('A bosom friend afar brings a distant land near.');
+		expect(
+			document.head.querySelector('meta[property="og:description"]')?.getAttribute('content')
+		).toBe('A bosom friend afar brings a distant land near.');
+	});
+
+	it('prefers an explicit og:description over the meta description', async () => {
+		await render(SeoHead, {
+			props: {
+				title: 'Friends',
+				description: 'Short for search.',
+				ogTitle: 'Friends',
+				ogDescription: 'Longer for sharing.'
+			}
+		});
+
+		expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(
+			'Short for search.'
+		);
+		expect(
+			document.head.querySelector('meta[property="og:description"]')?.getAttribute('content')
+		).toBe('Longer for sharing.');
+	});
+
+	it('omits the description meta when no description is given', async () => {
+		await render(SeoHead, { props: { title: 'Home' } });
+
+		expect(document.head.querySelector('meta[name="description"]')).toBeNull();
 	});
 });

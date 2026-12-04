@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PhotosHeader from '$lib/components/photos/PhotosHeader.svelte';
 	import Footer from '$lib/components/layout/Footer.svelte';
-	import { PresenceHeartbeat } from '$lib/components/presence';
+	import PresenceHeartbeat from '$lib/components/presence/presence-heartbeat.svelte';
 	import { localizeHref } from '$lib/paraglide/runtime';
 	import { setPhotosUi } from '$lib/components/photos/photos-ui.svelte';
 	import type { LayoutProps } from './$types';

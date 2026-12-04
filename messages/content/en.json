@@ -1,0 +1,15 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"content_action_back_to_top": "Back to top",
+	"content_action_comments": "Comments",
+	"content_action_rss": "RSS",
+	"content_action_share": "Share",
+	"content_action_share_copied": "Link copied",
+	"content_action_share_failed": "Could not copy",
+	"content_action_subscribe": "Subscribe",
+	"content_actions_label": "Article actions",
+	"content_progress_label": "Reading",
+	"content_toc_collapse": "Collapse {title}",
+	"content_toc_expand": "Expand {title}",
+	"content_toc_label": "On this page"
+}

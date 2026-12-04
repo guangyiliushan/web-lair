@@ -17,6 +17,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Command from '$lib/components/ui/command';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import * as Collection from '$lib/components/admin/collection';
 	import { NAV_ICON_NAMES } from '$lib/config/nav-icons';
 	import { cn } from '$lib/utils';
 	import { untrack } from 'svelte';
@@ -154,12 +155,8 @@
 
 <SeoHead title={`${data.topic.name} - Lair Admin`} noindex />
 
-<div class="@container/detail flex min-h-0 flex-1 flex-col">
-	<!-- Panel heading: focus lands here on open (a11y contract). -->
-	<div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-		<h1 class="min-w-0 flex-1 truncate text-sm font-semibold" tabindex="-1">
-			{data.topic.name}
-		</h1>
+<Collection.Panel>
+	<Collection.PanelHeader title={data.topic.name}>
 		<span class="shrink-0 font-mono text-xs text-muted-foreground">{data.topic.slug}</span>
 		<Separator orientation="vertical" class="h-4" />
 		<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -174,7 +171,7 @@
 			<IconArrowDown data-icon="inline-start" />
 			<span class="sr-only">{m.admin_notes_topics_move_down()}</span>
 		</Button>
-	</div>
+	</Collection.PanelHeader>
 
 	<!-- Identity form: two columns when the pane allows it. -->
 	<form
@@ -418,7 +415,7 @@
 			</div>
 		{/if}
 	</section>
-</div>
+</Collection.Panel>
 
 <!-- File notes under this topic. -->
 <Dialog.Root bind:open={pickOpen}>

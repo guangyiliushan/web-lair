@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from 'tailwind-variants';
 
 	export const fileDropzoneVariants = tv({
-		base: "group/dropzone border-input text-muted-foreground hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-ring/50 relative flex min-h-32 w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed bg-transparent px-4 py-6 text-center transition-colors outline-none focus-visible:ring-3 [&_svg:not([class*='size-'])]:size-8",
+		base: "group/dropzone border-input text-muted-foreground hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-ring relative flex min-h-32 w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed bg-transparent px-4 py-6 text-center transition-colors outline-none focus-visible:ring-3 [&_svg:not([class*='size-'])]:size-8",
 		variants: {
 			state: {
 				idle: '',

@@ -101,7 +101,8 @@ beforeEach(() => {
 	for (const fn of Object.values(service)) fn.mockReset?.();
 	service.renderDiscussion.mockResolvedValue({
 		html: '<rendered># About\n\nBody</rendered>',
-		discussion: threads
+		discussion: threads,
+		headings: []
 	});
 	service.resolveCommentPageTarget.mockResolvedValue(null);
 	service.submitComment.mockResolvedValue({ kind: 'created', id: 'c-1', state: 'pending' });

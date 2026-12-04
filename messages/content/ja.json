@@ -1,0 +1,15 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"content_action_back_to_top": "ページ上部へ戻る",
+	"content_action_comments": "コメント",
+	"content_action_rss": "RSS",
+	"content_action_share": "共有",
+	"content_action_share_copied": "リンクをコピーしました",
+	"content_action_share_failed": "コピーできませんでした",
+	"content_action_subscribe": "購読",
+	"content_actions_label": "記事の操作",
+	"content_progress_label": "読書の進捗",
+	"content_toc_collapse": "「{title}」を折りたたむ",
+	"content_toc_expand": "「{title}」を展開",
+	"content_toc_label": "このページの目次"
+}

@@ -22,7 +22,7 @@
 			<select
 				name="event"
 				value={data.family}
-				class="h-8 min-w-40 rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+				class="h-8 min-w-40 rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
 			>
 				<option value="">{m.admin_settings_audit_all()}</option>
 				{#each data.families as family (family)}

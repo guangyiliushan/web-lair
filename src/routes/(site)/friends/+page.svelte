@@ -11,6 +11,9 @@
 	import * as Empty from '$lib/components/ui/empty';
 	import * as Item from '$lib/components/ui/item';
 	import { Separator } from '$lib/components/ui/separator';
+	import { SeoHead } from '$lib/components/seo';
+	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import PageShell from '$lib/components/layout/PageShell.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { cn } from '$lib/utils';
 	import FriendsApplyDialog from './friends-apply-dialog.svelte';
@@ -18,6 +21,9 @@
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
+
+	const pageTitle = m.friends_title();
+	const pageDescription = m.friends_subtitle();
 
 	const siteUrl = $derived(`${page.url.origin}/`);
 	const approvedCount = $derived(data.friends.approved.length);
@@ -50,26 +56,21 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.friends_title()}</title>
-	<meta name="description" content={m.friends_subtitle()} />
-</svelte:head>
+<SeoHead path="/friends" title={pageTitle} description={pageDescription} />
 
-<div class="mx-auto mt-14 w-full max-w-5xl px-4 sm:px-6 lg:mt-20 lg:px-8 2xl:max-w-6xl">
-	<header class="flex items-start justify-between gap-3">
-		<div class="max-w-2xl min-w-0 flex-1">
-			<h1 class="text-3xl font-normal tracking-tight text-balance">{m.friends_title()}</h1>
-			<p class="mt-3 text-sm leading-relaxed text-muted-foreground">{m.friends_subtitle()}</p>
-		</div>
-		{#if approvedCount > 0}
-			<Badge variant="secondary" class="mt-1 shrink-0 tabular-nums">
-				{m.friends_count({ count: approvedCount })}
-			</Badge>
-		{/if}
-	</header>
+<PageShell>
+	<PageHeader title={pageTitle} description={pageDescription}>
+		{#snippet meta()}
+			{#if approvedCount > 0}
+				<Badge variant="secondary" class="tabular-nums">
+					{m.friends_count({ count: approvedCount })}
+				</Badge>
+			{/if}
+		{/snippet}
+	</PageHeader>
 
-	<section class="mt-8" aria-labelledby="friends-list-title">
-		<h2 id="friends-list-title" class="sr-only">{m.friends_title()}</h2>
+	<section aria-labelledby="friends-list-title">
+		<h2 id="friends-list-title" class="sr-only">{pageTitle}</h2>
 		{#if approvedCount === 0}
 			<Empty.Root class="border border-border/60 bg-muted/20">
 				<Empty.Header>
@@ -326,4 +327,4 @@
 			</Card.Footer>
 		</Card.Root>
 	</section>
-</div>
+</PageShell>

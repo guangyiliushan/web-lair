@@ -4,7 +4,7 @@ import { m } from '$lib/paraglide/messages';
 import { APIError } from 'better-auth/api';
 import { and, desc, eq, gt, isNotNull } from 'drizzle-orm';
 import { env } from '$env/dynamic/private';
-import { auth } from '$lib/server/auth';
+import { auth, githubOAuthEnabled } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import {
 	account as authAccount,
@@ -203,7 +203,7 @@ export const load: PageServerLoad = async (event) => {
 			})),
 		oauth: {
 			github: {
-				configured: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+				configured: githubOAuthEnabled,
 				callback: oauthCallback(origin, 'github')
 			},
 			google: {

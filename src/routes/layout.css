@@ -70,6 +70,9 @@
 	--prose-mark-bg: oklch(0.9 0.13 95);
 	--prose-mark-fg: oklch(0.2 0.04 80);
 
+	/* Fixed header clearance for heading anchors and TOC jumps. */
+	--content-anchor-offset: 6rem;
+
 	/* Boundaries that carry meaning (tables, hr, quotes, cards) need 3:1. */
 	--border-strong: oklch(0.65 0.015 214.4);
 
@@ -862,7 +865,7 @@
 	h4,
 	h5,
 	h6 {
-		scroll-margin-top: 4rem;
+		scroll-margin-top: var(--content-anchor-offset);
 	}
 
 	/* ── Segment-comment marks ──
@@ -927,6 +930,170 @@
 	}
 	.dark [data-theme='dark'] {
 		display: block;
+	}
+}
+
+@layer components {
+	.article-shell {
+		width: 100%;
+	}
+
+	.article-layout-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: stretch;
+		justify-content: center;
+		width: 100%;
+	}
+
+	.article-layout-main {
+		grid-column: 1;
+		align-self: start;
+		width: 100%;
+		max-width: 48rem;
+		min-width: 0;
+		margin-inline: auto;
+	}
+
+	.article-layout-left,
+	.article-layout-right {
+		display: none;
+		min-width: 0;
+	}
+
+	.article-layout-grid[data-locked='true'] {
+		grid-template-columns: minmax(0, 1fr);
+		max-width: 48rem;
+		margin-inline: auto;
+	}
+
+	.article-layout-grid[data-locked='true'] .article-layout-main {
+		grid-column: 1;
+	}
+
+	.article-inline-toc {
+		display: none;
+	}
+
+	[data-slot='comments-section'] {
+		scroll-margin-top: var(--content-anchor-offset);
+	}
+
+	@media print {
+		[data-slot='article-actions'] {
+			display: none;
+		}
+	}
+
+	/* Tablet: a narrower rail plus the remaining width for the article, so
+	   768×1024 keeps a full reading column and the TOC side by side. */
+	@media (min-width: 768px) and (min-height: 600px) {
+		.article-layout-grid:not([data-locked='true']) {
+			grid-template-columns: minmax(0, 1fr) 168px;
+			column-gap: 1rem;
+			max-width: calc(48rem + 168px + 1rem);
+			margin-inline: auto;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-right {
+			display: block;
+			grid-column: 2;
+			align-self: stretch;
+		}
+	}
+
+	/* Desktop: the article keeps its centred reading column and the TOC sits
+	   in the right margin. */
+	@media (min-width: 1280px) and (min-height: 600px) {
+		.article-layout-grid:not([data-locked='true']) {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 48rem) minmax(0, 1fr);
+			column-gap: 0;
+			max-width: none;
+			margin-inline: 0;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-main {
+			grid-column: 2;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-right {
+			grid-column: 3;
+			justify-self: start;
+			width: 200px;
+			margin-inline-start: 2rem;
+		}
+	}
+
+	/* Wide: a symmetric three-column shell keeps the article centred and moves
+	   progress/actions away from the TOC. */
+	@media (min-width: 1536px) and (min-height: 600px) {
+		.article-layout-grid:not([data-locked='true']) {
+			grid-template-columns: 200px minmax(0, 48rem) 200px;
+			column-gap: 2rem;
+			justify-content: center;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-left {
+			display: block;
+			grid-column: 1;
+			align-self: stretch;
+			width: 200px;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-main {
+			grid-column: 2;
+		}
+
+		.article-layout-grid:not([data-locked='true']) .article-layout-right {
+			grid-column: 3;
+			justify-self: start;
+			width: 200px;
+			margin-inline-start: 0;
+		}
+	}
+
+	/* A short viewport cannot host a sticky side rail; the inline TOC takes
+	   over and the article returns to a single column. */
+	@media (max-height: 599px) {
+		.article-layout-grid {
+			grid-template-columns: minmax(0, 1fr);
+			column-gap: 0;
+			max-width: 48rem;
+			margin-inline: auto;
+		}
+
+		.article-layout-grid .article-layout-main {
+			grid-column: 1;
+		}
+
+		.article-layout-grid .article-layout-left,
+		.article-layout-grid .article-layout-right {
+			display: none;
+		}
+	}
+
+	@media (min-width: 768px) and (max-height: 599px) {
+		.article-inline-toc {
+			display: block;
+		}
+	}
+
+	/* No usable heading outline: keep the article's original single column
+	   instead of reserving an empty rail. */
+	.article-layout-grid[data-toc='false'] {
+		grid-template-columns: minmax(0, 1fr);
+		column-gap: 0;
+		max-width: 48rem;
+		margin-inline: auto;
+	}
+
+	.article-layout-grid[data-toc='false'] .article-layout-main {
+		grid-column: 1;
+	}
+
+	.article-layout-grid[data-toc='false'] .article-layout-left,
+	.article-layout-grid[data-toc='false'] .article-layout-right {
+		display: none;
 	}
 }
 

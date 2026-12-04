@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.svg';
+	import faviconDark from '$lib/assets/favicon-dark.svg';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import { themeStore } from '$lib/stores/theme.svelte';
 	import { getLocale, getTextDirection, shouldRedirect } from '$lib/paraglide/runtime';
@@ -12,8 +13,10 @@
 	let { children, data }: LayoutProps = $props();
 
 	// `site.icon` (Settings → Site) wins when set, else the bundled asset;
-	// `?v=` busts the very sticky favicon cache.
+	// `?v=` busts the very sticky favicon cache. With an empty setting, the
+	// light/dark pair follows the browser's colour scheme via the media links.
 	const iconHref = $derived(siteIconHref(data.siteIcon, favicon));
+	const iconHrefDark = $derived(siteIconHref(data.siteIcon, faviconDark));
 
 	// Mirror the server-side URL canonicalisation on the client (SvelteKit's
 	// documented recipe): the middleware only sees document requests, so a client
@@ -38,7 +41,8 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={iconHref} />
+	<link rel="icon" href={iconHref} media="(prefers-color-scheme: light)" />
+	<link rel="icon" href={iconHrefDark} media="(prefers-color-scheme: dark)" />
 	<link rel="manifest" href="/manifest.webmanifest" />
 	<meta property="og:site_name" content={data.siteName} />
 </svelte:head>

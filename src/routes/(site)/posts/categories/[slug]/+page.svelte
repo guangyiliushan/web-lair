@@ -23,7 +23,7 @@
 	title={`${category.name} - ${m.nav_posts()}`}
 />
 
-<div class="mx-auto mt-14 max-w-3xl px-2 lg:mt-20 lg:px-0 2xl:max-w-4xl [&_header.prose]:mb-20">
+<div class="mx-auto mt-6 max-w-3xl px-2 lg:mt-20 lg:px-0 2xl:max-w-4xl [&_header.prose]:mb-20">
 	<!-- ══ Header ══ -->
 	<header class="text-foreground">
 		<div class="mb-4 text-[10px] font-medium tracking-[4px] text-muted-foreground uppercase">

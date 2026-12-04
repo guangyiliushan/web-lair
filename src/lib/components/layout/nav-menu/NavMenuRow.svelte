@@ -36,7 +36,7 @@
 	href={siteHref(href)}
 	class={cn(
 		'group/row relative flex h-7 items-center gap-1.5 px-1.5 text-xs leading-none text-muted-foreground transition-colors',
-		'hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+		'hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 		className
 	)}
 >

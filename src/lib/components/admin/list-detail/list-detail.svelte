@@ -27,12 +27,15 @@
 		detailOpen?: boolean;
 	} = $props();
 
-	// Mutable state object rather than a bare value: `setContext` runs once at
-	// init, so the shared handle has to carry later changes itself.
-	const shell = $state({ detailOpen: false });
-	$effect(() => {
-		shell.detailOpen = detailOpen;
-	});
+	// A plain getter, not a mirrored `$state`. The prop already is the state, so
+	// reading it here keeps SSR and the first client paint in agreement — a
+	// `$effect` sync would not run on the server, and a `false` seed rendered
+	// the wrong pane on a deep link until hydration.
+	const shell = {
+		get detailOpen() {
+			return detailOpen;
+		}
+	};
 	setContext('list-detail:shell', shell);
 </script>
 

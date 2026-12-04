@@ -15,6 +15,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Command from '$lib/components/ui/command';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import * as Collection from '$lib/components/admin/collection';
 	import { cn } from '$lib/utils';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { SubmitFunction } from '@sveltejs/kit';
@@ -108,18 +109,14 @@
 
 <SeoHead title={`${data.tag.name} - Lair Admin`} noindex />
 
-<div class="@container/detail flex min-h-0 flex-1 flex-col">
-	<!-- Panel heading: focus lands here on open (a11y contract). -->
-	<div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-		<h1 class="min-w-0 flex-1 truncate text-sm font-semibold" tabindex="-1">
-			{data.tag.name}
-		</h1>
+<Collection.Panel>
+	<Collection.PanelHeader title={data.tag.name}>
 		<span class="shrink-0 font-mono text-xs text-muted-foreground">{data.tag.slug}</span>
 		<Separator orientation="vertical" class="h-4" />
 		<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
 			{m.admin_tags_usage_count({ count: data.related.length })}
 		</span>
-	</div>
+	</Collection.PanelHeader>
 
 	<!-- Identity form: two columns when the pane allows it. -->
 	<form
@@ -280,7 +277,7 @@
 			</div>
 		{/if}
 	</section>
-</div>
+</Collection.Panel>
 
 <!-- Attach the tag to posts that do not carry it yet. -->
 <Dialog.Root bind:open={pickOpen}>

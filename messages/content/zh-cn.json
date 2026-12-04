@@ -1,0 +1,15 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"content_action_back_to_top": "回到顶部",
+	"content_action_comments": "评论",
+	"content_action_rss": "RSS",
+	"content_action_share": "分享",
+	"content_action_share_copied": "链接已复制",
+	"content_action_share_failed": "复制失败",
+	"content_action_subscribe": "订阅",
+	"content_actions_label": "文章操作",
+	"content_progress_label": "阅读进度",
+	"content_toc_collapse": "收起 {title}",
+	"content_toc_expand": "展开 {title}",
+	"content_toc_label": "本页目录"
+}

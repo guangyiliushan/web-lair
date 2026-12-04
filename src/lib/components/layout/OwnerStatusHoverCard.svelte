@@ -102,7 +102,7 @@
 					bind:this={triggerEl}
 					type="button"
 					class={cn(
-						'group/status relative flex h-8 max-w-44 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50',
+						'group/status relative flex h-8 max-w-44 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring',
 						!canShowApp && 'w-6 justify-center px-0'
 					)}
 					aria-label={ariaLabel}

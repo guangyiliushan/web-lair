@@ -6,14 +6,11 @@
 	import { m } from '$lib/paraglide/messages';
 	import { formatDateTime } from '$lib/utils/i18n';
 	import { Empty } from '$lib/components/ui/empty';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as Field from '$lib/components/ui/field';
-	import * as Select from '$lib/components/ui/select';
 	import * as ListDetail from '$lib/components/admin/list-detail';
+	import * as Collection from '$lib/components/admin/collection';
+	import type { CreateField } from '$lib/components/admin/collection';
 	import * as ToggleGroup from '$lib/components/ui/toggle-group';
 	import IconCrown from '@tabler/icons-svelte-runes/icons/crown';
 	import IconBan from '@tabler/icons-svelte-runes/icons/ban';
@@ -26,8 +23,28 @@
 	let query = $state('');
 
 	let inviteOpen = $state(false);
-	let inviteError = $state<string | null>(null);
-	let inviteRole = $state('member');
+
+	const inviteFields: CreateField[] = [
+		{
+			kind: 'email',
+			name: 'email',
+			label: m.admin_readers_invite_email(),
+			required: true,
+			autocomplete: 'off',
+			placeholder: m.auth_email_placeholder()
+		},
+		{
+			kind: 'select',
+			name: 'role',
+			label: m.admin_readers_invite_role(),
+			value: 'member',
+			options: [
+				{ value: 'member', label: m.admin_readers_role_member() },
+				{ value: 'reviewer', label: m.admin_readers_role_reviewer() },
+				{ value: 'moderator', label: m.admin_readers_role_moderator() }
+			]
+		}
+	];
 	let actionError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 
@@ -85,24 +102,11 @@
 	}
 </script>
 
-<svelte:head>
-	<title>{m.admin_readers_title()} - Lair Admin</title>
-</svelte:head>
-
 <ListDetail.Root detailOpen={selectedId !== null}>
-	<ListDetail.List>
+	<ListDetail.List label={m.admin_readers()}>
 		<ListDetail.Toolbar>
 			<h2 class="truncate text-sm font-semibold">{m.admin_readers()}</h2>
-			<!-- sr-only Label, not aria-label: a real <label for> association (click
-			     focuses the field, SRs read the name). Zero layout impact. -->
-			<Label class="sr-only" for="readers-search">{m.admin_readers_search()}</Label>
-			<Input
-				id="readers-search"
-				type="search"
-				class="h-8 min-w-0 flex-1 border-transparent bg-transparent"
-				placeholder={m.admin_readers_search()}
-				bind:value={query}
-			/>
+			<Collection.Search bind:value={query} label={m.admin_readers_search()} />
 			<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
 				{m.admin_master_detail_count({ count: listCount })}
 			</span>
@@ -114,14 +118,14 @@
 			{/if}
 		</ListDetail.Toolbar>
 
-		<div class="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b px-4">
-			<ToggleGroup.Root
-				type="single"
-				bind:value={roleFilter}
-				variant="outline"
-				size="sm"
-				class="gap-1"
-			>
+		<!-- Filter strip. Never scrolls vertically: the row is min-height based
+		     and wraps nothing, so the 28px segmented control plus padding always
+		     fits. Horizontal overflow is a hidden-scrollbar fallback (touch drag,
+		     shift+wheel) rather than a visible bar inside the pane. -->
+		<div
+			class="flex min-h-11 shrink-0 [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain border-b px-3 py-2 [&::-webkit-scrollbar]:hidden"
+		>
+			<ToggleGroup.Root type="single" bind:value={roleFilter} variant="outline" size="sm">
 				<ToggleGroup.Item value="all">
 					{m.admin_readers_role_all()}
 					{filterCounts.all}
@@ -266,73 +270,21 @@
 </ListDetail.Root>
 
 {#if data.canInvite}
-	<Dialog.Root bind:open={inviteOpen}>
-		<Dialog.Content class="sm:max-w-md">
-			<Dialog.Header>
-				<Dialog.Title>{m.admin_readers_invite()}</Dialog.Title>
-				<Dialog.Description>{m.admin_readers_invite_desc()}</Dialog.Description>
-			</Dialog.Header>
-			<form
-				method="POST"
-				action="/admin/readers?/invite"
-				use:enhance={() => {
-					inviteError = null;
-					return async ({ result, update }) => {
-						if (result.type === 'failure') {
-							inviteError = (result.data?.error as string | undefined) ?? null;
-						} else if (result.type === 'success') {
-							inviteOpen = false;
-							roleFilter = 'invitations';
-						}
-						await update();
-					};
-				}}
-			>
-				<Field.FieldGroup class="gap-3 px-6 pb-4">
-					<!-- bits-ui Select does not submit with the form; carry the value. -->
-					<input type="hidden" name="role" value={inviteRole} />
-					<Field.Field>
-						<Field.FieldLabel for="invite-email">{m.admin_readers_invite_email()}</Field.FieldLabel>
-						<Input
-							id="invite-email"
-							name="email"
-							type="email"
-							autocomplete="off"
-							required
-							placeholder={m.auth_email_placeholder()}
-						/>
-					</Field.Field>
-					<Field.Field>
-						<Field.FieldLabel for="invite-role">{m.admin_readers_invite_role()}</Field.FieldLabel>
-						<Select.Root type="single" bind:value={inviteRole}>
-							<Select.Trigger class="h-8 w-full" id="invite-role">
-								{roleLabel(inviteRole)}
-							</Select.Trigger>
-							<Select.Content>
-								<Select.Group>
-									<Select.Item value="member">{m.admin_readers_role_member()}</Select.Item>
-									<Select.Item value="reviewer">{m.admin_readers_role_reviewer()}</Select.Item>
-									<Select.Item value="moderator">{m.admin_readers_role_moderator()}</Select.Item>
-								</Select.Group>
-							</Select.Content>
-						</Select.Root>
-					</Field.Field>
-					{#if !data.mailReady}
-						<p class="text-xs text-destructive" role="status">
-							{m.admin_readers_invite_mail_warning()}
-						</p>
-					{/if}
-				</Field.FieldGroup>
-				{#if inviteError}
-					<p role="alert" class="px-6 pb-2 text-sm text-destructive">{inviteError}</p>
-				{/if}
-				<Dialog.Footer>
-					<Button type="button" variant="ghost" onclick={() => (inviteOpen = false)}>
-						{m.admin_common_cancel()}
-					</Button>
-					<Button type="submit">{m.admin_readers_invite_send()}</Button>
-				</Dialog.Footer>
-			</form>
-		</Dialog.Content>
-	</Dialog.Root>
+	<Collection.CreateDialog
+		bind:open={inviteOpen}
+		action="/admin/readers?/invite"
+		title={m.admin_readers_invite()}
+		description={m.admin_readers_invite_desc()}
+		submitLabel={m.admin_readers_invite_send()}
+		fields={inviteFields}
+		onSuccess={() => (roleFilter = 'invitations')}
+	>
+		{#snippet notice()}
+			{#if !data.mailReady}
+				<p class="text-xs text-destructive" role="status">
+					{m.admin_readers_invite_mail_warning()}
+				</p>
+			{/if}
+		{/snippet}
+	</Collection.CreateDialog>
 {/if}

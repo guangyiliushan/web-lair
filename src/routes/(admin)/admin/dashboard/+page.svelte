@@ -10,7 +10,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { LoginStat } from '$lib/components/admin';
 	import { PublishTrend, CategoryBars, CommentActivity } from '$lib/components/admin/charts';
-	import { openPresenceStream } from '$lib/components/presence';
+	import { openPresenceStream } from '$lib/components/presence/presence-client';
 	import IconArticle from '@tabler/icons-svelte-runes/icons/article';
 	import IconNotebook from '@tabler/icons-svelte-runes/icons/notebook';
 	import IconQuote from '@tabler/icons-svelte-runes/icons/quote';

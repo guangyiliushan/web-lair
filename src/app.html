@@ -8,6 +8,24 @@
 
 		<meta name="text-scale" content="scale" />
 		%sveltekit.head%
+		<noscript>
+			<style>
+				@media (min-width: 768px) {
+					.article-inline-toc {
+						display: block;
+					}
+					.article-layout-grid {
+						grid-template-columns: minmax(0, 1fr);
+						max-width: 48rem;
+						margin-inline: auto;
+					}
+					.article-layout-left,
+					.article-layout-right {
+						display: none;
+					}
+				}
+			</style>
+		</noscript>
 	</head>
 
 	<body data-sveltekit-preload-data="hover">

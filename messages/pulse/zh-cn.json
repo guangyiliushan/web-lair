@@ -1,0 +1,8 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"pulse_recent": "最近",
+	"pulse_all": "全部时光",
+	"pulse_rule_label": "过去一年的发布节奏",
+	"pulse_dot_aria": "{date}：{titles}",
+	"pulse_dot_more": "还有 {count} 篇"
+}

@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { auth } from '$lib/server/auth';
+import { auth, githubOAuthEnabled } from '$lib/server/auth';
 import { ADMIN_OAUTH_BLOCKED_CODE } from '$lib/server/auth/admin-login-policy';
 import { safeRedirect } from '$lib/server/safe-redirect';
 import { APIError } from 'better-auth/api';
@@ -23,7 +23,9 @@ export const load: PageServerLoad = (event) => {
 	// only the admin/GitHub refusal gets its own explanation.
 	return {
 		resetSuccess: event.url.searchParams.get('message') === 'password-reset-success',
-		oauthError: error ? (error === ADMIN_OAUTH_BLOCKED_CODE ? 'admin_blocked' : 'failed') : null
+		oauthError: error ? (error === ADMIN_OAUTH_BLOCKED_CODE ? 'admin_blocked' : 'failed') : null,
+		// The button only renders when `auth.ts` really registered the provider.
+		githubEnabled: githubOAuthEnabled
 	} as const;
 };
 
@@ -76,12 +78,17 @@ export const actions: Actions = {
 	signInSocial: async ({ request }) => {
 		const formData = await request.formData();
 		const provider = formData.get('provider')?.toString() ?? 'github';
+		// Hidden button plus a stale form: answer with a form error instead of
+		// letting better-auth throw a 500 for an unregistered provider.
+		if (provider !== 'github' || !githubOAuthEnabled) {
+			return fail(400, { message: 'This sign-in method is not available' });
+		}
 		const rawUrl = formData.get('redirectTo')?.toString();
 		const callbackURL = safeRedirect(rawUrl);
 
 		const result = await auth.api.signInSocial({
 			body: {
-				provider: provider as 'github',
+				provider,
 				callbackURL,
 				// Failures (including the admin/GitHub refusal in `auth.ts`) return to
 				// this page as `?error=<code>`; the load above maps them to messages.

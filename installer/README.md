@@ -70,6 +70,7 @@ web-lair-installer tui [--secrets-file F] [--control-dir C]  # 10 步 TUI；sudo
 ```
 cmd/web-lair-installer/   CLI（cobra）
 cmd/web-lair-installer-gui/ Fyne GUI（Linux pkexec 调 core）
+internal/gui/             10 步向导/管理界面（Icon.png = src/lib/assets/mix.svg 栅格化，作窗口图标 + 头部标识）
 internal/api/             版本化契约（State/Answers/Plan/Event/Receipt/Verify + schema.json + zh/en 字符串表）
 internal/model/           组件表（compose 文件 = 服务图真值）
 internal/contract/        deploy/contract.json 加载 + schema/交叉校验

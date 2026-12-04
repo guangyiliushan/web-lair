@@ -23,6 +23,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
@@ -114,10 +115,12 @@ func Run(version string, o Options) error {
 	}
 	a := app.New()
 	a.Settings().SetTheme(NewInstallerTheme(o.Theme))
+	a.SetIcon(installerIcon)
 	g.statusLabel.SetText(g.tr("status.ready"))
 	g.planLabel.SetText(g.tr("info.plan.empty"))
 	g.verifyLabel.SetText(g.tr("info.verify.empty"))
 	g.win = a.NewWindow(g.tr("app.name") + " " + version)
+	g.win.SetIcon(installerIcon)
 	// 370×270 operable floor: the root layout's MinSize is the window's
 	// minimum (the glfw driver's fitContent pushes user resizes back up to
 	// it). Verified by Xvfb experiment: sidebar (scrollable), content card
@@ -231,7 +234,10 @@ func (g *appUI) root() fyne.CanvasObject {
 			g.refreshStatus()
 		}
 	}
-	head := widget.NewCard("", "", container.NewHBox(g.statusLabel, g.errorLabel))
+	logo := canvas.NewImageFromResource(installerIcon)
+	logo.FillMode = canvas.ImageFillContain
+	logo.SetMinSize(fyne.NewSize(24, 24))
+	head := widget.NewCard("", "", container.NewHBox(logo, g.statusLabel, g.errorLabel))
 	// Structured error card (title/reason/impact/actions): a failure must
 	// always offer a next action, never only a code.
 	g.reasonLabel = wrapLabel("")

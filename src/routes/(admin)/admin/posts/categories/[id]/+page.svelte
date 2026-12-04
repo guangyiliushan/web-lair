@@ -19,6 +19,7 @@
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import * as ToggleGroup from '$lib/components/ui/toggle-group';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import * as Collection from '$lib/components/admin/collection';
 	import { cn } from '$lib/utils';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { SubmitFunction } from '@sveltejs/kit';
@@ -172,12 +173,8 @@
 	class="hidden"
 ></form>
 
-<div class="@container/detail flex min-h-0 flex-1 flex-col">
-	<!-- Panel heading: focus lands here on open (a11y contract). -->
-	<div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-		<h1 class="min-w-0 flex-1 truncate text-sm font-semibold" tabindex="-1">
-			{data.category.name}
-		</h1>
+<Collection.Panel>
+	<Collection.PanelHeader title={data.category.name}>
 		{#if data.category.isDefault}
 			<Badge variant="secondary">{m.admin_categories_default_badge()}</Badge>
 		{/if}
@@ -186,7 +183,7 @@
 		<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
 			{m.admin_categories_post_count({ count: data.related.length })}
 		</span>
-	</div>
+	</Collection.PanelHeader>
 
 	<!-- Identity form: two columns when the pane allows it. -->
 	<form
@@ -289,14 +286,10 @@
 			</Button>
 		</div>
 
-		<div class="flex h-10 shrink-0 items-center gap-2 border-b px-4">
-			<ToggleGroup.Root
-				type="single"
-				bind:value={statusFilter}
-				variant="outline"
-				size="sm"
-				class="gap-1"
-			>
+		<div
+			class="flex min-h-11 shrink-0 [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain border-b px-3 py-2 [&::-webkit-scrollbar]:hidden"
+		>
+			<ToggleGroup.Root type="single" bind:value={statusFilter} variant="outline" size="sm">
 				<ToggleGroup.Item value="all">{m.admin_common_all()}</ToggleGroup.Item>
 				<ToggleGroup.Item value="draft">{m.admin_posts_status_draft()}</ToggleGroup.Item>
 				<ToggleGroup.Item value="published">{m.admin_posts_status_published()}</ToggleGroup.Item>
@@ -398,7 +391,7 @@
 			</div>
 		{/if}
 	</section>
-</div>
+</Collection.Panel>
 
 <!-- Move the current selection to another category. -->
 <Dialog.Root bind:open={moveOpen}>

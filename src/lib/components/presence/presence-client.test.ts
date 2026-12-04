@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	clusterDots,
+	contentProgress,
 	elementProgress,
 	getOrCreatePresenceToken,
+	histogramBuckets,
 	openPresenceStream,
 	positionBucket,
 	sendPresenceHeartbeat,
@@ -634,5 +637,43 @@ describe('position math', () => {
 		expect(elementProgress({ top: 800, height: 1_000 }, 700)).toBe(0);
 		expect(elementProgress({ top: -400, height: 1_000 }, 700)).toBe(100);
 		expect(elementProgress({ top: 0, height: 0 }, 700)).toBe(100);
+	});
+
+	it('reads rail progress from the content top to the content bottom', () => {
+		expect(contentProgress({ top: 0, height: 1_000 }, 700)).toBe(0);
+		expect(contentProgress({ top: -150, height: 1_000 }, 700)).toBeCloseTo(50);
+		expect(contentProgress({ top: -300, height: 1_000 }, 700)).toBeCloseTo(100);
+		expect(contentProgress({ top: 500, height: 1_000 }, 700)).toBe(0);
+		expect(contentProgress({ top: -9_000, height: 1_000 }, 700)).toBe(100);
+		// No scrollable distance: the rail hides, but the function stays total.
+		expect(contentProgress({ top: 0, height: 700 }, 700)).toBe(100);
+	});
+
+	it('rebuilds per-bucket markers from the histogram, keeping every occupied cell', () => {
+		expect(histogramBuckets([])).toEqual([]);
+		expect(histogramBuckets(new Array<number>(20).fill(0))).toEqual([]);
+
+		const hist = new Array<number>(20).fill(0);
+		hist[3] = 1;
+		hist[4] = 2;
+		hist[11] = 1;
+		expect(histogramBuckets(hist)).toEqual([
+			{ bucket: 3, count: 1 },
+			{ bucket: 4, count: 2 },
+			{ bucket: 11, count: 1 }
+		]);
+	});
+
+	it('collapses only same-bucket dots and keeps adjacent readers separate', () => {
+		expect(clusterDots([3, 3, 11])).toEqual([
+			{ bucket: 3, count: 2 },
+			{ bucket: 11, count: 1 }
+		]);
+		expect(clusterDots([5, 4])).toEqual([
+			{ bucket: 4, count: 1 },
+			{ bucket: 5, count: 1 }
+		]);
+		expect(clusterDots([3, -1, 20, 2.5, 3])).toEqual([{ bucket: 3, count: 2 }]);
+		expect(clusterDots([])).toEqual([]);
 	});
 });

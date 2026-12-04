@@ -328,7 +328,7 @@
 									name="linkPlatform"
 									bind:value={link.platform}
 									aria-label={m.admin_settings_profile_social_platform()}
-									class="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+									class="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
 								>
 									{#each SOCIAL_USER_PLATFORMS as option (option)}
 										<option value={option}>{SOCIAL_PRESETS[option].label()}</option>
@@ -481,7 +481,7 @@
 					value={currentContentLang}
 					onchange={(event) => (contentLang = event.currentTarget.value)}
 					aria-label={m.admin_settings_profile_content_lang()}
-					class="h-8 min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+					class="h-8 min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
 				>
 					<option value="">
 						{m.admin_settings_profile_content_lang_site({ lang: data.siteDefaultLang })}

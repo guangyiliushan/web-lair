@@ -21,6 +21,7 @@ import {
 	userRole
 } from '$lib/server/auth/permissions';
 import { tailscaleSignIn } from '$lib/server/auth/tailscale-plugin';
+import { isGithubOAuthConfigured } from '$lib/server/auth/github-oauth';
 import { validateUserProvisioning } from '$lib/server/auth/admin-login-policy';
 import { hashAccountPassword, verifyAccountPassword } from '$lib/server/auth/password';
 import { enforceSessionLimit } from '$lib/server/auth/sessions';
@@ -67,6 +68,12 @@ function warnMissingSiteOrganizationOnce() {
 		'[site-organization] no site organization yet; sessions created before setup stay unpinned.'
 	);
 }
+
+/**
+ * Evaluated once, at the same moment `socialProviders` is built, so pages that
+ * gate the button cannot disagree with what better-auth actually registered.
+ */
+export const githubOAuthEnabled = isGithubOAuthConfigured();
 
 export const auth = betterAuth({
 	baseURL: env.ORIGIN,
@@ -158,14 +165,14 @@ export const auth = betterAuth({
 	},
 
 	socialProviders: {
-		// Both values come from `$env/dynamic/private` (string | undefined).
-		// GitHub sign-in only exists when both are configured; a half-configured
-		// provider would fail at callback time with no useful signal.
-		...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+		// Both values come from `$env/dynamic/private`; the flag and the provider
+		// registration are decided together, and values are trimmed so a
+		// whitespace placeholder never registers a broken provider.
+		...(githubOAuthEnabled
 			? {
 					github: {
-						clientId: env.GITHUB_CLIENT_ID,
-						clientSecret: env.GITHUB_CLIENT_SECRET
+						clientId: env.GITHUB_CLIENT_ID.trim(),
+						clientSecret: env.GITHUB_CLIENT_SECRET.trim()
 					}
 				}
 			: {})

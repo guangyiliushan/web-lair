@@ -55,7 +55,8 @@ vi.mock('$lib/server/services/comment-render', () => ({
 	// needs the rendered pair.
 	renderDiscussion: vi.fn(async () => ({
 		html: '',
-		discussion: { roots: [], orphans: [], visibleCount: 0, orphanCount: 0, truncated: false }
+		discussion: { roots: [], orphans: [], visibleCount: 0, orphanCount: 0, truncated: false },
+		headings: []
 	}))
 }));
 vi.mock('$env/dynamic/private', () => ({ env: {} }));
@@ -236,7 +237,11 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			orphanCount: 0,
 			truncated: false
 		};
-		vi.mocked(renderDiscussion).mockResolvedValueOnce({ html: '', discussion: threads as never });
+		vi.mocked(renderDiscussion).mockResolvedValueOnce({
+			html: '',
+			discussion: threads as never,
+			headings: []
+		});
 		const data = (await load(makeEvent('current-slug', '', { id: 'u1', emailVerified: true }))) as {
 			viewer: { canComment: boolean; commentsClosed: boolean };
 			discussion: unknown;

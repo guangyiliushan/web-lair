@@ -1,5 +1,10 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"presence_density_label": "読書位置の分布",
-	"presence_readers_now": "{count}人が読んでいます"
+	"presence_readers_now": "{count}人が読んでいます",
+	"reader_progress_aria": "読書位置 - {percent}%",
+	"reader_progress_people": "{count}人",
+	"reader_progress_remaining_minutes": "残り {minutes} 分",
+	"reader_progress_remaining_seconds": "残り {seconds} 秒",
+	"reader_progress_you": "あなた {percent}%"
 }

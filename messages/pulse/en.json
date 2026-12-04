@@ -1,0 +1,8 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"pulse_recent": "Recently",
+	"pulse_all": "Full timeline",
+	"pulse_rule_label": "Publishing activity over the past year",
+	"pulse_dot_aria": "{date}: {titles}",
+	"pulse_dot_more": "{count} more"
+}

@@ -39,6 +39,7 @@ import {
 } from '$lib/server/services/note-gate';
 import { findSlugTargetId } from '$lib/server/services/slug-resolver';
 import { noteDateLabel } from '$lib/utils/note-date';
+import { estimateReadingSeconds } from '$lib/utils/reading-time';
 import { firstImageFromMarkdown } from '$lib/utils/excerpt';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
@@ -186,6 +187,8 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 			})
 		: null;
 	const html = rendered ? rendered.html : body ? await renderMarkdownToHtml(body) : '';
+	// One estimate shared by the progress rail and Article JSON-LD.
+	const readingSeconds = estimateReadingSeconds(html);
 
 	// Explicit cover only: an auto-promoted body image would render twice
 	// (hero + inline). When the author picked the body's own first image the
@@ -207,6 +210,7 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 			lang: note.lang,
 			title: note.title,
 			date: noteDateLabel(note.publishedAt, meta?.tz ?? null, siteTz),
+			publishedAt: note.publishedAt?.toISOString() ?? null,
 			mood: meta?.mood ?? null,
 			emotions: meta?.emotions ?? null,
 			weatherCode: meta?.weatherCode ?? null,
@@ -218,6 +222,8 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 			topic: note.topic
 		},
 		html,
+		headings: rendered ? rendered.headings : [],
+		readingSeconds,
 		translations,
 		gate: { locked: note.locked, unlocked },
 		viewer: {

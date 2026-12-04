@@ -9,6 +9,7 @@
 	import * as Field from '$lib/components/ui/field';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import * as Collection from '$lib/components/admin/collection';
 	import IconCrown from '@tabler/icons-svelte-runes/icons/crown';
 	import IconBan from '@tabler/icons-svelte-runes/icons/ban';
 	import type { SubmitFunction } from '@sveltejs/kit';
@@ -46,12 +47,8 @@
 
 <SeoHead title={`${data.reader.name} - Lair Admin`} noindex />
 
-<div class="@container/detail flex min-h-0 flex-1 flex-col">
-	<!-- Panel heading: focus lands here on open (a11y contract). -->
-	<div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-		<h1 class="min-w-0 flex-1 truncate text-sm font-semibold" tabindex="-1">
-			{data.reader.name}
-		</h1>
+<Collection.Panel>
+	<Collection.PanelHeader title={data.reader.name}>
 		{#if data.reader.role === 'owner'}
 			<Badge variant="secondary">
 				<IconCrown data-icon="inline-start" />
@@ -64,9 +61,9 @@
 				{m.admin_readers_ban()}
 			</Badge>
 		{/if}
-	</div>
+	</Collection.PanelHeader>
 
-	<div class="min-h-0 flex-1 overflow-y-auto">
+	<Collection.PanelBody>
 		<!-- Identity block -->
 		<section class="flex items-center gap-3 border-b px-4 py-3">
 			<span
@@ -118,10 +115,10 @@
 				</Field.Field>
 			</section>
 		{/if}
-	</div>
+	</Collection.PanelBody>
 
 	<form bind:this={unbanForm} method="POST" action="?/unban" use:enhance={afterToggle}></form>
-</div>
+</Collection.Panel>
 
 <!-- Ban is destructive and not the default action anywhere (Apple HIG, Alerts). -->
 <AlertDialog.Root bind:open={confirmOpen}>

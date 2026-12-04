@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { SeoHead } from '$lib/components/seo';
-	import type { ActionData } from './$types';
+	import type { ActionData, PageServerData } from './$types';
 
-	let { form }: { form: ActionData } = $props();
+	let { data, form }: { data: PageServerData; form: ActionData } = $props();
 </script>
 
 <SeoHead title="Better Auth login demo" noindex />
@@ -44,12 +44,14 @@
 </form>
 <p class="text-red-500">{form?.message ?? ''}</p>
 
-<hr class="my-4" />
+{#if data.githubEnabled}
+	<hr class="my-4" />
 
-<form method="post" action="?/signInSocial" use:enhance>
-	<input type="hidden" name="provider" value="github" />
-	<input type="hidden" name="callbackURL" value="/demo/better-auth" />
-	<button class="rounded-md bg-blue-600 px-4 py-2 text-white transition hover:bg-blue-700"
-		>Sign in with GitHub</button
-	>
-</form>
+	<form method="post" action="?/signInSocial" use:enhance>
+		<input type="hidden" name="provider" value="github" />
+		<input type="hidden" name="callbackURL" value="/demo/better-auth" />
+		<button class="rounded-md bg-blue-600 px-4 py-2 text-white transition hover:bg-blue-700"
+			>Sign in with GitHub</button
+		>
+	</form>
+{/if}

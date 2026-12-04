@@ -160,7 +160,9 @@
 
 <div class="flex h-full min-h-0 flex-col bg-background">
 	<!-- View + range. One flat row, bare controls - no boxed chrome. -->
-	<div class="flex h-10 shrink-0 items-center gap-2 border-b px-4">
+	<div
+		class="flex min-h-11 shrink-0 [scrollbar-width:none] items-center gap-2 overflow-x-auto overscroll-x-contain border-b px-3 py-2 [&::-webkit-scrollbar]:hidden"
+	>
 		<ToggleGroup.Root
 			type="single"
 			aria-label={m.admin_ai_view_label()}
@@ -175,7 +177,6 @@
 			}}
 			variant="outline"
 			size="sm"
-			class="gap-1"
 		>
 			<ToggleGroup.Item
 				value="activity"
@@ -205,7 +206,6 @@
 			}}
 			variant="outline"
 			size="sm"
-			class="gap-1"
 		>
 			{#each LEDGER_RANGES as range (range)}
 				<ToggleGroup.Item value={range}>{rangeLabels[range]()}</ToggleGroup.Item>

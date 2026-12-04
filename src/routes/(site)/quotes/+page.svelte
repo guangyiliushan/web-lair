@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { SeoHead } from '$lib/components/seo';
+	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import PageShell from '$lib/components/layout/PageShell.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { m } from '$lib/paraglide/messages';
 	import { siteHref } from '$lib/utils/href';
@@ -7,16 +9,15 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const headingId = $props.id();
+	const pageTitle = m.quotes_title();
 </script>
 
-<SeoHead path="/quotes" title={m.quotes_title()} />
+<SeoHead path="/quotes" title={pageTitle} />
 
-<div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0 2xl:max-w-4xl">
-	<div class="min-w-0">
-		<h1 id="quotes-heading" class="text-[28px] leading-tight font-medium">{m.quotes_title()}</h1>
-		<p class="mt-2 text-sm text-muted-foreground">{m.nav_more_quotes_desc()}</p>
-		<div class="mt-6 mb-6 h-px w-8 bg-primary/70"></div>
-	</div>
+<PageShell>
+	<PageHeader id={headingId} title={pageTitle} description={m.nav_more_quotes_desc()} />
 
 	{#await data.rows}
 		<div class="columns-1 gap-5 sm:columns-2" aria-hidden="true">
@@ -28,7 +29,7 @@
 		{#if rows.length === 0}
 			<p class="text-sm text-muted-foreground">{m.quotes_empty()}</p>
 		{:else}
-			<div class="columns-1 gap-5 sm:columns-2" role="list" aria-labelledby="quotes-heading">
+			<div class="columns-1 gap-5 sm:columns-2" role="list" aria-labelledby={headingId}>
 				{#each rows as row (row.id)}
 					<article
 						role="listitem"
@@ -56,4 +57,4 @@
 			</div>
 		{/if}
 	{/await}
-</div>
+</PageShell>

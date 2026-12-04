@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { LayoutData } from './$types';
-	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	// Endonym + tag, e.g. `简体中文 (zh-cn)` — see the store for why locale
@@ -8,12 +7,10 @@
 	import { localeOptionLabels as localeLabels } from '$lib/stores/locale.svelte';
 	import { Empty } from '$lib/components/ui/empty';
 	import * as ListDetail from '$lib/components/admin/list-detail';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as Field from '$lib/components/ui/field';
-	import * as Select from '$lib/components/ui/select';
+	import * as Collection from '$lib/components/admin/collection';
+	import type { CreateField } from '$lib/components/admin/collection';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
-	import { Input } from '$lib/components/ui/input';
 	import IconFolder from '@tabler/icons-svelte-runes/icons/folder';
 	import IconHash from '@tabler/icons-svelte-runes/icons/hash';
 	import IconPlus from '@tabler/icons-svelte-runes/icons/plus';
@@ -21,19 +18,31 @@
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
 	let createOpen = $state(false);
-	let createError = $state<string | null>(null);
-	let sourceLang = $state('zh-cn');
+
+	const createFields: CreateField[] = [
+		{
+			kind: 'select',
+			name: 'sourceLang',
+			label: m.admin_taxonomy_source_lang(),
+			value: 'zh-cn',
+			options: Object.entries(localeLabels).map(([value, label]) => ({ value, label }))
+		},
+		{ name: 'name', label: m.admin_categories_name(), required: true },
+		{
+			name: 'slug',
+			label: 'Slug',
+			required: true,
+			mono: true,
+			hint: m.admin_categories_slug_hint()
+		}
+	];
 
 	/** Selection lives in the route, so back/forward and deep links just work. */
 	const selectedId = $derived(page.params.id ?? null);
 </script>
 
-<svelte:head>
-	<title>{m.admin_categories_title()} - Lair Admin</title>
-</svelte:head>
-
 <ListDetail.Root detailOpen={selectedId !== null}>
-	<ListDetail.List>
+	<ListDetail.List label={m.nav_posts_categories()}>
 		<ListDetail.Toolbar>
 			<h2 class="truncate text-sm font-semibold">{m.nav_posts_categories()}</h2>
 			<span class="ml-auto text-xs text-muted-foreground tabular-nums">
@@ -90,66 +99,10 @@
 	</ListDetail.Detail>
 </ListDetail.Root>
 
-<Dialog.Root bind:open={createOpen}>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.admin_categories_dialog_create()}</Dialog.Title>
-			<Dialog.Description>{m.admin_categories_dialog_create_desc()}</Dialog.Description>
-		</Dialog.Header>
-		<form
-			method="POST"
-			action="/admin/posts/categories?/create"
-			use:enhance={() => {
-				createError = null;
-				return async ({ result, update }) => {
-					// The dialog lives in the layout, which has no `form` prop, so the
-					// failure payload is kept locally instead of read from page data.
-					if (result.type === 'failure') {
-						createError = (result.data?.error as string | undefined) ?? null;
-					} else {
-						createOpen = false;
-					}
-					await update();
-				};
-			}}
-		>
-			<div class="flex flex-col gap-4 px-6 pb-4">
-				<Field.Field>
-					<Field.FieldLabel for="new-cat-lang">{m.admin_taxonomy_source_lang()}</Field.FieldLabel>
-					<!-- bits-ui Select does not submit with the form; carry the value. -->
-					<input type="hidden" name="sourceLang" value={sourceLang} />
-					<Select.Root type="single" bind:value={sourceLang}>
-						<Select.Trigger class="h-8 w-full" id="new-cat-lang">
-							{localeLabels[sourceLang]}
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Group>
-								{#each Object.entries(localeLabels) as [value, label] (value)}
-									<Select.Item {value}>{label}</Select.Item>
-								{/each}
-							</Select.Group>
-						</Select.Content>
-					</Select.Root>
-				</Field.Field>
-				<Field.Field>
-					<Field.FieldLabel for="new-cat-name">{m.admin_categories_name()}</Field.FieldLabel>
-					<Input id="new-cat-name" name="name" required />
-				</Field.Field>
-				<Field.Field>
-					<Field.FieldLabel for="new-cat-slug">Slug</Field.FieldLabel>
-					<Input id="new-cat-slug" name="slug" required />
-					<Field.FieldDescription>{m.admin_categories_slug_hint()}</Field.FieldDescription>
-				</Field.Field>
-			</div>
-			{#if createError}
-				<p role="alert" class="px-6 pb-2 text-sm text-destructive">{createError}</p>
-			{/if}
-			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (createOpen = false)}>
-					{m.admin_common_cancel()}
-				</Button>
-				<Button type="submit">{m.admin_common_create()}</Button>
-			</Dialog.Footer>
-		</form>
-	</Dialog.Content>
-</Dialog.Root>
+<Collection.CreateDialog
+	bind:open={createOpen}
+	action="/admin/posts/categories?/create"
+	title={m.admin_categories_dialog_create()}
+	description={m.admin_categories_dialog_create_desc()}
+	fields={createFields}
+/>

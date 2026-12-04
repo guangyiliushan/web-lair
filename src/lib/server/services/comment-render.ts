@@ -1,6 +1,8 @@
 import type { CommentTargetType, ThreadsPage } from '$lib/components/comments/types';
+import type { TocHeading } from '$lib/components/content/table-of-contents/types';
 import { applyAnchorMarks, collectAnchorBlocks } from '$lib/server/comment-anchor';
 import { renderMarkdownTree, stringifyMarkdownTree } from '$lib/server/markdown';
+import { collectTocHeadings } from '$lib/server/toc';
 import { finalizeAnchorTargets } from './comment-anchor-view';
 import { loadDiscussion } from './comments';
 
@@ -35,6 +37,8 @@ export interface RenderDiscussionInput {
 export interface RenderedDiscussion {
 	html: string;
 	discussion: ThreadsPage;
+	/** Article outline from the same tree the reader gets (h2–h4). */
+	headings: TocHeading[];
 }
 
 export async function renderDiscussion(input: RenderDiscussionInput): Promise<RenderedDiscussion> {
@@ -86,5 +90,9 @@ export async function renderDiscussion(input: RenderDiscussionInput): Promise<Re
 		).threads;
 	}
 
-	return { html: await stringifyMarkdownTree(renderedTree), discussion: threads };
+	return {
+		html: await stringifyMarkdownTree(renderedTree),
+		discussion: threads,
+		headings: collectTocHeadings(renderedTree)
+	};
 }

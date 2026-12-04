@@ -63,7 +63,7 @@
 					<Label for="math-latex">{m.math_latex_label()}</Label>
 					<textarea
 						id="math-latex"
-						class="min-h-24 w-full rounded-md border border-border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+						class="min-h-24 w-full rounded-md border border-border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
 						placeholder={'e^{i\\pi} + 1 = 0'}
 						bind:value={latex}></textarea>
 				</div>

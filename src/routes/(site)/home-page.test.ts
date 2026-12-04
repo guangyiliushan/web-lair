@@ -17,7 +17,15 @@ const { state } = vi.hoisted(() => ({
 			updatedAt: null as Date | null,
 			updatedBy: null as string | null
 		},
-		siteDefaultLang: 'en'
+		siteDefaultLang: 'en',
+		pulseEntries: [] as Array<{
+			kind: 'post' | 'note';
+			lang: string;
+			locked?: boolean;
+			publishedAt: Date;
+			slug: string;
+			title: string;
+		}>
 	}
 }));
 
@@ -27,6 +35,9 @@ vi.mock('$lib/server/config/options-registry', () => ({
 }));
 vi.mock('$lib/server/services/owner-profile', () => ({
 	loadHomeHero: vi.fn(async () => state.home)
+}));
+vi.mock('$lib/server/services/pulse', () => ({
+	loadPulseEntries: vi.fn(async () => state.pulseEntries)
 }));
 
 import { load } from './+page.server';
@@ -50,6 +61,9 @@ async function run(overrides?: { name?: string; label?: string | null }) {
 		ownerLinks: { platform: string }[];
 		hero: Record<string, string>;
 		heroLocale: string;
+		pulse: {
+			dots: Array<{ entries: Array<{ slug: string }>; count: number }>;
+		};
 	};
 }
 
@@ -66,6 +80,7 @@ describe('homepage hero read', () => {
 		};
 		state.siteDefaultLang = 'en';
 		overwriteGetLocale(() => 'en');
+		state.pulseEntries = [];
 	});
 
 	it('renders the parameterized default title with the current owner name', async () => {
@@ -104,5 +119,24 @@ describe('homepage hero read', () => {
 	it('passes the owner social links through without a second profile read', async () => {
 		const data = await run();
 		expect(data.ownerLinks).toEqual([{ platform: 'github', href: 'https://github.com/guang' }]);
+	});
+
+	it('builds the pulse model from the loader entries', async () => {
+		state.pulseEntries = [
+			{
+				kind: 'post',
+				lang: 'en',
+				slug: 'pulse-post',
+				title: 'Pulse post',
+				publishedAt: new Date(Date.now() - 60_000),
+				locked: false
+			}
+		];
+
+		const data = await run();
+
+		expect(data.pulse.dots).toHaveLength(1);
+		expect(data.pulse.dots[0]?.count).toBe(1);
+		expect(data.pulse.dots[0]?.entries[0]?.slug).toBe('pulse-post');
 	});
 });

@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { SeoHead } from '$lib/components/seo';
+	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import PageShell from '$lib/components/layout/PageShell.svelte';
+	import FilterChips from '$lib/components/layout/FilterChips.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { m } from '$lib/paraglide/messages';
 	import { siteHref } from '$lib/utils/href';
@@ -18,49 +21,39 @@
 		other: m.moments_kind_other
 	};
 
-	const chipBase = 'rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors';
-	const chipActive = `${chipBase} bg-primary/10 text-primary`;
-	const chipIdle = `${chipBase} text-muted-foreground hover:bg-muted hover:text-foreground`;
+	const headingId = $props.id();
+	const pageTitle = m.moments_title();
+
+	const kindChips = $derived([
+		{ href: siteHref('/moments'), label: m.moments_kind_all(), active: !data.kind },
+		...MOMENT_KINDS.map((kind) => ({
+			href: siteHref(`/moments?kind=${kind}`),
+			label: kindLabels[kind](),
+			active: data.kind === kind
+		}))
+	]);
 </script>
 
-<SeoHead path="/moments" title={m.moments_title()} />
+<SeoHead path="/moments" title={pageTitle} />
 
-<div class="mx-auto mt-14 max-w-3xl px-4 lg:mt-20 lg:px-0">
-	<div class="min-w-0">
-		<h1 id="moments-heading" class="text-[28px] leading-tight font-medium">{m.moments_title()}</h1>
-		<div class="mt-6 mb-6 h-px w-8 bg-primary/70"></div>
-
-		<nav class="flex flex-wrap gap-1.5" aria-label={m.moments_kind_heading()}>
-			<a
-				href={siteHref('/moments')}
-				class={!data.kind ? chipActive : chipIdle}
-				aria-current={!data.kind ? 'true' : undefined}
-			>
-				{m.moments_kind_all()}
-			</a>
-			{#each MOMENT_KINDS as kind (kind)}
-				<a
-					href={siteHref(`/moments?kind=${kind}`)}
-					class={data.kind === kind ? chipActive : chipIdle}
-					aria-current={data.kind === kind ? 'true' : undefined}
-				>
-					{kindLabels[kind]()}
-				</a>
-			{/each}
-		</nav>
-	</div>
+<PageShell>
+	<PageHeader id={headingId} title={pageTitle}>
+		{#snippet controls()}
+			<FilterChips items={kindChips} ariaLabel={m.moments_kind_heading()} />
+		{/snippet}
+	</PageHeader>
 
 	{#await data.rows}
-		<div class="flex flex-col gap-4 py-6" aria-hidden="true">
+		<div class="flex flex-col gap-4 pb-6" aria-hidden="true">
 			{#each [0, 1, 2, 3] as i (i)}
 				<Skeleton class="h-20 w-full" />
 			{/each}
 		</div>
 	{:then rows}
 		{#if rows.length === 0}
-			<p class="py-6 text-sm text-muted-foreground">{m.moments_empty()}</p>
+			<p class="pb-6 text-sm text-muted-foreground">{m.moments_empty()}</p>
 		{:else}
-			<div class="flex flex-col gap-4 py-6" role="list" aria-labelledby="moments-heading">
+			<div class="flex flex-col gap-4 pb-6" role="list" aria-labelledby={headingId}>
 				{#each rows as row (row.id)}
 					<article
 						role="listitem"
@@ -100,4 +93,4 @@
 			</div>
 		{/if}
 	{/await}
-</div>
+</PageShell>

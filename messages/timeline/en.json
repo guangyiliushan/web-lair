@@ -1,5 +1,15 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"timeline_empty": "Nothing here yet.",
-	"timeline_filter_all": "All"
+	"timeline_filter_all": "All",
+	"timeline_entry_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"match": {
+				"countPlural=one": "{count} entry",
+				"countPlural=other": "{count} entries"
+			},
+			"selectors": ["countPlural"]
+		}
+	]
 }

@@ -77,7 +77,8 @@ vi.mock('$lib/server/services/comment-render', () => ({
 		const { markdown, ...rest } = input;
 		return {
 			html: await service.renderMarkdownToHtml(markdown),
-			discussion: await service.loadThreads(rest)
+			discussion: await service.loadThreads(rest),
+			headings: []
 		};
 	})
 }));

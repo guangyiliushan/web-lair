@@ -10,5 +10,10 @@
 			},
 			"selectors": ["countPlural"]
 		}
-	]
+	],
+	"reader_progress_aria": "Reader position - {percent}%",
+	"reader_progress_people": "{count} people",
+	"reader_progress_remaining_minutes": "{minutes} min left",
+	"reader_progress_remaining_seconds": "{seconds} s left",
+	"reader_progress_you": "You {percent}%"
 }

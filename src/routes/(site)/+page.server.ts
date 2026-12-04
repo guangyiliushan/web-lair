@@ -2,7 +2,9 @@ import { getLocale } from '$lib/paraglide/runtime';
 import { m } from '$lib/paraglide/messages';
 import { getOption, OPTION_LANGS } from '$lib/server/config/options-registry';
 import { loadHomeHero } from '$lib/server/services/owner-profile';
+import { loadPulseEntries } from '$lib/server/services/pulse';
 import { resolveHeroCopy, type HeroCopy, type HeroDefaults } from '$lib/config/home-hero';
+import { buildPulseModel } from '$lib/utils/pulse';
 import type { PageServerLoad } from './$types';
 
 /**
@@ -12,10 +14,13 @@ import type { PageServerLoad } from './$types';
  * repair, no default-row creation).
  */
 export const load: PageServerLoad = async ({ parent }) => {
-	const [{ siteOwner, ownerLinks }, home, siteDefaultLang] = await Promise.all([
+	const locale = getLocale();
+	const now = new Date();
+	const [{ siteOwner, ownerLinks }, home, siteDefaultLang, pulseEntries] = await Promise.all([
 		parent(),
 		loadHomeHero(),
-		getOption('site.default_lang')
+		getOption('site.default_lang'),
+		loadPulseEntries(now)
 	]);
 
 	const copy: HeroCopy = {
@@ -27,13 +32,13 @@ export const load: PageServerLoad = async ({ parent }) => {
 	};
 	const name = siteOwner.name;
 	const label = siteOwner.headerLabel?.trim() || name;
-	const locale = getLocale();
 
 	return {
 		owner: siteOwner,
 		ownerLinks: ownerLinks ?? [],
 		hero: resolveHeroCopy(copy, locale, siteDefaultLang, heroDefaults(name), { name, label }),
-		heroLocale: locale
+		heroLocale: locale,
+		pulse: buildPulseModel(pulseEntries, { locale, now })
 	};
 };
 

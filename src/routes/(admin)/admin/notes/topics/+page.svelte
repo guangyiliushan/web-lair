@@ -1,18 +1,14 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
 	import { SeoHead } from '$lib/components/seo';
-	import { Empty } from '$lib/components/ui/empty';
+	import * as Collection from '$lib/components/admin/collection';
 	import IconBulb from '@tabler/icons-svelte-runes/icons/bulb';
 </script>
 
 <SeoHead title={`${m.admin_notes_topics_title()} - Lair Admin`} noindex />
 
-<div class="flex h-full items-center justify-center">
-	<Empty>
-		<div class="flex flex-col items-center gap-1">
-			<IconBulb class="size-8 text-muted-foreground/40" />
-			<h3 class="text-lg font-semibold tracking-tight">{m.admin_notes_topics_select()}</h3>
-			<p class="text-sm text-muted-foreground">{m.admin_notes_topics_select_desc()}</p>
-		</div>
-	</Empty>
-</div>
+<Collection.EmptyDetail
+	Icon={IconBulb}
+	title={m.admin_notes_topics_select()}
+	hint={m.admin_notes_topics_select_desc()}
+/>

@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import * as ListDetail from '$lib/components/admin/list-detail';
+	import * as Collection from '$lib/components/admin/collection';
 	import IconUser from '@tabler/icons-svelte-runes/icons/user';
 	import IconWorld from '@tabler/icons-svelte-runes/icons/world';
 	import IconMessage from '@tabler/icons-svelte-runes/icons/message';
@@ -79,19 +80,17 @@
 
 	/**
 	 * Sections are already real routes (`/admin/settings/site`), so the browser
-	 * back button closes one on narrow screens with no help from us. This is the
-	 * same contract the list-detail shell provides elsewhere — which is why the
-	 * shell is reused here rather than shipping a second responsive nav.
+	 * back button closes one on narrow screens with no help from us. Route ids
+	 * (not a pathname suffix) decide which section is open, so a future nested
+	 * page cannot shadow a section id.
 	 */
-	const active = $derived(sections.find((s) => page.url.pathname.endsWith(`/${s.id}`)) ?? null);
+	const active = $derived(
+		sections.find((section) => page.route.id === `/admin/settings/${section.id}`) ?? null
+	);
 </script>
 
-<svelte:head>
-	<title>{m.admin_settings_title()} - Lair Admin</title>
-</svelte:head>
-
 <ListDetail.Root detailOpen={active !== null}>
-	<ListDetail.List>
+	<ListDetail.List label={m.admin_settings_title()}>
 		<ListDetail.Toolbar>
 			<h2 class="truncate text-sm font-semibold">{m.admin_settings_title()}</h2>
 			<span class="ml-auto text-xs text-muted-foreground tabular-nums">
@@ -118,19 +117,12 @@
 
 	<ListDetail.Detail id={active?.id ?? null}>
 		{#if active}
-			<div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-				<h1 class="min-w-0 flex-1 truncate text-sm font-semibold" tabindex="-1">
-					{active.label}
-				</h1>
+			<Collection.PanelHeader title={active.label}>
 				<span class="hidden shrink-0 text-xs text-muted-foreground @min-[32rem]/detail:inline">
 					{active.desc}
 				</span>
-			</div>
-			<div class="min-h-0 flex-1 overflow-y-auto">
-				<div class="min-h-full p-4">{@render children()}</div>
-			</div>
-		{:else}
-			{@render children()}
+			</Collection.PanelHeader>
 		{/if}
+		<Collection.PanelBody padded>{@render children()}</Collection.PanelBody>
 	</ListDetail.Detail>
 </ListDetail.Root>

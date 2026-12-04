@@ -1,5 +1,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
+import { mount, unmount } from 'svelte';
 import { renderMarkdownToHtmlSync } from '../editor/markdown-config';
+import MarkdownRenderer from '../editor/MarkdownRenderer.svelte';
 
 // Pin the UI locale: overwriteGetLocale runs in the browser iframe, unlike
 // node-side setupFiles. Official escape hatch per paraglidejs.com/strategy.
@@ -411,5 +413,41 @@ describe('custom extensions (L2 migration state) paint', () => {
 		const img = root.querySelector('img') as HTMLImageElement;
 		expect(img.getAttribute('width')).toBe('480');
 		expect(img.getAttribute('height')).toBe('320');
+	});
+});
+
+describe('column containment', () => {
+	it('long unbreakable inline tokens wrap inside the column instead of widening it', () => {
+		const view = document.createElement('div');
+		view.style.width = '320px';
+		document.body.appendChild(view);
+		const instance = mount(MarkdownRenderer, {
+			target: view,
+			props: {
+				prose: true,
+				source: [
+					'提及用户名上限：@gh:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN。',
+					'',
+					'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+				].join('\n\n')
+			}
+		});
+		try {
+			const article = view.querySelector('article.markdown-body') as HTMLElement;
+			expect(article).not.toBeNull();
+			// An inline run with no break opportunity (40-char mention, long word)
+			// must break inside the column. Otherwise it sets the article's
+			// scrollable overflow, and mobile browsers widen the layout viewport to
+			// fit it — the whole page gains a horizontal scrollbar.
+			expect(article.scrollWidth).toBeLessThanOrEqual(article.clientWidth + 1);
+			const mention = article.querySelector('a.mention') as HTMLElement;
+			expect(mention, 'the mention must render as a link').not.toBeNull();
+			expect(mention.getBoundingClientRect().right).toBeLessThanOrEqual(
+				article.getBoundingClientRect().right + 1
+			);
+		} finally {
+			unmount(instance);
+			view.remove();
+		}
 	});
 });
