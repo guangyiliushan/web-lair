@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - configuration
 translation:
@@ -21,11 +21,8 @@ related:
   - production-deployment
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - configuration
-  reviewedBy: platform-team
 ---
 
 本页列出由契约快照生成的站点配置。字段表不手工维护；契约变化时重新生成文档。
@@ -38,7 +35,7 @@ verification:
 
 - 名称是站点配置键。
 - 当前契约显示默认值或结构说明。
-- 管理入口表示通常在哪个后台区域配置。
+- 契约组表示该键所属的快照分区（`runtime`、`deployment` 或 `configuration`）。表格只列出键及其当前契约，不说明某个设置在哪个后台页面管理。
 - 环境密钥不在这里展示；见[环境变量与密钥](./environment-and-secrets.md)。
 
 <!-- generated:configuration -->

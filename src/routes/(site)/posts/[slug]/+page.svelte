@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { CommentsSection, SegmentCommentLayer } from '$lib/components/comments';
+	import { ContentLicense } from '$lib/components/content';
 	import { InlineToc, createArticleLayout } from '$lib/components/content/article-layout';
 	import { MarkdownRenderer } from '$lib/components/markdown';
 	import { PostTranslationMenu } from '$lib/components/posts';
@@ -9,6 +10,7 @@
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import { localizeHref } from '$lib/paraglide/runtime';
 	import { m } from '$lib/paraglide/messages';
+	import { licenseUrl } from '$lib/utils/content-license';
 	import IconEye from '@tabler/icons-svelte-runes/icons/eye';
 	import IconHeart from '@tabler/icons-svelte-runes/icons/heart';
 	import IconSparkles from '@tabler/icons-svelte-runes/icons/sparkles';
@@ -83,7 +85,8 @@
 		updatedAt: data.post.updatedAt,
 		timeRequiredSeconds: data.readingSeconds,
 		section: data.post.category,
-		authorName: data.siteOwner?.name
+		authorName: data.siteOwner?.name,
+		licenseUrl: data.license ? licenseUrl(data.license) : null
 	}}
 />
 
@@ -215,6 +218,10 @@
 						{#if data.post.translations.length > 1}
 							<PostTranslationMenu translations={data.post.translations} current={data.post.lang} />
 						{/if}
+						{#if data.license && data.licensePlacement === 'meta'}
+							<span aria-hidden="true">·</span>
+							<ContentLicense license={data.license} />
+						{/if}
 					</span>
 				</div>
 			</header>
@@ -325,12 +332,17 @@
 					>
 						← Back to posts
 					</a>
-					<a
-						href={localizeHref('/ai-disclosure')}
-						class="text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary-text"
-					>
-						{m.ai_disclosure_link()}
-					</a>
+					<div class="flex flex-wrap items-center gap-4">
+						{#if data.license && data.licensePlacement === 'footer'}
+							<ContentLicense license={data.license} />
+						{/if}
+						<a
+							href={localizeHref('/ai-disclosure')}
+							class="text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-primary-text"
+						>
+							{m.ai_disclosure_link()}
+						</a>
+					</div>
 				</div>
 			</footer>
 		</div>

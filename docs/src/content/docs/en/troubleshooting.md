@@ -7,7 +7,7 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
 reviewedAt: 2026-11-29
@@ -24,11 +24,8 @@ related:
   - environment-and-secrets
   - backup-restore
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: platform-team
 ---
 
 Diagnose by symptom. Check recent changes first, then database, environment, and background jobs.

@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - release
   - database
@@ -24,12 +24,9 @@ related:
   - production-deployment
   - configuration-reference
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - deployment
     - configuration
-  reviewedBy: platform-team
 ---
 
 本页目标是在保留回滚路径的前提下升级生产站点。
@@ -50,7 +47,7 @@ verification:
 3. 记录当前镜像标签、数据库迁移状态和环境配置。
 4. 拉取新版本。
 5. 对比生产 Compose 渲染结果。
-6. 应用数据库迁移。
+6. 运行部署钩子：先执行 `bash deploy/compose-prod.sh run --rm app node bin/lair deploy pre`（迁移），再以 `deploy post` 执行同一命令（闸门与幂等修复）。
 7. 更新镜像标签并重建服务。
 8. 启动应用和后台任务。
 9. 执行升级后检查。

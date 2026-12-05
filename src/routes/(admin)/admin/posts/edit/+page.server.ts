@@ -9,6 +9,7 @@ import {
 	postProvenanceFromPayload
 } from '$lib/server/db/content/post-provenance';
 import { requireAdminRole } from '$lib/server/authz';
+import { recordActivity } from '$lib/server/audit';
 import { pgErrorCode } from '$lib/server/db/pg-error';
 import { syncFileReferences } from '$lib/server/services/file-references';
 import { aiReadiness as computeReadiness } from '$lib/server/services/ai-readiness';
@@ -59,6 +60,11 @@ import {
 	adoptSummary,
 	discardSummary
 } from '$lib/server/services/summaries';
+import { setPostLicense } from '$lib/server/services/content-license';
+import {
+	normalizeContentLicenseOverride,
+	readLicenseOverrideForm
+} from '$lib/utils/content-license';
 import type { PageServerLoad, Actions } from './$types';
 import { m } from '$lib/paraglide/messages';
 
@@ -194,6 +200,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			tags: tagNames.join(','),
 			placeholder: isPlaceholderSlug(row.slug),
 			translatedFromPostId: row.translatedFromPostId,
+			license: normalizeContentLicenseOverride(row.meta?.license ?? null),
 			provenance: {
 				writingOrigin: row.writingOrigin,
 				aiHelp: row.aiHelp ?? []
@@ -300,19 +307,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				variant: 'outline',
 				href: '/admin/posts'
 			},
-			// Translation and summary calls record `related_id = sourceId`, so a
-			// translation must link to its source or the ledger looks empty.
-			// Only existing content has history; a brand-new draft has none.
-			...(sourcePostId
-				? [
-						{
-							label: m.admin_ai_usage_action(),
-							iconName: 'chart-bar',
-							variant: 'outline' as const,
-							href: `/admin/ai?relatedType=post&relatedId=${sourcePostId}`
-						}
-					]
-				: []),
 			{
 				label: m.admin_posts_edit_save_draft(),
 				iconName: 'device-floppy',
@@ -904,6 +898,32 @@ export const actions: Actions = {
 			if (pgErrorCode(error) !== '23505') throw error;
 			return fail(409, { error: m.admin_categories_err_duplicate() });
 		}
+	},
+
+	/**
+	 * License override lives in `meta.license` (inherit / none / concrete
+	 * license). Row-level like the notes settings: it applies immediately and
+	 * never touches `updated_at`, so a license change alone cannot flip the
+	 * public "edited" marker.
+	 */
+	license: async ({ locals, request }) => {
+		await requireAdminRole();
+		const form = await request.formData();
+		const postId = str(form, 'id').trim();
+		if (!isUuid(postId)) return fail(400, { licenseError: m.admin_posts_edit_err_bad_post_id() });
+		const parsed = readLicenseOverrideForm((name) => form.get(name)?.toString() ?? null);
+		if (!parsed.ok) return fail(400, { licenseError: m.admin_license_invalid() });
+		const ok = await setPostLicense(postId, parsed.override);
+		if (!ok) return fail(404, { licenseError: m.admin_posts_edit_err_not_found() });
+		await recordActivity(db, {
+			event: 'post.license_update',
+			actorId: locals.admin?.userId ?? locals.user?.id ?? null,
+			refType: 'post',
+			refId: postId,
+			payload: { override: parsed.override },
+			deliver: false
+		});
+		return { licenseSaved: true };
 	},
 
 	/**

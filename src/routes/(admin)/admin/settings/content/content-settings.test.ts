@@ -201,6 +201,36 @@ describe('content settings actions', () => {
 		);
 	});
 
+	it('writes the site license and placement as owner and audits without fan-out', async () => {
+		const result = await action('saveLicense')(
+			formEvent({ licenseMode: 'cc:by-nc-sa', placement: 'meta' }, 'owner')
+		);
+		expect(result).toEqual({ message: expect.any(String) });
+		expect(mocks.setOption).toHaveBeenCalledWith('content.license', {
+			license: { kind: 'cc', id: 'by-nc-sa' },
+			placement: 'meta'
+		});
+		expect(mocks.recordActivity).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ event: 'content.license_update', deliver: false })
+		);
+	});
+
+	it('denies the site license to an admin', async () => {
+		await expect(action('saveLicense')(formEvent({ licenseMode: 'off' }))).rejects.toMatchObject({
+			status: 403
+		});
+		expect(mocks.setOption).not.toHaveBeenCalled();
+	});
+
+	it('rejects an unknown license mode before writing the option', async () => {
+		const result = await action('saveLicense')(
+			formEvent({ licenseMode: 'cc:not-a-license', placement: 'footer' }, 'owner')
+		);
+		expect(result).toMatchObject({ status: 400 });
+		expect(mocks.setOption).not.toHaveBeenCalled();
+	});
+
 	it('writes the notes gate TTL and rejects out-of-range values', async () => {
 		await action('saveNotesGate')(formEvent({ ttlDays: '7' }));
 		expect(mocks.setOption).toHaveBeenCalledWith('notes.gate', { ttlDays: 7 });

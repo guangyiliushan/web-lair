@@ -7,10 +7,10 @@ audience:
   - developer
 status: published
 priority: P0
-owner: docs-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - documentation-structure
   - release
@@ -22,11 +22,8 @@ related:
   - configuration-reference
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: docs-team
 ---
 
 Web Lair 公开文档为 AI 代理提供稳定入口。AI 应优先读取文档构建生成的索引，而不是猜测路径。
@@ -36,8 +33,8 @@ Web Lair 公开文档为 AI 代理提供稳定入口。AI 应优先读取文档�
 构建输出包含：
 
 ```text
-/docs/{locale}/llms.txt
-/docs/{locale}/{pageId}.md
+/{locale}/llms.txt
+/{locale}/{pageId}.md
 ```
 
 第一阶段语言为 `zh-CN` 和 `en`。

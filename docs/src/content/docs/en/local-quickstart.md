@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - setup
   - database
@@ -27,7 +27,6 @@ verification:
     - runtime-versions
   contracts:
     - runtime
-  reviewedBy: platform-team
 ---
 
 This page starts the Web Lair application, PostgreSQL, and background job worker on your machine.
@@ -73,7 +72,7 @@ pnpm dev
 4. Start the background worker in another terminal:
 
 ```bash
-pnpm jobs:dev
+pnpm ops jobs dev
 ```
 
 ## Verification
@@ -83,7 +82,7 @@ Open the local address printed by Vite, normally `http://localhost:5173/`. The s
 ## Common problems
 
 - If the database fails to connect, check the database host, user, password, and port in `.env`.
-- If the app starts but jobs do not run, keep `pnpm jobs:dev` running in the second terminal.
+- If the app starts but jobs do not run, keep `pnpm ops jobs dev` running in the second terminal.
 - If admin setup fails, review [environment variables and secrets](./environment-and-secrets.md).
 
 ## Next

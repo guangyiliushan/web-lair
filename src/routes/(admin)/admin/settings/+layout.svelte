@@ -80,12 +80,14 @@
 
 	/**
 	 * Sections are already real routes (`/admin/settings/site`), so the browser
-	 * back button closes one on narrow screens with no help from us. Route ids
-	 * (not a pathname suffix) decide which section is open, so a future nested
-	 * page cannot shadow a section id.
+	 * back button closes one on narrow screens with no help from us. The exact
+	 * pathname (not a route id) decides which section is open: route ids include
+	 * route groups in this app, and a future nested page cannot shadow a section
+	 * id because the match is exact.
 	 */
+	const path = $derived(page.url.pathname.replace(/\/+$/, ''));
 	const active = $derived(
-		sections.find((section) => page.route.id === `/admin/settings/${section.id}`) ?? null
+		sections.find((section) => path === `/admin/settings/${section.id}`) ?? null
 	);
 </script>
 

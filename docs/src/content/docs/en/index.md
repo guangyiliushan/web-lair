@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: docs-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - documentation-structure
 translation:
@@ -21,11 +21,8 @@ related:
   - first-post
   - production-deployment
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: docs-team
 ---
 
 Web Lair documentation is organized by the problem you need to solve. Choose your role first, then follow one task.
@@ -52,4 +49,4 @@ AI agents should start with [AI readability](./ai-readability.md) and use the pe
 
 ## Reading rules
 
-Each page has one primary task. Related pages link instead of repeating content. Commands, defaults, and configuration come from the contract snapshot.
+Each page has one primary task. Related pages link instead of repeating content. Commands must exist in the project's command catalog (a CI check rejects removed ones); the configuration table comes from the contract snapshot.

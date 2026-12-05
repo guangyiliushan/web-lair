@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: product-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-05
 reviewTriggers:
   - markdown
   - editor
@@ -21,11 +21,8 @@ related:
   - first-post
   - content-model
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: product-team
 ---
 
 Use these patterns first. Add extensions only when they improve reading.
@@ -80,6 +77,19 @@ pnpm --version
 ```
 
 Images need alternative text. Important information must not exist only inside an image.
+
+### Wrapped images
+
+A standalone image can float beside the following text:
+
+```markdown
+![Alt text](image.png) {layout=float-right width=33%}
+```
+
+`layout` is `float-left` or `float-right`; `width` is one of `25%`, `33%`, `50%`,
+`66%`, `75%`. The default is `33%`. On narrow screens the image returns to a
+full-width block. Linked images, inline images, and images inside list items or
+blockquotes are not wrapped.
 
 ## Extensions
 

@@ -2,8 +2,12 @@
 	import { cn } from '$lib/utils';
 	import { m } from '$lib/paraglide/messages';
 	import { siteHref } from '$lib/utils/href';
+	import { resolveLegalFooter, type LegalFooterData } from '$lib/utils/site-legal';
 	import LangSwitcher from '$lib/components/layout/LangSwitcher.svelte';
 	import ThemeToggle from '$lib/components/layout/ThemeToggle.svelte';
+	import FooterCopyright from './footer/FooterCopyright.svelte';
+	import FooterLegalLinks from './footer/FooterLegalLinks.svelte';
+	import FooterLegalNotices from './footer/FooterLegalNotices.svelte';
 	import IconCodeCircle2 from '@tabler/icons-svelte-runes/icons/code-circle-2';
 	import IconRss from '@tabler/icons-svelte-runes/icons/rss';
 	import IconExternalLink from '@tabler/icons-svelte-runes/icons/external-link';
@@ -27,8 +31,8 @@
 	interface FooterProps {
 		/** Optional custom navigation sections; falls back to localized defaults */
 		sections?: FooterSection[];
-		/** ICP filing number (for China-based sites) */
-		icpNumber?: string;
+		/** Owner-controlled legal profile plus the values used to resolve it. */
+		legal: LegalFooterData;
 		/** Online visitor count (optional) */
 		onlineCount?: number;
 		/** Default-page links for the About group (layout-provided) */
@@ -39,7 +43,7 @@
 
 	let {
 		sections: sectionProp,
-		icpNumber,
+		legal,
 		onlineCount,
 		pages,
 		class: className
@@ -48,7 +52,64 @@
 	/** Resolved sections — user-supplied or auto-generated localized defaults */
 	let sections = $derived(sectionProp ?? buildDefaultSections());
 
+	let legalFooter = $derived(
+		resolveLegalFooter(legal.settings, {
+			year: legal.year,
+			siteName: legal.siteName,
+			ownerName: legal.ownerName,
+			siteLicense: legal.siteLicense
+		})
+	);
+
+	let legalLinksInColumn = $derived(
+		legal.settings.enabled &&
+			legal.settings.placements.links === 'column' &&
+			legalFooter.links.length > 0
+	);
+	let legalNoticesInColumn = $derived(
+		legal.settings.enabled &&
+			legal.settings.placements.notices === 'column' &&
+			legalFooter.notices.length > 0
+	);
+	let showLegalColumn = $derived(legalLinksInColumn || legalNoticesInColumn);
+	let legalLinksInBottom = $derived(
+		legal.settings.enabled &&
+			legal.settings.placements.links === 'bottom' &&
+			legalFooter.links.length > 0
+	);
+	let legalNoticesInBottom = $derived(
+		legal.settings.enabled &&
+			legal.settings.placements.notices === 'bottom' &&
+			legalFooter.notices.length > 0
+	);
+
+	/** Groups actually rendered: non-empty sections plus the legal column. */
+	let visibleSections = $derived(sections.filter((section) => section.links.length > 0));
+	let navGroupCount = $derived(visibleSections.length + (showLegalColumn ? 1 : 0));
+	let brandColumnClass = $derived(navGroupCount >= 4 ? 'lg:col-span-3' : 'lg:col-span-4');
+
+	// Tracks follow the group count: a fixed four left an empty track with the
+	// default three groups and squeezed every label into 132px. Four groups need
+	// the tighter gutter plus the nine-track nav to keep the longest default
+	// label, "About This Project", on one line. Literals only — Tailwind never
+	// sees an interpolated class.
+	function navColumnClass(count: number): string {
+		if (count >= 4) return 'sm:grid-cols-2 md:grid-cols-4 lg:gap-x-6';
+		if (count === 3) return 'sm:grid-cols-3';
+		if (count === 2) return 'sm:grid-cols-2';
+		return 'sm:grid-cols-1';
+	}
+
+	let navGridClass = $derived(navColumnClass(navGroupCount));
+
 	function buildDefaultSections(): FooterSection[] {
+		const contactLinks: FooterLink[] = [];
+		if (legal.settings.operator.email) {
+			contactLinks.push({
+				label: m.footer_email(),
+				href: `mailto:${legal.settings.operator.email}`
+			});
+		}
 		return [
 			{
 				title: m.footer_about(),
@@ -57,17 +118,15 @@
 			{
 				title: m.footer_more(),
 				links: [
-					{ label: m.footer_gallery(), href: '/gallery' },
-					{ label: m.footer_monitor(), href: '/monitor', external: true }
+					{ label: m.footer_photos(), href: '/photos' },
+					{ label: m.footer_projects(), href: '/projects' },
+					{ label: m.footer_quotes(), href: '/quotes' },
+					{ label: m.footer_friends(), href: '/friends' }
 				]
 			},
 			{
 				title: m.footer_contact(),
-				links: [
-					{ label: m.footer_guestbook(), href: '/guestbook' },
-					{ label: m.footer_email(), href: 'mailto:contact@example.com' },
-					{ label: 'GitHub', href: 'https://github.com', external: true }
-				]
+				links: contactLinks
 			}
 		];
 	}
@@ -86,7 +145,7 @@
 	<div class="mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
 		<div class="grid grid-cols-1 gap-x-10 gap-y-10 py-10 md:grid-cols-2 lg:grid-cols-12">
 			<!-- Brand -->
-			<div class="flex flex-col gap-4 md:col-span-2 lg:col-span-4">
+			<div class={cn('flex flex-col gap-4 md:col-span-2', brandColumnClass)}>
 				<a
 					href={siteHref('/')}
 					class="group flex w-fit items-center gap-2 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
@@ -120,9 +179,15 @@
 			</div>
 
 			<!-- Navigation sections -->
-			<div class="grid grid-cols-2 gap-x-8 gap-y-8 sm:grid-cols-3 md:col-span-2 lg:col-span-8">
-				{#each sections as section (section.title)}
-					{#if section.links.length > 0}
+			{#if navGroupCount > 0}
+				<div
+					class={cn(
+						'grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-8 md:col-span-2',
+						navGroupCount >= 4 ? 'lg:col-span-9' : 'lg:col-span-8',
+						navGridClass
+					)}
+				>
+					{#each visibleSections as section (section.title)}
 						<div class="flex flex-col gap-3">
 							<!-- h2, not h3: axe heading-order — pages whose only heading is the
 							page h1 used to jump h1 → h3 at the footer. -->
@@ -154,9 +219,21 @@
 								{/each}
 							</ul>
 						</div>
+					{/each}
+
+					{#if showLegalColumn}
+						<div class="flex flex-col gap-3" data-legal-section>
+							<h2 class="text-sm font-semibold text-foreground">{m.legal_footer_title()}</h2>
+							{#if legalLinksInColumn}
+								<FooterLegalLinks links={legalFooter.links} variant="column" />
+							{/if}
+							{#if legalNoticesInColumn}
+								<FooterLegalNotices notices={legalFooter.notices} variant="column" />
+							{/if}
+						</div>
 					{/if}
-				{/each}
-			</div>
+				</div>
+			{/if}
 		</div>
 
 		<!-- Bottom bar -->
@@ -165,10 +242,12 @@
 			aria-label={m.footer_bottom_aria()}
 		>
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<span>{m.footer_copyright({ year: new Date().getFullYear() })}</span>
-				{#if icpNumber}
-					<span aria-hidden="true">/</span>
-					<span>{icpNumber}</span>
+				<FooterCopyright copyright={legalFooter.copyright} />
+				{#if legalNoticesInBottom}
+					<FooterLegalNotices notices={legalFooter.notices} variant="bottom" />
+				{/if}
+				{#if legalLinksInBottom}
+					<FooterLegalLinks links={legalFooter.links} variant="bottom" />
 				{/if}
 			</div>
 

@@ -1,8 +1,8 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"pulse_recent": "最近",
 	"pulse_all": "タイムラインへ",
-	"pulse_rule_label": "過去1年の公開ペース",
 	"pulse_dot_aria": "{date}：{titles}",
-	"pulse_dot_more": "他 {count} 件"
+	"pulse_dot_more": "他 {count} 件",
+	"pulse_recent": "最近",
+	"pulse_rule_label": "過去1年の公開ペース"
 }

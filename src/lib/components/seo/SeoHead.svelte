@@ -38,6 +38,8 @@
 		section?: string | null;
 		/** Public author name (the site owner). */
 		authorName?: string | null;
+		/** Canonical license URL (schema.org `license`). */
+		licenseUrl?: string | null;
 	}
 
 	interface Props {
@@ -156,6 +158,7 @@
 		}
 		if (article.section) payload.articleSection = article.section;
 		if (article.authorName) payload.author = { '@type': 'Person', name: article.authorName };
+		if (article.licenseUrl) payload.license = article.licenseUrl;
 		return JSON.stringify(payload).replace(/[&<]/g, (char) =>
 			char === '&' ? '\\u0026' : '\\u003c'
 		);
@@ -172,6 +175,9 @@
 	{/if}
 	{#if canonical}
 		<link rel="canonical" href={canonical} />
+	{/if}
+	{#if article?.licenseUrl}
+		<link rel="license" href={article.licenseUrl} />
 	{/if}
 	{#if ogTitle}
 		<meta property="og:title" content={ogTitle} />

@@ -7,7 +7,7 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
 reviewedAt: 2026-11-29
@@ -24,11 +24,8 @@ related:
   - environment-and-secrets
   - backup-restore
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: platform-team
 ---
 
 本页按症状定位问题。先确认最近变更，再检查数据库、环境变量和后台任务。

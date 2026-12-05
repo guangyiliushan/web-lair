@@ -113,8 +113,9 @@ export interface MarkdownRendererProps {
  * buildSanitizeSchema tightens hast-util-sanitize's defaultSchema for this pipeline:
  * the global attribute surface is className/id only (class is pipeline output, never
  * user input), while style and data-* move to per-element allowlists (style only for
- * span/KaTeX and code/Shiki output; data-* only for Shiki and GFM footnote output),
- * the raw-HTML whitelist elements carry closed attribute key sets, and protocols allow
+ * span/KaTeX and code/Shiki output; data-* only for Shiki, GFM footnote output,
+ * container parameters and the image float layout — all pipeline output only), the
+ * raw-HTML whitelist elements carry closed attribute key sets, and protocols allow
  * the @gh/@tw/@tg mention schemes in href while src and poster stay http(s).
  * The same schema serves both the server and the client light pipeline.
  */
@@ -140,7 +141,15 @@ export function buildSanitizeSchema(): Schema {
 				'dataEmbed',
 				'dataUrl'
 			],
-			img: [...(defaultSchema.attributes?.img ?? []), 'loading', 'className', 'width', 'height'],
+			img: [
+				...(defaultSchema.attributes?.img ?? []),
+				'loading',
+				'className',
+				'width',
+				'height',
+				'dataLayout',
+				'dataWidth'
+			],
 			code: [
 				...(defaultSchema.attributes?.code ?? []).filter(withoutClassNameTuple),
 				'className',

@@ -22,6 +22,10 @@ const { dbMock, state, envState } = vi.hoisted(() => ({
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
 vi.mock('$env/dynamic/private', () => envState);
+vi.mock('$lib/server/config/options-registry', async () => {
+	const { DEFAULT_SITE_LEGAL } = await import('$lib/utils/site-legal');
+	return { getOption: vi.fn(async () => DEFAULT_SITE_LEGAL) };
+});
 vi.mock('$lib/paraglide/runtime', () => ({
 	locales: ['en', 'zh-cn', 'ja'],
 	localizeHref: (href: string, options?: { locale?: string }) =>
@@ -106,6 +110,11 @@ describe('sitemap route', () => {
 		// Thin pages stay out.
 		expect(body).not.toContain('/posts/tags/');
 		expect(body).not.toContain('/posts/categories/');
+		// The legal routes follow the owner's switches; the disabled imprint
+		// must not leak into the sitemap.
+		expect(body).toContain('<loc>https://example.com/en/terms</loc>');
+		expect(body).toContain('<loc>https://example.com/zh-cn/privacy</loc>');
+		expect(body).not.toContain('/imprint');
 
 		expect(response.headers.get('content-type')).toContain('application/xml');
 		expect(response.headers.get('cache-control')).toBe('public, max-age=300');

@@ -1,32 +1,26 @@
-# sv
+# web-lair
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A trilingual (English, 简体中文, 日本語) personal blog and blog framework: posts,
+pages, notes, moments, photos, projects, quotes and friend links, with an admin
+area, Markdown and rich-text editing, AI-assisted writing and a self-hosted
+deployment.
 
-## Creating a project
+Stack: SvelteKit 2 · Svelte 5 · Tailwind CSS 4 · PostgreSQL (Drizzle) · Better
+Auth · mdsvex / Lexical · Paraglide (inlang) · Valkey · RustFS.
 
-If you're seeing this, you've probably already done this step. Congrats!
+## Requirements
 
-```sh
-# create a new project
-npx sv create my-app
-```
+- Node.js 24 or later
+- pnpm 12.16.1 (declared in `package.json#packageManager`)
+- Docker with Compose v2 (local database, and the production stack)
 
-To recreate this project with the same configuration:
-
-```sh
-# recreate this project
-pnpm dlx sv@0.15.3 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright tailwindcss="plugins:typography,forms" sveltekit-adapter="adapter:auto" drizzle="database:postgresql+postgresql:postgres.js+docker:yes" better-auth="demo:password,github" mdsvex paraglide="languageTags:en, zh-CN, ja+demo:yes" storybook mcp="ide:claude-code,cursor,gemini,opencode,vscode,other+setup:local" --install pnpm web
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Local development
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+pnpm install
+cp .env.example .env
+pnpm db:start   # the dev stack (PostgreSQL and friends) through Docker Compose
+pnpm dev        # http://localhost:5173
 ```
 
 ## Background jobs in development
@@ -39,7 +33,7 @@ web process never runs it: in production a systemd timer starts
 `vite dev` has no timer, so in development run the worker in a second terminal:
 
 ```sh
-pnpm dev        # terminal 1 - the app
+pnpm dev            # terminal 1 - the app
 pnpm ops jobs dev   # terminal 2 - the worker (3s tick)
 ```
 
@@ -53,34 +47,66 @@ prints only the ticks that did something, and stops cleanly on Ctrl+C.
 
 ## Ops CLI
 
-运维命令不在 `package.json` 里，也不再一个命令一个 alias。唯一入口是
-`bin/lair`，清单在 `scripts/manifest.ts`：
+Operational commands are not `package.json` scripts, and there is no alias per
+command. The single entry point is `bin/lair`; the catalog is
+`scripts/manifest.ts`:
 
 ```sh
-pnpm ops                          # 分组帮助
-pnpm ops db                       # 单组帮助
-pnpm ops db verify-baseline       # 执行；参数原样透传
-pnpm ops storage migrate --print  # 只打印将执行的命令行
-pnpm ops deploy post              # 部署后置钩子（迁移 → 校验 → 幂等修复）
+pnpm ops                          # grouped help
+pnpm ops db                       # help for one group
+pnpm ops db verify-baseline       # run; arguments are forwarded verbatim
+pnpm ops storage migrate --print  # print the command line only
+pnpm ops deploy pre|post          # the deploy hooks
 ```
 
-容器内没有 pnpm/tsx，所以部署脚本与 RUNBOOK 用 `node bin/lair <group> <cmd>`。
-清单里 `runtime=tsx` 的命令会触达 `$lib`，只能在装有 devDependencies 的宿主机执行；
-`node scripts/check-entries.ts` 校验清单、文件、部署钩子、文档与 `package.json`
-五方一致，CI 在构建前跑它。
+`deploy pre` runs the migration (`db migrate-prod`); `deploy post` runs the
+baseline gate, the fallback category, the default maintenance schedules and the
+suppression-version gate (order fixed in `scripts/deploy-hooks.ts`).
 
-`node scripts/check-titles.ts` 是路由标题守卫：扫描所有 `src/routes/**/+page.svelte`，
-要求每个页面通过 `<SeoHead title=...>` 或 `<svelte:head><title>` 输出文档标题，
-缺失即 exit 1。它不在 CI 里，改标题或新增页面时手动跑。
+The container image has no pnpm/tsx, so deploy scripts and the runbook use
+`node bin/lair <group> <cmd>`. Entries marked `runtime=tsx` reach `$lib` and run
+only on a host with devDependencies installed.
 
-## Building
+`node scripts/check-entries.ts` checks that the manifest, its files, the deploy
+hooks, the docs and `package.json` agree; CI runs it before the build.
 
-To create a production version of your app:
+`node scripts/check-titles.ts` is the route-title guard: it scans every
+`src/routes/**/+page.svelte`, requires a document title through
+`<SeoHead title=...>` or `<svelte:head><title>`, and exits 1 when one is missing.
+It is not in CI — run it by hand when changing titles or adding pages.
+
+## Documentation
+
+| Document                                            | Audience                   | Content                                                                                 |
+| --------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------- |
+| `docs/` (Astro Starlight, `en` + `zh-cn`)           | public users and operators | quickstart, first post, Markdown cookbook, deployment, backup, upgrade, troubleshooting |
+| `deploy/RUNBOOK.md`                                 | operators                  | deploy, update, rollback, backups, monitoring, email operations                         |
+| `deploy/SECRETS.md`                                 | operators, security        | threat model, keyring, rotation, and what each control does not buy                     |
+| `deploy/PRIVACY.md`                                 | operators                  | data inventory, retention, data-subject requests, audit queries                         |
+| `deploy/EDGE.md`                                    | operators                  | Cloudflare/Caddy baseline, rate-limit buckets, verification                             |
+| `deploy/host-requirements.md`, `deploy/contract.md` | operators, installer       | what the host must provide; the install contract                                        |
+| `deploy/monitoring/README.md`                       | operators                  | Gatus, Bark alerts, healthchecks, drain heartbeat                                       |
+| `installer/docs/INSTALL.md`                         | operators                  | installer quick start and lifecycle commands                                            |
+| `deploy/history/one-offs.md`                        | reference                  | executed one-off procedures and rehearsals                                              |
+
+Public documentation lives in `docs/` and uses Astro Starlight. From the app root:
 
 ```sh
-npm run build
+pnpm --dir docs dev
+pnpm --dir docs build
+pnpm --dir docs docs:check
+pnpm --dir docs docs:report
+pnpm --dir docs docs:release
 ```
 
-You can preview the production build with `npm run preview`.
+Documentation quality gates run locally only. CI builds and uploads `docs/dist` through
+`.github/workflows/docs-build.yml`; it does not run the documentation quality gates.
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+## Project scaffold
+
+The repository was created with [`sv`](https://github.com/sveltejs/cli). To
+recreate the scaffold with the same add-ons:
+
+```sh
+pnpm dlx sv@0.15.3 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright tailwindcss="plugins:typography,forms" sveltekit-adapter="adapter:auto" drizzle="database:postgresql+postgresql:postgres.js+docker:yes" better-auth="demo:password,github" mdsvex paraglide="languageTags:en, zh-CN, ja+demo:yes" storybook mcp="ide:claude-code,cursor,gemini,opencode,vscode,other+setup:local" --install pnpm web
+```

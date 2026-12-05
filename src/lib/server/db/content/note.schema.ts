@@ -15,6 +15,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import { topics } from './topic.schema.ts';
+import type { ContentLicenseOverride } from '../../../utils/content-license.ts';
 
 /** Notes meta contract: per-note translation / AI settings. */
 export interface NotesMeta {
@@ -22,6 +23,7 @@ export interface NotesMeta {
 	aiGen?: { level: 'none' | 'assist' | 'generated' };
 	/** Fine-grained emotion tokens (Apple HealthKit label set; i18n-rendered). */
 	emotions?: string[];
+	license?: ContentLicenseOverride;
 	[key: string]: unknown;
 }
 

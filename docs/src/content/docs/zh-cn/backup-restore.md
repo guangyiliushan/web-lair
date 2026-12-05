@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - database
   - storage
@@ -24,11 +24,8 @@ related:
   - environment-and-secrets
   - upgrade
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - deployment
-  reviewedBy: platform-team
 ---
 
 本页目标是建立可验证的备份，并在演练中确认能恢复。
@@ -61,8 +58,13 @@ verification:
 
 ### 手动备份
 
+手动运行是定时任务失效时的回退路径。调度归 Backrest，因此必须先停掉它——同一仓库出现两个写入者只会互相争锁——并在提权一侧加载备份凭据：
+
 ```bash
-APP_DIR=/srv/web-lair/app BACKUP_DIR=/srv/web-lair/backup bash deploy/backup/backup.sh
+cd /srv/web-lair/app
+deploy/compose-prod.sh stop backrest
+sudo bash -c 'set -a; . /srv/web-lair/app/deploy/backup.env; set +a; exec ./deploy/backup/backup.sh'
+deploy/compose-prod.sh start backrest
 ```
 
 路径按实际部署调整。不要在数据库运行时直接复制数据目录代替逻辑备份。
@@ -79,6 +81,8 @@ APP_DIR=/srv/web-lair/app BACKUP_DIR=/srv/web-lair/backup bash deploy/backup/bac
 8. 启动应用。
 9. 对比用户数、文章数、媒体数和最近内容。
 10. 记录耗时、错误和需要人工处理的步骤。
+
+`deploy/restore-drill.sh` 会把恢复和数据对比自动化到临时目录；具体调用方式见运维手册。
 
 ## 验证结果
 

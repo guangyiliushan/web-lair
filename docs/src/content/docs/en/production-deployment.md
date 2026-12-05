@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - deployment
   - configuration
@@ -24,12 +24,9 @@ related:
   - upgrade
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - deployment
     - configuration
-  reviewedBy: platform-team
 ---
 
 This page deploys the production stack. Do not substitute development overrides for the production entry point.
@@ -51,22 +48,44 @@ This page deploys the production stack. Do not substitute development overrides 
 
 ## Steps
 
-1. Sync the application directory and production configuration.
-2. Complete [environment variables and secrets](./environment-and-secrets.md).
-3. Create the production backup configuration with mode `600`.
-4. Validate the Compose render:
+The installer (`installer/docs/INSTALL.md`) runs this flow and records a receipt; the steps below are the manual path. Run them from `/srv/web-lair/app`.
+
+1. Sync the application directory and check out the commit to deploy.
+2. Complete [environment variables and secrets](./environment-and-secrets.md), then pin the image tag in `.env` (`APP_IMAGE=web-lair-app:<commit>`), so that a rollback is a tag change.
+3. Create `deploy/backup.env` from its example with mode `600`; the production entry point refuses to start without it.
+4. Build and verify the image:
+
+```bash
+export APP_IMAGE="web-lair-app:$(git rev-parse --short HEAD)"
+bash deploy/compose-prod.sh build app
+bash deploy/verify-image.sh "$APP_IMAGE"
+```
+
+5. Validate the Compose render:
 
 ```bash
 bash deploy/compose-prod.sh config
 ```
 
-5. Start the production stack:
+6. Take a pre-migration database dump (the exact command is in the runbook), then run the two deploy hooks:
 
 ```bash
+bash deploy/compose-prod.sh up -d db
+bash deploy/compose-prod.sh run --rm app node bin/lair deploy pre
+bash deploy/compose-prod.sh run --rm app node bin/lair deploy post
+```
+
+7. Install the host timers, then start the stack:
+
+```bash
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo cp deploy/systemd/web-lair-drain.timer deploy/systemd/web-lair-deadman.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now web-lair-drain.timer web-lair-deadman.timer
 bash deploy/compose-prod.sh up -d
 ```
 
-6. Check services:
+8. Check services:
 
 ```bash
 bash deploy/compose-prod.sh ps
@@ -93,7 +112,7 @@ bash deploy/compose-prod.sh ps
 
 - Keep the previous working image tag.
 - Keep the pre-deployment database backup.
-- Roll back to the previous image tag and restart core services.
+- Roll back to the previous image tag and restart core services — only when no migration ran; after a migration, restore the pre-migration dump instead.
 - For bad data, stop writes and restore the last verified backup using [backup and restore](./backup-restore.md).
 - After rollback, test login, publishing, jobs, and backup.
 

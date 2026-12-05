@@ -1,94 +1,109 @@
-# web-lair 安装指南
+# web-lair installation guide
 
-> 目标主机：Ubuntu 24.04 LTS / Debian 12（Docker CE），Rocky 9（Podman rootful + Quadlet）
+> Target hosts: Ubuntu 24.04 LTS / Debian 12 (Docker CE), Rocky 9 (Podman rootful + Quadlet)
 
-## 快速安装
+## Quick install
 
 ```bash
-# 1. 下载安装器（从 GitHub Release）
+# 1. Download the installer (from the GitHub Release)
 curl -fsSL -o web-lair-installer https://github.com/<owner>/<repo>/releases/download/installer-v0.1.0/web-lair-installer-linux-amd64
 chmod +x web-lair-installer && sudo mv web-lair-installer /usr/local/bin/
 
-# 2. 宿主体检
+# 2. Host preflight
 web-lair-installer preflight
 
-# 3. 准备 answers.json
+# 3. Prepare answers.json
 web-lair-installer plan --answers answers.json --app-dir /srv/web-lair/app
-# 输出 planHash —— 记下来
+# Prints the planHash — write it down
 
-# 4. 执行安装（特权：sudo）
+# 4. Apply (privileged: sudo)
 sudo web-lair-installer apply \
   --answers answers.json \
   --expect-plan-hash <planHash> \
   --data-dir /srv/web-lair \
   --app-dir /srv/web-lair/app
 
-# 5. 验证
-# state.json 由特权 apply 写入（0600），status/doctor/collect 需要 sudo。
+# 5. Verify
+# state.json is written by the privileged apply (0600); status/doctor/collect need sudo.
 sudo web-lair-installer status --data-dir /srv/web-lair --json
-curl -s http://127.0.0.1:3000/api/health
-sudo web-lair-installer verify   --answers /srv/web-lair/answers.json   --app-dir /srv/web-lair   --data-dir /srv/web-lair --json
+# Health check: the app publishes no host port with the bundled edge — use the
+# public domain. Only the existing-edge topology exposes it on host loopback.
+curl -fsS https://<domain>/api/health            # bundled edge (Caddy in the stack)
+curl -fsS http://127.0.0.1:3000/api/health       # existing-edge topology only
+sudo web-lair-installer verify --answers /srv/web-lair/answers.json --app-dir /srv/web-lair/app --data-dir /srv/web-lair --json
 
-# 配置变化后重跑同一台 installed 主机（不会新建 install_id）
-sudo web-lair-installer apply --op reconfigure   --answers /srv/web-lair/answers.json   --expect-plan-hash <planHash>   --app-dir /srv/web-lair   --data-dir /srv/web-lair
+# Re-apply on an installed host after a configuration change (keeps the same install_id)
+sudo web-lair-installer apply --op reconfigure --answers /srv/web-lair/answers.json --expect-plan-hash <planHash> --app-dir /srv/web-lair/app --data-dir /srv/web-lair
 ```
 
-## 前置条件
+`--app-dir` is the repository checkout (the directory that contains `deploy/`),
+not the install target; the install paths come from `answers.json`
+(`paths.appDir`, `paths.dataDir`, `paths.backupDir`).
 
-| 检查 | 命令 | 安装器代码 |
-|---|---|---|
-| Docker CE | `docker version` | PF-02 |
-| cgroup v2 | `cat /sys/fs/cgroup/cgroup.controllers` | PF-03 |
-| uid/gid 1000 | `getent passwd 1000` | PF-04 |
-| 端口 80/443 空闲 | `ss -tlnp sport = :80` | PF-05 |
-| DNS 解析 | `dig +short <domain>` | PF-06 |
-| 磁盘 ≥ 20 GiB | `df -h /srv` | PF-07 |
-| AppArmor | `cat /sys/module/apparmor/parameters/enabled` | PF-08 |
-| NTP 同步 | `timedatectl show --property=NTPSynchronized` | PF-10 |
+## Prerequisites
 
-详见 `deploy/RUNBOOK.md`。
+| Check               | Command                                                       | Installer code |
+| ------------------- | ------------------------------------------------------------- | -------------- |
+| Docker CE           | `docker version`                                             | PF-02          |
+| cgroup v2           | `cat /sys/fs/cgroup/cgroup.controllers`                     | PF-03          |
+| uid/gid 1000        | `getent passwd 1000`                                         | PF-04          |
+| Ports 80/443 free   | `ss -tlnp sport = :80`                                       | PF-05          |
+| DNS resolves        | `dig +short <domain>`                                        | PF-06          |
+| Disk ≥ 20 GiB       | `df -h /srv`                                                 | PF-07          |
+| AppArmor            | `cat /sys/module/apparmor/parameters/enabled`                | PF-08          |
+| NTP synchronised    | `timedatectl show --property=NTPSynchronized`                | PF-10          |
 
-## secrets
+Details: `deploy/RUNBOOK.md`.
 
-安装器自动生成 contract 标记的 required+sensitive 键（POSTGRES_PASSWORD、
-BETTER_AUTH_SECRET 等），写入 `.env` 托管块（0600）。密钥值永不出现在
-answers.json、事件流、回执或支持包中——仅记录名称 + sha256 前缀。
+## Secrets
 
-已有 secrets？在 `.env` 托管块内填入非空值即可——安装器保留已有值不覆盖。
+The installer generates the contract's required + sensitive keys
+(`POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, …) and writes them into a managed
+`.env` block (mode 0600). Secret values never appear in `answers.json`, the
+event stream, receipts or support bundles — only names and sha256 prefixes are
+recorded.
+
+Already have secrets? Fill the non-empty value into the managed `.env` block;
+the installer keeps existing values and never overwrites them.
 
 ## SMTP
 
-先跳过（默认）：邮件功能延后，管理界面可随时补配。
-已有外部 SMTP：`external.smtp.mode=external` + 主机/端口/密钥名。
-自部署 SMTP：`components` 勾选 `smtpd`（额外组件，启用前请确认）。
+Skip it first (default): mail is deferred and can be configured later in the
+admin UI at any time.
 
-## 升级
+- Existing external SMTP: `external.smtp.mode=external` plus host, port and the
+  secret name.
+- Self-hosted SMTP: tick `smtpd` under `components` (an extra component; confirm
+  before enabling it).
+
+## Upgrade
 
 ```bash
 sudo web-lair-installer upgrade --to <tag|digest> --schema-current X --schema-target Y \
-  --answers answers.json --app-dir /srv/web-lair --data-dir /srv/web-lair
+  --answers answers.json --app-dir /srv/web-lair/app --data-dir /srv/web-lair
 ```
 
-前置：restic 最近快照非空（备份门禁）。
+Precondition: the latest restic snapshot is non-empty (backup gate).
 
-## 卸载
+## Uninstall
 
 ```bash
 sudo web-lair-installer uninstall --confirm --data-dir /srv/web-lair
-# 默认保留 PG 卷 / DATA_DIR / 备份；仅删容器 + 安装器 state
+# By default the PG volume / DATA_DIR / backups are kept; only the containers and
+# the installer state are removed.
 ```
 
-## 错误码
+## Exit codes
 
-| 码 | 含义 | 常见原因 |
-|---|---|---|
-| 0 | ok | |
-| 1 | unexpected | panic/未分类错误 |
-| 2 | 配置 | 参数/文件缺失或格式错 |
-| 3 | 冲突 | planHash 不匹配 / 端口占用 / 已有安装冲突 |
-| 4 | 探针失败 | 宿主体检必需项不通过 |
-| 5 | 执行失败 | compose up / 迁移 / 拉取失败（含中止后） |
-| 6 | 验证失败 | install verify 必需项不通过 |
-| 7 | 锁冲突 | 另一个安装/操作正在运行 |
+| Code | Meaning           | Common cause                                                     |
+| ---- | ----------------- | ---------------------------------------------------------------- |
+| 0    | ok                |                                                                  |
+| 1    | unexpected        | panic / unclassified error                                       |
+| 2    | configuration     | missing or malformed argument / file                             |
+| 3    | conflict          | planHash mismatch / port in use / an existing install conflicts  |
+| 4    | probe failure     | a required host preflight item did not pass                      |
+| 5    | execution failure | compose up / migration / pull failed (including after an abort)  |
+| 6    | verification      | a required install-verify item did not pass                      |
+| 7    | lock conflict     | another install or operation is running                          |
 
-详细错误码 `WL-<area>-<n>` 见 `deploy/RUNBOOK.md`。
+Detailed `WL-<area>-<n>` codes: `deploy/RUNBOOK.md` §9.

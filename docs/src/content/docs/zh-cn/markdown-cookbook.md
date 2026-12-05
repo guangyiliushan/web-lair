@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: product-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-05
 reviewTriggers:
   - markdown
   - editor
@@ -21,11 +21,8 @@ related:
   - first-post
   - content-model
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: product-team
 ---
 
 本页提供常用写作结构。先使用这些基础写法，再逐步使用扩展语法。
@@ -80,6 +77,17 @@ pnpm --version
 ```
 
 图片必须提供替代文本；重要信息不能只出现在图片里。
+
+### 环绕图片
+
+独立成段的图片可以浮动在后续文字旁边：
+
+```markdown
+![替代文本](image.png) {layout=float-right width=33%}
+```
+
+`layout` 取 `float-left` 或 `float-right`；`width` 取 `25%`、`33%`、`50%`、
+`66%`、`75%` 之一，默认 `33%`。窄屏下图片回落为整宽块级显示；链接图片、行内图片以及列表项或引用块内的图片不支持环绕。
 
 ## 扩展语法
 

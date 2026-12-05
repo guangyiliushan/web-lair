@@ -18,6 +18,10 @@
 		portalProps,
 		children,
 		preventScroll = true,
+		// Keep the (clamped) list off the viewport edge. The clamp above reads
+		// the same boundary, so a larger padding here means the `max-h` and the
+		// placement agree instead of the list hanging 20px past the top.
+		collisionPadding = 8,
 		...restProps
 	}: WithoutChild<SelectPrimitive.ContentProps> & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof SelectPortal>>;
@@ -29,18 +33,25 @@
 		bind:ref
 		{sideOffset}
 		{preventScroll}
+		{collisionPadding}
 		data-slot="select-content"
 		class={cn(
-			'relative isolate z-50 min-w-36 overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+			'relative isolate z-50 max-h-(--bits-select-content-available-height) min-w-36 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
 			className
 		)}
 		{...restProps}
 	>
 		<SelectScrollUpButton />
+		<!-- `flex-none!` beats bits-ui's inline `flex: 1 1 0%`, so the viewport
+		     sizes to its items and the clamped listbox above is the only scroll
+		     container. That is deliberate: a scrollable `role="presentation"`
+		     wrapper trips axe's `scrollable-region-focusable`, and making it
+		     focusable instead turns it into an illegal listbox child
+		     (`aria-required-children`). Keyboard navigation is unaffected —
+		     bits-ui scrolls the highlighted row with `scrollIntoView`, which
+		     walks up to whichever ancestor scrolls. -->
 		<SelectPrimitive.Viewport
-			class={cn(
-				'h-(--bits-select-anchor-height) w-full min-w-(--bits-select-anchor-width) scroll-my-1'
-			)}
+			class={cn('w-full min-w-(--bits-select-anchor-width) flex-none! scroll-my-1 p-1')}
 		>
 			{@render children?.()}
 		</SelectPrimitive.Viewport>

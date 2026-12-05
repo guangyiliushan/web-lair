@@ -20,6 +20,8 @@ const { dbMock, state, service } = vi.hoisted(() => {
 		setNoteAllowComment: vi.fn(),
 		setNoteEmotions: vi.fn(),
 		setNotePassword: vi.fn(),
+		setNoteLicense: vi.fn(async () => true),
+		recordActivity: vi.fn(),
 		isNotePlaceholderSlug: vi.fn((slug: string) => slug.startsWith('draft-')),
 		createNoteTranslationDraft: vi.fn(),
 		requireAdminRole: vi.fn(),
@@ -48,6 +50,7 @@ const { dbMock, state, service } = vi.hoisted(() => {
 });
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
+vi.mock('$lib/server/audit', () => ({ recordActivity: service.recordActivity }));
 vi.mock('$lib/server/authz', () => ({ requireAdminRole: service.requireAdminRole }));
 vi.mock('$lib/server/services/note-drafts', () => ({
 	saveNoteDraftWork: service.saveNoteDraftWork,
@@ -84,6 +87,9 @@ vi.mock('$lib/server/services/translation-error-messages', () => ({
 }));
 vi.mock('$lib/server/services/ai-readiness', () => ({
 	aiReadiness: service.computeReadiness
+}));
+vi.mock('$lib/server/services/content-license', () => ({
+	setNoteLicense: service.setNoteLicense
 }));
 vi.mock('$lib/server/ai/budget', () => ({ readBudgetState: service.readBudgetState }));
 vi.mock('$lib/server/db/ai', () => ({ aiProviders: {} }));
@@ -381,6 +387,32 @@ describe('notes editor · row-level settings', () => {
 			message: '密码过长'
 		});
 		expect((await run('password', { id: NOTE_ID, password: 'x'.repeat(201) })).status).toBe(400);
+	});
+
+	it('license maps inherit / off / concrete values through the meta action', async () => {
+		expect((await run('license', { id: NOTE_ID, licenseMode: 'inherit' })).status).toBe(200);
+		expect(service.setNoteLicense).toHaveBeenLastCalledWith(NOTE_ID, null);
+
+		expect((await run('license', { id: NOTE_ID, licenseMode: 'off' })).status).toBe(200);
+		expect(service.setNoteLicense).toHaveBeenLastCalledWith(NOTE_ID, { kind: 'none' });
+
+		const concrete = await run('license', { id: NOTE_ID, licenseMode: 'spdx:MIT' });
+		expect(concrete.data).toMatchObject({ licenseSaved: true });
+		expect(service.setNoteLicense).toHaveBeenLastCalledWith(NOTE_ID, { kind: 'spdx', id: 'MIT' });
+		expect(service.recordActivity).toHaveBeenCalledWith(
+			dbMock,
+			expect.objectContaining({
+				event: 'note.license_update',
+				refType: 'note',
+				refId: NOTE_ID,
+				payload: { override: { kind: 'spdx', id: 'MIT' } },
+				deliver: false
+			})
+		);
+
+		expect((await run('license', { id: NOTE_ID, licenseMode: 'cc:not-a-license' })).status).toBe(
+			400
+		);
 	});
 
 	it('maps a graded write-side constraint failure (invalid) to 400 with errors', async () => {

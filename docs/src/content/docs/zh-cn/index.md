@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: docs-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - documentation-structure
 translation:
@@ -21,11 +21,8 @@ related:
   - first-post
   - production-deployment
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: docs-team
 ---
 
 Web Lair 文档按你要解决的问题分流。先选择身份，再进入对应任务；不需要先读完所有概念。
@@ -52,4 +49,4 @@ AI 代理应从 [AI 可读性](./ai-readability.md)开始，优先使用每语�
 
 ## 阅读约定
 
-每页描述一个主要任务。相关页面只链接，不复述。命令、默认值和配置以契约快照为准。
+每页描述一个主要任务。相关页面只链接，不复述。命令必须存在于项目的命令清单中（已移除的命令会被 CI 拒绝）；配置表由契约快照生成。

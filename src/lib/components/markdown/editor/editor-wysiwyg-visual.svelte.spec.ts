@@ -221,6 +221,28 @@ describe('editor WYSIWYG visual (v0.3 syntax set)', () => {
 		expect(text).not.toContain('<tag>');
 	});
 
+	it('renders a float-layout image as a direct block child with the wrap width', async () => {
+		await page.viewport(1280, 800);
+		const doc = [
+			'开头',
+			'',
+			"![示意图](data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='320'%20height='120'%3E%3Crect%20width='100%25'%20height='100%25'%20fill='%236c7bd4'/%3E%3C/svg%3E) {layout=float-right width=33%}",
+			'',
+			'后续段落'
+		].join('\n');
+		await render(ToolbarTestHost, { initialMarkdown: doc, placeholder: '输入正文...' });
+		await expect
+			.poll(() => document.querySelector('.rich-editor-image[data-layout="float-right"]') !== null)
+			.toBe(true);
+		const figure = document.querySelector(
+			'.rich-editor-image[data-layout="float-right"]'
+		) as HTMLElement;
+		expect(figure.parentElement?.getAttribute('data-lexical-editor')).toBe('true');
+		expect(figure.dataset.width).toBe('33%');
+		expect(getComputedStyle(figure).float).toBe('right');
+		expect(figure.querySelector('img')?.getAttribute('width')).toBeNull();
+	});
+
 	for (const { w, h, label } of SHOT_MATRIX) {
 		it(`renders the full syntax document at ${w}x${h} (${label})`, async () => {
 			await page.viewport(w, h);

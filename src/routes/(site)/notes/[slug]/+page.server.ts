@@ -19,6 +19,7 @@ import {
 	readCommentAnchorDraft
 } from '$lib/server/services/comments-actions';
 import { renderDiscussion } from '$lib/server/services/comment-render';
+import { effectiveLicense, loadSiteLicenseSettings } from '$lib/server/services/content-license';
 import {
 	findVisibleNote,
 	getNoteBody,
@@ -164,8 +165,11 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 	const user = locals.user;
 	const emailVerified = Boolean(user?.emailVerified);
 	const open = !note.locked || unlocked;
-	const commentsEnabled = await getOption('comments.enabled');
-	const privacy = await getOption('comments.privacy');
+	const [commentsEnabled, privacy, licenseSettings] = await Promise.all([
+		getOption('comments.enabled'),
+		getOption('comments.privacy'),
+		loadSiteLicenseSettings()
+	]);
 	const showCountry = privacy.enabled && privacy.collectCountry && privacy.showCountry;
 	const commentsOpen = commentsEnabled && note.allowComment && open;
 	const canComment = Boolean(user) && emailVerified && commentsOpen;
@@ -196,6 +200,10 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 	const cover = note.locked ? (unlockedMeta?.coverImage ?? null) : note.coverImage;
 	const coverAlt = note.locked ? (unlockedMeta?.coverAlt ?? null) : note.coverAlt;
 	const heroImage = cover && cover !== firstImageFromMarkdown(body) ? cover : null;
+	// Site default + this row's override. A translation with no explicit
+	// override inherits the group source's override before falling back to the
+	// site default. The page renders the result in the footer or header meta row.
+	const license = effectiveLicense(licenseSettings, note.license ?? note.sourceLicense);
 
 	return {
 		seo: {
@@ -204,6 +212,8 @@ export const load: PageServerLoad = async ({ cookies, locals, params, url }) => 
 			image: heroImage,
 			imageAlt: heroImage ? coverAlt : null
 		},
+		license,
+		licensePlacement: licenseSettings.placement,
 		note: {
 			id: note.id,
 			slug: note.slug,

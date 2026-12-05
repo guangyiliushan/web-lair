@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - database
   - storage
@@ -24,11 +24,8 @@ related:
   - environment-and-secrets
   - upgrade
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - deployment
-  reviewedBy: platform-team
 ---
 
 Create verifiable backups and prove restoration works in a drill.
@@ -61,8 +58,13 @@ Create verifiable backups and prove restoration works in a drill.
 
 ### Manual backup
 
+The manual run is the fallback for a broken schedule. Backrest owns the schedule, so stop it first — two writers on one repository only fight over its lock — and load the backup credentials on the privileged side:
+
 ```bash
-APP_DIR=/srv/web-lair/app BACKUP_DIR=/srv/web-lair/backup bash deploy/backup/backup.sh
+cd /srv/web-lair/app
+deploy/compose-prod.sh stop backrest
+sudo bash -c 'set -a; . /srv/web-lair/app/deploy/backup.env; set +a; exec ./deploy/backup/backup.sh'
+deploy/compose-prod.sh start backrest
 ```
 
 Adjust paths for your host. Do not copy a running PostgreSQL data directory instead of a logical dump.
@@ -79,6 +81,8 @@ Adjust paths for your host. Do not copy a running PostgreSQL data directory inst
 8. Start the app.
 9. Compare users, posts, media, and recent content.
 10. Record duration, errors, and manual steps.
+
+`deploy/restore-drill.sh` automates the restore and the comparison into a scratch directory; the runbook has the exact invocation.
 
 ## Verification
 

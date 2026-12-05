@@ -7,10 +7,10 @@ audience:
   - developer
 status: published
 priority: P0
-owner: docs-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - documentation-structure
   - release
@@ -22,11 +22,8 @@ related:
   - configuration-reference
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: docs-team
 ---
 
 Web Lair public documentation gives AI agents stable entry points. Use the generated indexes instead of guessing paths.
@@ -36,8 +33,8 @@ Web Lair public documentation gives AI agents stable entry points. Use the gener
 Build output includes:
 
 ```text
-/docs/{locale}/llms.txt
-/docs/{locale}/{pageId}.md
+/{locale}/llms.txt
+/{locale}/{pageId}.md
 ```
 
 The first launch languages are `zh-CN` and `en`.

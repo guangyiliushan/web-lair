@@ -6,6 +6,7 @@ import { db } from '$lib/server/db';
 import { requireAdminRole } from '$lib/server/authz';
 import { recordActivity } from '$lib/server/audit';
 import { getOption, setOption } from '$lib/server/config/options-registry';
+import { readSiteLicenseForm, type LicensePlacement } from '$lib/utils/content-license';
 import { isGeoipConfigured } from '$lib/server/security/geoip';
 import { settingAccess, assertSettingWrite } from '$lib/server/settings/tiers';
 
@@ -26,7 +27,8 @@ export const load: PageServerLoad = async (event) => {
 		notesGate,
 		friendsApply,
 		friendsChecks,
-		friendsPolicy
+		friendsPolicy,
+		licenseSettings
 	] = await Promise.all([
 		getOption('comments.enabled'),
 		getOption('comments.privacy'),
@@ -37,7 +39,8 @@ export const load: PageServerLoad = async (event) => {
 		getOption('notes.gate'),
 		getOption('friends.apply'),
 		getOption('friends.checks'),
-		getOption('friends.policy')
+		getOption('friends.policy'),
+		getOption('content.license')
 	]);
 	const role = event.locals.admin?.role;
 	return {
@@ -49,12 +52,14 @@ export const load: PageServerLoad = async (event) => {
 		presence: { enabled: presenceEnabled, readerView, readerDots },
 		notesGate,
 		friends: { apply: friendsApply, checks: friendsChecks, policy: friendsPolicy },
+		license: licenseSettings,
 		editable: {
 			comments: settingAccess(role, 'content', 'comments.enabled').editable,
 			privacy: settingAccess(role, 'content', 'comments.privacy').editable,
 			friends: settingAccess(role, 'content', 'friends.apply').editable,
 			presence: settingAccess(role, 'content', 'presence.enabled').editable,
-			notes: settingAccess(role, 'content', 'notes.gate').editable
+			notes: settingAccess(role, 'content', 'notes.gate').editable,
+			license: settingAccess(role, 'content', 'content.license').editable
 		}
 	};
 };
@@ -82,6 +87,29 @@ export const actions: Actions = {
 			deliver: false
 		});
 		return { message: m.admin_settings_content_flash_comments_saved() };
+	},
+
+	/** Site-wide default license + where it renders. */
+	saveLicense: async ({ locals, request }) => {
+		await requireAdminRole();
+		assertSettingWrite(locals.admin?.role, 'content', 'content.license');
+		const form = await request.formData();
+		const parsed = readSiteLicenseForm((name) => form.get(name)?.toString() ?? null);
+		if (!parsed.ok) return fail(400, { message: m.admin_license_invalid() });
+		const placement: LicensePlacement =
+			form.get('placement')?.toString() === 'meta' ? 'meta' : 'footer';
+		await setOption('content.license', { license: parsed.license, placement });
+		await recordActivity(db, {
+			event: 'content.license_update',
+			actorId: locals.user?.id ?? null,
+			payload: {
+				fields: ['license', 'placement'],
+				kind: parsed.license?.kind ?? 'none',
+				placement
+			},
+			deliver: false
+		});
+		return { message: m.admin_settings_content_license_flash_saved() };
 	},
 
 	/** Request-time IP policy for comments; owner-only. */

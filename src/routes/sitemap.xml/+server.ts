@@ -6,6 +6,7 @@ import { notes, posts, topics } from '$lib/server/db/content';
 import { buildSitemap, type SitemapUrl } from '$lib/server/feeds';
 import { conditionalResponse } from '$lib/server/feeds/cache';
 import { getPublicOrigin } from '$lib/server/origin';
+import { getOption } from '$lib/server/config/options-registry';
 import { feedableNoteCondition } from '$lib/server/services/note-visibility';
 import { contentLocales, listSitemapPages } from '$lib/server/services/pages';
 import { visiblePostCondition } from '$lib/server/services/post-visibility';
@@ -139,6 +140,35 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			});
 		}
 		if (latest === null || row.updatedAt > latest) latest = row.updatedAt;
+	}
+
+	// Legal routes share the owner's switch. One `<loc>` per locale with the
+	// same-path alternate set, mirroring the pages handled above.
+	const legal = await getOption('site.legal');
+	const legalUpdated = legal.updatedAt ? new Date(legal.updatedAt) : null;
+	const legalLastmod =
+		legalUpdated && !Number.isNaN(legalUpdated.getTime()) ? legalUpdated.toISOString() : undefined;
+	for (const [path, enabled] of [
+		['/privacy', legal.links.privacy.enabled],
+		['/terms', legal.links.terms.enabled],
+		['/cookies', legal.links.cookies.enabled],
+		['/imprint', legal.links.imprint.enabled]
+	] as const) {
+		if (!enabled) continue;
+		const alternates = localeOrder.map((lang) => ({
+			hreflang: lang,
+			href: `${origin}${localizeHref(path, { locale: lang as (typeof locales)[number] })}`
+		}));
+		for (const lang of localeOrder) {
+			urls.push({
+				loc: `${origin}${localizeHref(path, { locale: lang as (typeof locales)[number] })}`,
+				lastmod: legalLastmod,
+				alternates
+			});
+		}
+	}
+	if (legalUpdated && !Number.isNaN(legalUpdated.getTime())) {
+		if (latest === null || legalUpdated > latest) latest = legalUpdated;
 	}
 
 	const body = buildSitemap({ urls });

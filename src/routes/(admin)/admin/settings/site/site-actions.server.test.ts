@@ -65,7 +65,7 @@ import { actions } from './+page.server';
 type ActionResult = { status?: number; data?: { message?: string; error?: boolean; op?: string } };
 
 async function run(
-	action: 'saveInfo' | 'saveIcon' | 'saveTimezone' | 'saveLanguages',
+	action: 'saveInfo' | 'saveIcon' | 'saveTimezone' | 'saveLanguages' | 'saveLegal',
 	fields: Record<string, string | string[]>,
 	role: 'owner' | 'admin' | null = 'owner'
 ): Promise<ActionResult> {
@@ -81,6 +81,70 @@ async function run(
 		locals: { admin: role ? { role } : undefined, user: { id: 'owner-1' } }
 	} as never)) as ActionResult;
 }
+
+const LEGAL_FIELDS: Record<string, string | string[]> = {
+	enabled: 'on',
+	preset: 'global',
+	legalName: 'Example GmbH',
+	displayName: 'Example',
+	address: 'Example Street 1\n10115 Berlin',
+	country: 'DE',
+	email: 'legal@example.com',
+	phone: '+49 30 1234',
+	website: 'https://example.com',
+	lang: 'de-DE',
+	registerCourt: 'Berlin',
+	registerNumber: 'HRB 12345',
+	vatId: 'DE123456789',
+	supervisoryAuthority: '',
+	responsiblePerson: 'Jane Doe',
+	copyrightEnabled: 'on',
+	copyrightHolder: 'operator',
+	customHolder: '',
+	yearMode: 'range',
+	startYear: '2020',
+	customYear: '',
+	licenseMode: 'site',
+	customLicenseName: '',
+	customLicenseUrl: '',
+	showPoweredBy: 'on',
+	poweredByName: 'my-lair',
+	poweredByUrl: 'https://example.com/my-lair',
+	copyrightNotice: '',
+	termsEnabled: 'on',
+	termsHref: '/terms',
+	privacyEnabled: 'on',
+	privacyHref: '/privacy',
+	cookiesEnabled: 'on',
+	cookiesHref: '/cookies',
+	imprintEnabled: 'on',
+	imprintHref: '/imprint',
+	linksPlacement: 'column',
+	noticesPlacement: 'bottom',
+	customLinks: JSON.stringify([
+		{
+			id: 'security',
+			label: 'Security',
+			href: '/security',
+			external: false,
+			enabled: true,
+			order: 0
+		}
+	]),
+	notices: JSON.stringify([
+		{
+			id: 'icp',
+			kind: 'icp',
+			label: '',
+			value: '京ICP备12345678号-1',
+			href: 'https://beian.miit.gov.cn/',
+			external: true,
+			enabled: true,
+			order: 0,
+			showLabel: false
+		}
+	])
+};
 
 describe('Site actions', () => {
 	beforeEach(() => {
@@ -285,6 +349,64 @@ describe('Site actions', () => {
 		expect(duplicate.data?.message).toContain('只能启用一次');
 
 		expect(writes).toHaveLength(0);
+	});
+
+	it('saves the legal profile, its dynamic rows and the freshness stamp', async () => {
+		const result = await run('saveLegal', LEGAL_FIELDS);
+
+		expect(result.data?.error).toBeUndefined();
+		expect(writes).toHaveLength(1);
+		expect(writes[0].key).toBe('site.legal');
+		const value = writes[0].value as Record<string, unknown>;
+		expect(value.operator).toMatchObject({
+			legalName: 'Example GmbH',
+			addressLines: ['Example Street 1', '10115 Berlin'],
+			country: 'DE',
+			email: 'legal@example.com',
+			lang: 'de-DE'
+		});
+		expect(value.copyright).toMatchObject({
+			yearMode: 'range',
+			startYear: 2020,
+			licenseMode: 'site',
+			poweredByName: 'my-lair',
+			poweredByUrl: 'https://example.com/my-lair'
+		});
+		expect(value.customLinks).toHaveLength(1);
+		expect(value.notices).toHaveLength(1);
+		expect(value.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+		expect(auditCalls[0].input).toMatchObject({
+			event: 'site.update',
+			payload: { fields: ['legal'] }
+		});
+	});
+
+	it('rejects an enabled notice without a value before any write', async () => {
+		const result = await run('saveLegal', {
+			...LEGAL_FIELDS,
+			notices: JSON.stringify([
+				{
+					id: 'icp',
+					kind: 'icp',
+					label: '',
+					value: '',
+					href: 'https://beian.miit.gov.cn/',
+					external: true,
+					enabled: true,
+					order: 0,
+					showLabel: false
+				}
+			])
+		});
+		expect(result.status).toBe(400);
+		expect(writes).toHaveLength(0);
+		expect(auditCalls).toHaveLength(0);
+	});
+
+	it('is owner-only: an admin session cannot save the legal profile', async () => {
+		await expect(run('saveLegal', LEGAL_FIELDS, 'admin')).rejects.toMatchObject({ status: 403 });
+		expect(writes).toHaveLength(0);
+		expect(auditCalls).toHaveLength(0);
 	});
 
 	it('is owner-only: an admin session is refused before parsing the form', async () => {

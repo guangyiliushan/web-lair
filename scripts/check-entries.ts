@@ -7,8 +7,10 @@
  *      extensionless relative import;
  *   3. deploy hooks only reference existing runtime=node entries;
  *   4. package.json scripts keep only official/third-party passthroughs + `ops`;
- *   5. removed aliases leave no residue in docs or sources;
- *   6. docs no longer call `node scripts/...` directly (it must go through lair);
+ *   5. removed aliases leave no residue in docs or sources (the walk covers the
+ *      app, `deploy/`, `docs/` and `installer/`);
+ *   6. every document under `deploy/` calls commands through `node bin/lair`,
+ *      never `node scripts/...` directly;
  *   7. the runtime image's `COPY --from=build /app/src/...` lines cover every
  *      runtime=node closure (static + literal dynamic + `#jobs-sdk`) and the
  *      builtin job modules.
@@ -338,7 +340,12 @@ const SKIP_DIRS = new Set([
 	'storybook-static',
 	'test-results',
 	'.vite',
-	'coverage'
+	'coverage',
+	'dist',
+	'.astro',
+	'docs-quality',
+	'.gocache',
+	'.gomodcache'
 ]);
 const SCAN_EXTS = new Set([
 	'.ts',
@@ -396,7 +403,7 @@ function scanFile(file: string): void {
 		if (/pnpm\s+$/.test(before)) continue; // already reported above
 		v(`${rel}:${lineOf(text, idx)}`, `stale command name '${m[1]}' — use 'lair <group> <cmd>'`);
 	}
-	if (rel === 'deploy/RUNBOOK.md') {
+	if (rel.startsWith('deploy/') && rel.endsWith('.md')) {
 		// `node jobs/drain.ts` is deliberately allowed: it mirrors the systemd
 		// ExecStart line, which stays on the direct path.
 		for (const m of text.matchAll(/\bnode\s+(?:\.\/)?scripts\/[\w./-]+\.ts/g)) {
@@ -429,7 +436,19 @@ for (const f of SCAN_FILES) {
 	const full = path.join(ROOT, f);
 	if (existsSync(full)) scanFile(full);
 }
-for (const dir of ['src', 'scripts', 'e2e', 'messages', 'deploy', '.github', 'jobs']) {
+// `docs/` and `installer/` carry operator-facing command lines too; without
+// them a removed alias (e.g. `pnpm jobs:dev`) can live on in the public docs.
+for (const dir of [
+	'src',
+	'scripts',
+	'e2e',
+	'messages',
+	'deploy',
+	'.github',
+	'jobs',
+	'docs',
+	'installer'
+]) {
 	const full = path.join(ROOT, dir);
 	if (existsSync(full)) walk(full);
 }

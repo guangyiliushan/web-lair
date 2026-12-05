@@ -1,5 +1,10 @@
 <script lang="ts">
+	import { SeoHead } from '$lib/components/seo';
+	import OperatorDetails from '$lib/components/legal/operator-details.svelte';
 	import { m } from '$lib/paraglide/messages';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	/**
 	 * The public privacy notice. Every claim mirrors the code:
@@ -19,15 +24,25 @@
 	];
 </script>
 
-<svelte:head>
-	<title>{m.privacy_title()}</title>
-	<meta name="description" content={m.privacy_intro()} />
-</svelte:head>
+<SeoHead title={m.privacy_title()} description={m.privacy_intro()} path="/privacy" />
 
 <article class="mx-auto max-w-3xl px-4 pt-6 pb-16">
 	<h1 class="text-2xl font-semibold tracking-tight">{m.privacy_title()}</h1>
 	<p class="mt-4 text-sm leading-relaxed text-muted-foreground">{m.privacy_intro()}</p>
 	<p class="mt-2 text-xs text-muted-foreground">{m.privacy_updated()}</p>
+
+	<section class="mt-8">
+		<h2 class="text-base font-medium">{m.legal_privacy_controller_title()}</h2>
+		<p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+			{m.legal_privacy_controller_intro()}
+		</p>
+		<div class="mt-3">
+			<OperatorDetails
+				operator={data.operator}
+				emptyMessage={m.legal_privacy_controller_missing()}
+			/>
+		</div>
+	</section>
 
 	<div class="mt-10 flex flex-col gap-8">
 		{#each sections as section, index (index)}

@@ -4,11 +4,11 @@
       "node": { "requirement": ">=24.0.0", "source": "package.json#engines.node" },
       "packageManager": { "requirement": "pnpm@12.16.1", "source": "package.json#packageManager" },
       "database": { "requirement": "PostgreSQL", "source": "compose.yaml" },
-      "backgroundJobs": { "requirement": "job drain worker", "source": "package.json#scripts.jobs:dev" }
+      "backgroundJobs": { "requirement": "job drain worker (pnpm ops jobs dev in development, a systemd timer in production)", "source": "package.json#scripts.ops" }
     },
     "deployment": {
       "productionEntry": { "value": "deploy/compose-prod.sh", "description": "Production Compose wrapper" },
-      "productionFiles": { "value": ["compose.yaml", "compose.prod.yaml"], "description": "Base production Compose files" },
+      "productionFiles": { "value": ["compose.yaml", "compose.prod.yaml", "deploy/monitoring/compose.monitoring.yaml", "deploy/monitoring/compose.sentinel.yaml"], "description": "Production Compose files, in the order the wrapper loads them" },
       "backupEntry": { "value": "deploy/backup/backup.sh", "description": "Backup and dump entry point" }
     },
     "configuration": {

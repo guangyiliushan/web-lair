@@ -15,6 +15,8 @@ vi.mock('$lib/server/config/options-registry', () => ({
 		if (key === 'site.default_lang') return 'en';
 		if (key === 'site.timezone') return 'UTC';
 		if (key === 'site.icon') return { url: '', version: 0 };
+		if (key === 'site.legal') return { enabled: true, preset: 'global' };
+		if (key === 'content.license') return { license: null, placement: 'footer' };
 		throw new Error(`unexpected option ${key}`);
 	}),
 	setOption: vi.fn(),

@@ -21,15 +21,26 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Collapsible from '$lib/components/ui/collapsible';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import * as Popover from '$lib/components/ui/popover';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import * as Alert from '$lib/components/ui/alert';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import LicenseFields from '$lib/components/admin/license-fields.svelte';
+	import RelatedPostsPicker from '$lib/components/admin/related-posts-picker.svelte';
+	import SettingsField from '$lib/components/admin/settings-field.svelte';
+	import SettingsFieldGrid from '$lib/components/admin/settings-field-grid.svelte';
 	import TranslationDrawer, {
 		type DrawerAction
 	} from '$lib/components/admin/translation-drawer.svelte';
 	import { drawerStateFor } from '$lib/utils/translation-drawer-state';
+	import {
+		licenseForMode,
+		licenseName,
+		licenseOverrideFormMode,
+		type LicenseFormMode
+	} from '$lib/utils/content-license';
 	import {
 		buildLangCells,
 		chipDotClass as chipDotClassFor,
@@ -39,9 +50,6 @@
 	import { formatDateTime } from '$lib/utils/i18n';
 	import { editorPayload } from '$lib/utils/editor-payload';
 	import { normalizeSlug } from '$lib/utils/slug';
-	import IconCategory from '@tabler/icons-svelte-runes/icons/category';
-	import IconTag from '@tabler/icons-svelte-runes/icons/tag';
-	import IconFileDescription from '@tabler/icons-svelte-runes/icons/file-description';
 	import IconPencil from '@tabler/icons-svelte-runes/icons/pencil';
 	import IconX from '@tabler/icons-svelte-runes/icons/x';
 	import IconTrash from '@tabler/icons-svelte-runes/icons/trash';
@@ -50,7 +58,6 @@
 	import IconDots from '@tabler/icons-svelte-runes/icons/dots';
 	import IconChevronDown from '@tabler/icons-svelte-runes/icons/chevron-down';
 	import IconChevronUp from '@tabler/icons-svelte-runes/icons/chevron-up';
-	import IconInfoCircle from '@tabler/icons-svelte-runes/icons/info-circle';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -1150,7 +1157,14 @@
 	// `position`, and saving it never runs the draft's load again (that would
 	// replay the server copy over the unsaved working copy).
 	let relatedDraft = $state<string[] | null>(null);
+	/** Locally echoes the last successful save. `data.related` is deliberately
+	 *  not invalidated after the row action (that would replay the server copy
+	 *  over the unsaved working draft), so the draft cannot be its own baseline. */
+	let relatedSaved = $state<string[] | null>(null);
+	let relatedOpen = $state(false);
 	const relatedOrder = $derived(relatedDraft ?? data.related.map((row) => row.id));
+	const relatedBaseline = $derived(relatedSaved ?? data.related.map((row) => row.id));
+	const relatedDirty = $derived(relatedOrder.join() !== relatedBaseline.join());
 	const relatedUnselected = $derived(
 		data.relatedCandidates.filter((row) => !relatedOrder.includes(row.id))
 	);
@@ -1174,6 +1188,8 @@
 		if (id === relatedOwnerId) return;
 		relatedOwnerId = id;
 		relatedDraft = null;
+		relatedSaved = null;
+		relatedOpen = false;
 	});
 
 	function toggleRelated(id: string, checked: boolean) {
@@ -1199,31 +1215,47 @@
 	function relatedResult() {
 		return async ({ result }: FormResultInput) => {
 			await applyAction(result);
+			if (result.type === 'failure') return;
+			relatedSaved = relatedOrder;
+			relatedDraft = relatedOrder;
+			relatedOpen = false;
 		};
 	}
+
+	// ── License override (meta.license) ───────────────────────────────────
+	let licenseOpen = $state(false);
+	const licenseMode = $derived<LicenseFormMode>(
+		licenseOverrideFormMode(data.post?.license ?? null)
+	);
+	const licenseLabel = $derived(
+		licenseMode === 'inherit'
+			? m.admin_license_mode_inherit()
+			: licenseMode === 'off'
+				? m.admin_license_mode_off()
+				: licenseMode === 'reserved'
+					? m.content_license_reserved()
+					: licenseName(licenseForMode(licenseMode) ?? { kind: 'reserved' })
+	);
+
+	/** License saves are row-level; a reload refreshes the picker without
+	 * re-hydrating the draft (dataKey ignores the license column). */
+	const licenseHandler =
+		() =>
+		async ({ result }: FormResultInput) => {
+			if (result.type === 'failure') {
+				const d = (result.data ?? {}) as { licenseError?: string };
+				publishErrors = d.licenseError ? { form: d.licenseError } : {};
+				return;
+			}
+			publishErrors = {};
+			licenseOpen = false;
+			await invalidateAll();
+		};
 </script>
 
 <svelte:head>
 	<title>{title ? `${title} - Lair Admin` : `${m.admin_posts_new()} - Lair Admin`}</title>
 </svelte:head>
-
-{#snippet hintTip(text: string)}
-	<Tooltip.Root>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<button
-					type="button"
-					class="shrink-0 text-muted-foreground/70 transition-colors hover:text-foreground"
-					{...props}
-					aria-label={text}
-				>
-					<IconInfoCircle class="size-3" />
-				</button>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content class="max-w-64 text-xs">{text}</Tooltip.Content>
-	</Tooltip.Root>
-{/snippet}
 
 <div class="flex h-full min-h-0 min-w-0 flex-col">
 	<!-- ── A: language family + shared slug ───────────────────────────── -->
@@ -1430,16 +1462,17 @@
 					{#snippet child({ props })}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
+							class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
 							{...props}
 							aria-label={metaOpen
 								? m.admin_posts_edit_meta_collapse()
 								: m.admin_posts_edit_meta_expand()}
+							data-testid="post-settings-toggle"
 						>
 							{#if metaOpen}
-								<IconChevronUp class="size-3.5" />
+								<IconChevronUp class="size-3.5" aria-hidden="true" />
 							{:else}
-								<IconChevronDown class="size-3.5" />
+								<IconChevronDown class="size-3.5" aria-hidden="true" />
 							{/if}
 							<span class="truncate">
 								{metaOpen
@@ -1451,20 +1484,22 @@
 				</Collapsible.Trigger>
 
 				<Collapsible.Content>
-					<div class="px-3 pb-3">
-						<!-- Compact field grid: four controls share one row on lg, two on
-						     sm. Labels stay with their control; secondary hints move into
-						     tooltips so the panel stays as shallow as possible. -->
-						<div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-							<!-- Category -->
-							<Field.Field data-invalid={publishErrors.categoryId ? true : undefined}>
-								<Field.Label for="post-category" class="text-xs text-muted-foreground">
-									<IconCategory class="size-3.5" />
-									{m.nav_posts_categories()}
-								</Field.Label>
+					<div class="px-3 pb-2.5">
+						<!-- Settings grid: a fixed 6.5rem label column beside each control,
+						     so six controls fit three rows instead of six stacked blocks. -->
+						<SettingsFieldGrid label={m.admin_posts_edit_settings()}>
+							<SettingsField
+								label={m.nav_posts_categories()}
+								for="post-category"
+								error={publishErrors.categoryId}
+							>
 								<div class="flex items-center gap-1.5">
 									<Select.Root type="single" bind:value={categoryId as never}>
-										<Select.Trigger id="post-category" class="h-8 w-full">
+										<Select.Trigger
+											id="post-category"
+											class="h-7 w-full text-xs"
+											aria-invalid={publishErrors.categoryId ? true : undefined}
+										>
 											<span class="min-w-0 flex-1 truncate">
 												{categoryId
 													? (categoryOptions.find((c) => c.id === categoryId)?.name ??
@@ -1484,7 +1519,7 @@
 												<Button
 													type="button"
 													variant="outline"
-													size="icon"
+													size="icon-sm"
 													class="shrink-0"
 													{...props}
 													aria-label={categoryFormOpen
@@ -1508,43 +1543,32 @@
 										</Tooltip.Content>
 									</Tooltip.Root>
 								</div>
-								{#if publishErrors.categoryId}
-									<Field.Error class="text-xs">{publishErrors.categoryId}</Field.Error>
-								{/if}
-							</Field.Field>
+							</SettingsField>
 
-							<!-- Tags -->
-							<Field.Field>
-								<div class="flex items-center gap-1.5">
-									<Field.Label for="post-tags" class="text-xs text-muted-foreground">
-										<IconTag class="size-3.5" />
-										{m.admin_tags_nav()}
-									</Field.Label>
-									{@render hintTip(m.admin_posts_edit_tags_hint())}
-								</div>
+							<SettingsField
+								label={m.admin_tags_nav()}
+								for="post-tags"
+								hint={m.admin_posts_edit_tags_hint()}
+							>
 								<Input
 									id="post-tags"
-									class="h-8"
+									class="h-7 text-xs"
 									placeholder="svelte, typescript, tutorial"
 									bind:value={tags}
 								/>
-							</Field.Field>
+							</SettingsField>
 
-							<!-- AI provenance -->
-							<Field.Field>
-								<div class="flex items-center gap-1.5">
-									<Field.Label for="post-writing-origin" class="text-xs text-muted-foreground">
-										<IconSparkles class="size-3.5" />
-										{m.admin_posts_edit_ai_title()}
-									</Field.Label>
-									{@render hintTip(
-										isTranslation ? m.admin_posts_edit_ai_inherited() : m.admin_posts_edit_ai_desc()
-									)}
-								</div>
+							<SettingsField
+								label={m.admin_posts_edit_ai_title()}
+								for="post-writing-origin"
+								hint={isTranslation
+									? m.admin_posts_edit_ai_inherited()
+									: m.admin_posts_edit_ai_desc()}
+							>
 								<Select.Root type="single" bind:value={writingOrigin as never}>
 									<Select.Trigger
 										id="post-writing-origin"
-										class="h-8 w-full"
+										class="h-7 w-full text-xs"
 										disabled={isTranslation}
 									>
 										{writingOriginLabel}
@@ -1555,229 +1579,166 @@
 										{/each}
 									</Select.Content>
 								</Select.Root>
-							</Field.Field>
+							</SettingsField>
 
-							<!-- AI help -->
-							<Field.Field>
-								<div class="flex items-center gap-1.5">
-									<Field.Label for="post-ai-help" class="text-xs text-muted-foreground">
-										<IconSparkles class="size-3.5" />
-										{m.admin_posts_edit_ai_help()}
-									</Field.Label>
-									{@render hintTip(m.admin_posts_edit_ai_help_hint())}
-								</div>
+							<SettingsField
+								label={m.admin_posts_edit_ai_help()}
+								for="post-ai-help"
+								hint={m.admin_posts_edit_ai_help_hint()}
+							>
 								<Input
 									id="post-ai-help"
-									class="h-8"
+									class="h-7 text-xs"
 									placeholder="ideas, wording"
 									bind:value={aiHelp}
 									disabled={isTranslation || !aiHelpEnabled}
 								/>
-							</Field.Field>
-						</div>
+							</SettingsField>
 
-						<!-- Summary: language-specific copy, folds away with the settings.
-						     One auto-growing row keeps the panel shallow. -->
-						<Field.Field class="mt-3">
-							<Field.Label for="post-summary" class="text-xs text-muted-foreground">
-								<IconFileDescription class="size-3.5" />
-								{m.admin_posts_edit_summary_label()}
-							</Field.Label>
-							<div class="relative">
-								<Textarea
-									id="post-summary"
-									class="min-h-9 pr-9"
-									placeholder={m.admin_posts_edit_summary_placeholder()}
-									bind:value={summary}
-									rows={1}
-								/>
-								<Button
-									type="button"
-									size="icon-sm"
-									variant="ghost"
-									class="absolute top-1 right-1 text-muted-foreground hover:text-foreground"
-									disabled={!summaryReady || !postId || summaryBusy || isTranslation}
-									onclick={runGenerateSummary}
-									title={summaryTitle}
-									aria-label={m.admin_posts_edit_summary_generate()}
+							<!-- License: row-level meta.license, independent of the draft. -->
+							<SettingsField label={m.admin_license_mode()} for="post-license">
+								{#if postId}
+									<Popover.Root bind:open={licenseOpen}>
+										<Popover.Trigger>
+											{#snippet child({ props })}
+												<Button
+													id="post-license"
+													variant="outline"
+													class="h-7 w-full justify-between px-2 text-xs font-normal"
+													{...props}
+													aria-label={`${m.admin_license_mode()}: ${licenseLabel}`}
+													data-testid="post-license-trigger"
+												>
+													<span class="truncate">{licenseLabel}</span>
+													<IconChevronDown
+														class="size-3.5 shrink-0 text-muted-foreground"
+														aria-hidden="true"
+													/>
+												</Button>
+											{/snippet}
+										</Popover.Trigger>
+										<Popover.Content align="start" class="w-80 max-w-[calc(100vw-2rem)]">
+											<form
+												method="POST"
+												action="?/license"
+												use:enhance={licenseHandler}
+												class="flex flex-col gap-3"
+											>
+												<input type="hidden" name="id" value={postId} />
+												<LicenseFields mode={licenseMode} allowInherit />
+												<Button type="submit" variant="outline" size="sm" class="w-full">
+													{m.admin_license_save()}
+												</Button>
+											</form>
+										</Popover.Content>
+									</Popover.Root>
+								{:else}
+									<span class="text-[11px] text-muted-foreground">
+										{m.admin_license_save_first()}
+									</span>
+								{/if}
+							</SettingsField>
+
+							<!-- Related posts: its own form inside the popover, so saving it
+							     never touches the draft payload. -->
+							{#if postId}
+								<SettingsField
+									label={m.admin_posts_edit_related_title()}
+									hint={m.admin_posts_edit_related_desc()}
 								>
-									<IconSparkles class="size-3.5" />
-								</Button>
-							</div>
-							{#if summaryError}
-								<span role="alert" class="mt-1.5 text-xs text-destructive">{summaryError}</span>
+									<RelatedPostsPicker
+										{postId}
+										order={relatedOrder}
+										candidates={relatedUnselected}
+										byId={relatedById}
+										max={data.maxRelated}
+										dirty={relatedDirty}
+										status={{ saved: relatedForm?.relatedSaved, error: relatedForm?.relatedError }}
+										bind:open={relatedOpen}
+										submit={relatedResult}
+										onToggle={toggleRelated}
+										onMove={moveRelated}
+									/>
+								</SettingsField>
 							{/if}
-							{#if summaryCandidates.length > 0}
-								<div class="mt-2 flex flex-col gap-1.5">
-									{#each summaryCandidates.slice(0, 5) as candidate (candidate.id)}
-										<div class="rounded-md border border-border/70 bg-background/40 p-2">
-											<p class="line-clamp-2 text-xs text-muted-foreground">{candidate.summary}</p>
-											<div class="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-												<span>{candidate.lang}</span>
-												{#if candidate.model}<span class="truncate">{candidate.model}</span>{/if}
-												{#if candidate.adoptedAt}
-													<span class="text-emerald-600 dark:text-emerald-400">
-														{m.admin_posts_edit_summary_adopted_badge()}
-													</span>
-												{/if}
-												<div class="ml-auto flex items-center gap-1">
-													<Button
-														type="button"
-														size="sm"
-														variant="ghost"
-														class="h-6 px-1.5 text-[11px]"
-														disabled={summaryBusy || Boolean(candidate.adoptedAt)}
-														onclick={() => runAdoptSummary(candidate)}
-													>
-														{m.admin_posts_edit_summary_adopt()}
-													</Button>
-													{#if !candidate.adoptedAt}
+
+							<!-- Summary: language-specific copy. Spans the grid so the textarea
+							     keeps the row width; one auto-growing row keeps the panel shallow. -->
+							<SettingsField
+								label={m.admin_posts_edit_summary_label()}
+								for="post-summary"
+								class="sm:col-span-2 lg:col-span-3"
+							>
+								<div class="relative">
+									<Textarea
+										id="post-summary"
+										class="min-h-7 py-1 pr-9 text-xs"
+										placeholder={m.admin_posts_edit_summary_placeholder()}
+										bind:value={summary}
+										rows={1}
+									/>
+									<Button
+										type="button"
+										size="icon-xs"
+										variant="ghost"
+										class="absolute top-0.5 right-0.5 text-muted-foreground hover:text-foreground"
+										disabled={!summaryReady || !postId || summaryBusy || isTranslation}
+										onclick={runGenerateSummary}
+										title={summaryTitle}
+										aria-label={m.admin_posts_edit_summary_generate()}
+									>
+										<IconSparkles class="size-3.5" />
+									</Button>
+								</div>
+								{#if summaryError}
+									<span role="alert" class="mt-1.5 text-xs text-destructive">{summaryError}</span>
+								{/if}
+								{#if summaryCandidates.length > 0}
+									<div class="mt-2 flex flex-col gap-1.5">
+										{#each summaryCandidates.slice(0, 5) as candidate (candidate.id)}
+											<div class="rounded-md border border-border/70 bg-background/40 p-2">
+												<p class="line-clamp-2 text-xs text-muted-foreground">
+													{candidate.summary}
+												</p>
+												<div class="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+													<span>{candidate.lang}</span>
+													{#if candidate.model}<span class="truncate">{candidate.model}</span>{/if}
+													{#if candidate.adoptedAt}
+														<span class="text-emerald-600 dark:text-emerald-400">
+															{m.admin_posts_edit_summary_adopted_badge()}
+														</span>
+													{/if}
+													<div class="ml-auto flex items-center gap-1">
 														<Button
 															type="button"
 															size="sm"
 															variant="ghost"
-															class="h-6 px-1.5 text-[11px] text-destructive"
-															disabled={summaryBusy}
-															onclick={() => runDiscardSummary(candidate.id)}
+															class="h-6 px-1.5 text-[11px]"
+															disabled={summaryBusy || Boolean(candidate.adoptedAt)}
+															onclick={() => runAdoptSummary(candidate)}
 														>
-															<IconTrash class="size-3" />
+															{m.admin_posts_edit_summary_adopt()}
 														</Button>
-													{/if}
+														{#if !candidate.adoptedAt}
+															<Button
+																type="button"
+																size="sm"
+																variant="ghost"
+																class="h-6 px-1.5 text-[11px] text-destructive"
+																disabled={summaryBusy}
+																onclick={() => runDiscardSummary(candidate.id)}
+															>
+																<IconTrash class="size-3" />
+															</Button>
+														{/if}
+													</div>
 												</div>
 											</div>
-										</div>
-									{/each}
-								</div>
-							{/if}
-						</Field.Field>
-
-						<!-- Related posts: the author's ordered "read next" list. Its
-						     own form - saving it never touches the draft payload. -->
-						{#if postId}
-							<Field.Field class="mt-3">
-								<h3 class="text-xs font-medium text-muted-foreground">
-									{m.admin_posts_edit_related_title()}
-								</h3>
-								<p class="mt-1 text-xs text-muted-foreground">
-									{m.admin_posts_edit_related_desc()}
-								</p>
-								{#if data.relatedCandidates.length === 0}
-									<p class="mt-2 text-sm text-muted-foreground">
-										{m.admin_posts_edit_related_empty()}
-									</p>
-								{:else}
-									<form
-										method="POST"
-										action="?/related"
-										use:enhance={relatedResult}
-										class="mt-2"
-										data-testid="post-related-form"
-									>
-										<input type="hidden" name="id" value={postId} />
-										{#each relatedOrder as id (id)}
-											<input type="hidden" name="relatedId" value={id} />
 										{/each}
-
-										{#if relatedOrder.length > 0}
-											<ol class="flex flex-col gap-1" data-testid="post-related-selected">
-												{#each relatedOrder as id, index (id)}
-													{@const entry = relatedById[id]}
-													{#if entry}
-														<li
-															class="flex items-center gap-2 rounded-md border border-border/70 bg-background/40 px-2 py-1"
-														>
-															<span class="w-4 text-center text-[11px] text-muted-foreground">
-																{index + 1}
-															</span>
-															<span class="min-w-0 flex-1 truncate text-sm">{entry.title}</span>
-															<span class="shrink-0 text-[11px] text-muted-foreground">
-																{entry.lang} · {entry.status}
-															</span>
-															<Button
-																type="button"
-																size="icon-sm"
-																variant="ghost"
-																disabled={index === 0}
-																onclick={() => moveRelated(id, -1)}
-																aria-label={m.admin_posts_edit_related_up()}
-																title={m.admin_posts_edit_related_up()}
-															>
-																<IconChevronUp class="size-3.5" />
-															</Button>
-															<Button
-																type="button"
-																size="icon-sm"
-																variant="ghost"
-																disabled={index === relatedOrder.length - 1}
-																onclick={() => moveRelated(id, 1)}
-																aria-label={m.admin_posts_edit_related_down()}
-																title={m.admin_posts_edit_related_down()}
-															>
-																<IconChevronDown class="size-3.5" />
-															</Button>
-															<Button
-																type="button"
-																size="icon-sm"
-																variant="ghost"
-																onclick={() => toggleRelated(id, false)}
-																aria-label={m.admin_posts_edit_related_remove()}
-																title={m.admin_posts_edit_related_remove()}
-															>
-																<IconX class="size-3.5" />
-															</Button>
-														</li>
-													{/if}
-												{/each}
-											</ol>
-										{/if}
-
-										{#if relatedUnselected.length > 0}
-											<div
-												class="mt-2 flex flex-col gap-0.5 border-t border-border/60 pt-2"
-												data-testid="post-related-candidates"
-											>
-												{#each relatedUnselected as candidate (candidate.id)}
-													<label
-														class="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 text-sm hover:bg-muted/40"
-													>
-														<input
-															type="checkbox"
-															class="size-3.5"
-															disabled={relatedOrder.length >= data.maxRelated}
-															onchange={(event) =>
-																toggleRelated(candidate.id, event.currentTarget.checked)}
-														/>
-														<span class="min-w-0 flex-1 truncate">{candidate.title}</span>
-														<span class="shrink-0 text-[11px] text-muted-foreground">
-															{candidate.lang} · {candidate.status}
-														</span>
-													</label>
-												{/each}
-											</div>
-										{/if}
-
-										<div class="mt-2 flex flex-wrap items-center gap-2">
-											<Button type="submit" size="sm" variant="outline">
-												{m.admin_posts_edit_related_save()}
-											</Button>
-											<span class="text-[11px] text-muted-foreground">
-												{m.admin_posts_edit_related_limit({ count: data.maxRelated })}
-											</span>
-											{#if relatedForm?.relatedSaved}
-												<span class="text-[11px] text-emerald-600 dark:text-emerald-400">
-													{m.admin_posts_edit_related_saved()}
-												</span>
-											{/if}
-											{#if relatedForm?.relatedError}
-												<span role="alert" class="text-[11px] text-destructive">
-													{relatedForm.relatedError}
-												</span>
-											{/if}
-										</div>
-									</form>
+									</div>
 								{/if}
-							</Field.Field>
-						{/if}
+							</SettingsField>
+						</SettingsFieldGrid>
 
 						<!-- Inline category creation -->
 						{#if categoryFormOpen}

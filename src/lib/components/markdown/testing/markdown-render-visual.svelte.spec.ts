@@ -1,4 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest';
+import { page } from 'vitest/browser';
 import { mount, unmount } from 'svelte';
 import { renderMarkdownToHtmlSync } from '../editor/markdown-config';
 import MarkdownRenderer from '../editor/MarkdownRenderer.svelte';
@@ -413,6 +414,31 @@ describe('custom extensions (L2 migration state) paint', () => {
 		const img = root.querySelector('img') as HTMLImageElement;
 		expect(img.getAttribute('width')).toBe('480');
 		expect(img.getAttribute('height')).toBe('320');
+	});
+
+	it('image float layout paints beside following text at the chosen width', () => {
+		const root = mountArticleMarkdown(
+			'开头\n\n![a](https://example.com/a.png) {layout=float-right width=33%}\n\n后续段落'
+		);
+		const img = root.querySelector('img') as HTMLImageElement;
+		expect(img.getAttribute('data-layout')).toBe('float-right');
+		expect(img.getAttribute('data-width')).toBe('33%');
+		const style = getComputedStyle(img);
+		expect(style.float).toBe('right');
+		const article = root.querySelector('article') as HTMLElement;
+		expect(parseFloat(style.width)).toBeCloseTo(article.clientWidth * 0.33, 0);
+	});
+
+	it('image float layout collapses to full width on a narrow viewport', async () => {
+		await page.viewport(375, 800);
+		const root = mountArticleMarkdown(
+			'![a](https://example.com/a.png) {layout=float-right width=33%}'
+		);
+		const img = root.querySelector('img') as HTMLImageElement;
+		const style = getComputedStyle(img);
+		expect(style.float).toBe('none');
+		expect(parseFloat(style.width)).toBeGreaterThan(300);
+		await page.viewport(1280, 800);
 	});
 });
 

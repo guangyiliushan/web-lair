@@ -9,6 +9,8 @@
 	import { Textarea } from '$lib/components/ui/textarea';
 	import * as Field from '$lib/components/ui/field';
 	import { SettingsStatusRow } from '$lib/components/admin/settings';
+	import LicenseFields from '$lib/components/admin/license-fields.svelte';
+	import { licenseFormMode, type LicenseFormMode } from '$lib/utils/content-license';
 
 	let { data, form }: PageProps = $props();
 
@@ -27,6 +29,8 @@
 
 	const onOff = (value: boolean) =>
 		value ? m.admin_settings_common_on() : m.admin_settings_common_off();
+
+	const licenseMode = $derived<LicenseFormMode>(licenseFormMode(data.license.license));
 </script>
 
 <svelte:head>
@@ -39,6 +43,59 @@
 			{form.message}
 		</p>
 	{/if}
+
+	<section class="rounded-lg border p-4" aria-labelledby="content-license-title">
+		<h2 id="content-license-title" class="text-sm font-semibold">
+			{m.admin_settings_content_license_section()}
+		</h2>
+		<p class="mt-1 text-xs text-muted-foreground">{m.admin_settings_content_license_desc()}</p>
+		<form
+			method="POST"
+			action="?/saveLicense"
+			class="mt-4 flex flex-col gap-4"
+			use:enhance={() =>
+				async ({ update }) => {
+					await update({ reset: false });
+				}}
+		>
+			<LicenseFields mode={licenseMode} />
+			<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+				<span class="text-xs text-muted-foreground">
+					{m.admin_settings_content_license_placement()}
+				</span>
+				<div class="flex flex-wrap items-center gap-4">
+					<label class="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							name="placement"
+							value="footer"
+							checked={data.license.placement === 'footer'}
+							class="accent-primary"
+						/>
+						{m.admin_settings_content_license_placement_footer()}
+					</label>
+					<label class="flex items-center gap-2 text-sm">
+						<input
+							type="radio"
+							name="placement"
+							value="meta"
+							checked={data.license.placement === 'meta'}
+							class="accent-primary"
+						/>
+						{m.admin_settings_content_license_placement_meta()}
+					</label>
+				</div>
+			</div>
+			<p class="text-xs text-muted-foreground">{m.admin_settings_content_license_off_hint()}</p>
+			{#if data.editable.license}
+				<div>
+					<Button type="submit" size="sm">{m.admin_settings_content_save()}</Button>
+				</div>
+			{:else}
+				<p class="text-xs text-muted-foreground">{m.admin_settings_common_read_only()}</p>
+			{/if}
+		</form>
+	</section>
 
 	<section class="rounded-lg border p-4" aria-labelledby="content-comments-title">
 		<h2 id="content-comments-title" class="text-sm font-semibold">

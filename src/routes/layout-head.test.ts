@@ -12,7 +12,12 @@ const LAYOUT = readFileSync(new URL('./+layout.svelte', import.meta.url), 'utf8'
 describe('root layout head', () => {
 	it('derives the icon href from site.icon with the bundled fallback', () => {
 		expect(LAYOUT).toContain('siteIconHref(data.siteIcon, favicon)');
-		expect(LAYOUT).toContain('<link rel="icon" href={iconHref} />');
+		expect(LAYOUT).toContain(
+			'<link rel="icon" href={iconHref} media="(prefers-color-scheme: light)" />'
+		);
+		expect(LAYOUT).toContain(
+			'<link rel="icon" href={iconHrefDark} media="(prefers-color-scheme: dark)" />'
+		);
 	});
 
 	it('advertises the manifest', () => {

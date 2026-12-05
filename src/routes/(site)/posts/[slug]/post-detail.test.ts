@@ -349,8 +349,17 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			[{ lang: 'en', slug: 'translated' }]
 		];
 
+		state.selectResults[1] = [
+			{
+				writingOrigin: 'mostly_ai',
+				aiHelp: null,
+				meta: { license: { kind: 'spdx', id: 'MIT' } }
+			}
+		];
+
 		const data = (await load(makeEvent('translated'))) as {
 			provenance: ProvenanceView;
+			license: unknown;
 		};
 
 		expect(data.provenance).toEqual({
@@ -359,6 +368,7 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			isTranslation: true
 		});
+		expect(data.license).toEqual({ kind: 'spdx', id: 'MIT' });
 		expect(selectMock).toHaveBeenCalledTimes(5);
 		// The source read is pinned to the FK id, the same translation group and
 		// public visibility — not a sibling row or a hidden draft.
@@ -404,11 +414,15 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			writingOrigin: 'assist',
 			aiHelp: ['edits'],
+			meta: { license: { kind: 'none' } },
 			translatedFromPostId: 'post-source'
 		};
 		state.selectResults = [[translated], [{ lang: 'en', slug: 'translated' }]];
 
-		const data = (await load(makeEvent('translated'))) as { provenance: ProvenanceView };
+		const data = (await load(makeEvent('translated'))) as {
+			provenance: ProvenanceView;
+			license: unknown;
+		};
 
 		expect(data.provenance).toEqual({
 			writingOrigin: 'assist',
@@ -416,6 +430,7 @@ describe('posts/[slug] load — slug fallback chain', () => {
 			translationOrigin: 'ai',
 			isTranslation: true
 		});
+		expect(data.license).toBeNull();
 		expect(selectMock).toHaveBeenCalledTimes(4);
 	});
 

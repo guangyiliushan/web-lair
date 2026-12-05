@@ -38,7 +38,8 @@ Do not rate-limit or challenge: `/api/health` (monitor); verified search/AI craw
 - `request_body { max_size 26MB }` — matches `BODY_SIZE_LIMIT`, one 25 MB upload plus multipart overhead;
 - `servers { timeouts { read_body 60s idle 120s } }` — bounds dribble attacks; the presence SSE stream keeps alive every 15 s, inside the idle window;
 - `flush_interval -1` — SSE is never buffered;
-- JSON access log, 100 MB × 10, **`roll_keep_for 720h`** (30 days) — both limits apply, the shorter wins — with `*/subscribe/confirm*`, `*/unsubscribe*`, `*/reset-password*` and `/api/auth/*` excluded so bearer tokens never reach a log file;
+- JSON access log, 100 MB × 10, **`roll_keep_for 720h`** (30 days) — both limits apply, the shorter wins — with `*/subscribe/confirm*`, `*/unsubscribe*`, `*/reset-password*`, `/api/auth/*` and `/api/ready*` excluded so bearer tokens never reach a log file;
+- `respond /api/ready* 404` — readiness is internal; the public edge answers 404 whatever token is sent (RUNBOOK §5.3);
 - Sentinel tails this log read-only (no copy leaves the box) and writes only aggregate rows to `sentinel_data`.
 
 **GeoIP header trust:** with grey-cloud DNS, a visitor can send `CF-IPCountry`/`CF-Region-Code` themselves. Either leave `GEOIP_*` unset or uncomment the two `request_header -CF-IPCountry` / `-CF-Region-Code` lines in the Caddyfile. With the orange cloud, keep them (Cloudflare overwrites the headers at the edge).
@@ -49,30 +50,32 @@ Self-hosted alternative to Cloudflare: `caddy-ratelimit` (community module, requ
 
 All security endpoints use `rateLimitStrict` — a dead Valkey answers **503 + Retry-After**, never a free pass. Read paths keep the fail-open limiter so the site stays usable without the cache.
 
-| Endpoint                      | Bucket                                                                                           | Limit       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ | ----------- |
-| Login                         | `limits:login:<ip>`                                                                              | 10 / 15 min |
-| Register                      | `limits:signup:<ip>`                                                                             | 5 / hour    |
-| Verify email                  | `limits:verify:<ip>`                                                                             | 5 / hour    |
-| Password reset                | `limits:password-reset:<ip>`                                                                     | 5 / hour    |
-| Comment create                | per reader 2 / 60 s (fail-open, unchanged) **and** `limits:comment-ip:<ip>` 30 / 10 min (strict) |
-| Uploads (files/photos/editor) | `limits:upload:<uid>` 60 / 10 min + `limits:upload-ip:<ip>` 30 / 10 min (both strict)            |
-| AI chat stream                | `limits:ai-chat:<uid>` 30 / hour + `limits:ai-chat-ip:<ip>` 60 / hour (strict)                   |
-| AI transcribe                 | `limits:ai-transcribe:<uid>` 20 / hour + `limits:ai-transcribe-ip:<ip>` 40 / hour (strict)       |
-| Presence SSE connect          | `limits:presence-connect:<ip>` 30 / min (fail-open, 429 + X-Retry-After)                         |
-| Presence heartbeat            | per token 30 / 60 s (fail-open, unchanged)                                                       |
+| Endpoint                      | Bucket                                                                                                 | Limit       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ | ----------- |
+| Login                         | `limits:login:<ip>:<email-hash>` (per IP **and** email hash, so one NAT cannot lock out every account) | 10 / 15 min |
+| Register                      | `limits:signup:<ip>`                                                                                   | 5 / hour    |
+| Verify email                  | `limits:verify:<ip>`                                                                                   | 5 / hour    |
+| Password reset                | `limits:password-reset:<ip>`                                                                           | 5 / hour    |
+| Comment create                | per reader 2 / 60 s (fail-open, unchanged) **and** `limits:comment-ip:<ip>` 30 / 10 min (strict)       |
+| Uploads (files/photos/editor) | `limits:upload:<uid>` 60 / 10 min + `limits:upload-ip:<ip>` 30 / 10 min (both strict)                  |
+| AI chat stream                | `limits:ai-chat:<uid>` 30 / hour + `limits:ai-chat-ip:<ip>` 60 / hour (strict)                         |
+| AI transcribe                 | `limits:ai-transcribe:<uid>` 20 / hour + `limits:ai-transcribe-ip:<ip>` 40 / hour (strict)             |
+| Presence SSE connect          | `limits:presence-connect:<ip>` 30 / min (fail-open, 429 + X-Retry-After)                               |
+| Presence heartbeat            | per token 30 / 60 s (fail-open, unchanged)                                                             |
 
 IPv6 addresses are aggregated on their `/64` (`clientAddressKey`), so a client rotating inside its own subnet shares one budget. IPv4 keeps the exact address. A spoofed `X-Forwarded-For` cannot shift a bucket: the adapter reads from the right-most trusted hop (`XFF_DEPTH=1`), and the edge must not forward a client-supplied header when the orange cloud is off.
 
 ## 4. Verification
 
 ```sh
-# 429/503 + Retry-After on each endpoint (staging)
+# 429 + Retry-After on the login action (staging; the form posts to a named action)
 for i in $(seq 1 12); do curl -s -o /dev/null -w '%{http_code} ' \
-  -X POST --data 'email=a@b.c&password=x' https://$DOMAIN/login; done; echo
+  -X POST --data 'email=a@b.c&password=x' "https://$DOMAIN/login?/signIn"; done; echo
+curl -s -o /dev/null -D - -X POST --data 'email=a@b.c&password=x' \
+  "https://$DOMAIN/login?/signIn" | grep -i '^retry-after'       # 900
 
 # Valkey kill: security endpoints 503, read paths 200
-docker compose -f compose.prod.yaml stop valkey
+deploy/compose-prod.sh stop valkey
 curl -s -o /dev/null -w '%{http_code}\n' https://$DOMAIN/           # 200
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://$DOMAIN/login  # 503
 
@@ -88,4 +91,4 @@ curl -N -H 'Accept: text/event-stream' https://$DOMAIN/api/presence/stream?c=<uu
 
 ## 5. Cloudflare plan escalation
 
-Upgrade to Pro/Business only when the single Free rate-limit rule is insufficient, a sustained L7 attack appears, or more WAF/rate rules are needed. Record the trigger in the decision register §3B.6 before spending.
+Upgrade to Pro/Business only when the single Free rate-limit rule is insufficient, a sustained L7 attack appears, or more WAF/rate rules are needed. Record the trigger in the operator's decision register (outside this repository) before spending.

@@ -9,10 +9,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * an existing post keeps the language stored on its own row. The db module is
  * mocked with the same recording chain as the sibling route tests.
  */
-const { dbMock, state, resolver } = vi.hoisted(() => ({
+const { dbMock, state, resolver, licenseMocks } = vi.hoisted(() => ({
 	dbMock: {} as Record<string, unknown>,
 	state: { selectQueue: [] as unknown[][] },
-	resolver: vi.fn<(userId: string | null) => Promise<string>>()
+	resolver: vi.fn<(userId: string | null) => Promise<string>>(),
+	licenseMocks: {
+		setPostLicense: vi.fn(async () => true),
+		recordActivity: vi.fn()
+	}
 }));
 
 vi.mock('$lib/server/db', () => ({ db: dbMock }));
@@ -38,9 +42,13 @@ vi.mock('$lib/server/services/summaries', () => ({
 	discardSummary: vi.fn()
 }));
 vi.mock('$lib/server/services/file-references', () => ({ syncFileReferences: vi.fn() }));
+vi.mock('$lib/server/services/content-license', () => ({
+	setPostLicense: licenseMocks.setPostLicense
+}));
+vi.mock('$lib/server/audit', () => ({ recordActivity: licenseMocks.recordActivity }));
 
 import { getOption } from '$lib/server/config/options-registry';
-import { load } from './+page.server';
+import { actions, load } from './+page.server';
 
 const CAT_ID = '11111111-1111-1111-1111-111111111111';
 const DEFAULT_ID = '22222222-2222-2222-2222-222222222222';
@@ -138,5 +146,34 @@ describe('editor load: new article language', () => {
 
 		expect(data.post?.lang).toBe('zh-cn');
 		expect(data.defaultLang).toBe('ja');
+	});
+});
+
+describe('editor actions: license', () => {
+	it('writes and audits a post license override', async () => {
+		const body = new URLSearchParams({ id: POST_ID, licenseMode: 'spdx:MIT' });
+		const result = await actions.license({
+			request: new Request('http://localhost/admin/posts/edit?/license', {
+				method: 'POST',
+				body
+			}),
+			locals: { admin: { userId: USER_ID }, user: { id: USER_ID } }
+		} as never);
+
+		expect(result).toEqual({ licenseSaved: true });
+		expect(licenseMocks.setPostLicense).toHaveBeenCalledWith(POST_ID, {
+			kind: 'spdx',
+			id: 'MIT'
+		});
+		expect(licenseMocks.recordActivity).toHaveBeenCalledWith(
+			dbMock,
+			expect.objectContaining({
+				event: 'post.license_update',
+				refType: 'post',
+				refId: POST_ID,
+				payload: { override: { kind: 'spdx', id: 'MIT' } },
+				deliver: false
+			})
+		);
 	});
 });

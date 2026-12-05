@@ -317,6 +317,11 @@ export interface NoteDetailRow {
 	coverAlt: string | null;
 	/** Emotion tokens from `meta.emotions` (closed Apple vocabulary). */
 	emotions: string[] | null;
+	/** Raw stored `meta.license`; public readers validate/fail closed. Public even
+	 * on gated rows: a license statement is not diary content. */
+	license: unknown;
+	/** Group source override, read only when this row has no explicit override. */
+	sourceLicense: unknown;
 	weatherCode: number | null;
 	temperatureC: string | null;
 	coordinates: { latitude: number; longitude: number } | null;
@@ -359,6 +364,7 @@ export async function findVisibleNote(
 			passwordHash: notes.passwordHash,
 			meta: notes.meta,
 			translationGroup: notes.translationGroup,
+			translatedFromNoteId: notes.translatedFromNoteId,
 			topicName: topics.name,
 			topicSourceLang: topics.sourceLang,
 			topicNameI18n: topics.nameI18n,
@@ -377,6 +383,15 @@ export async function findVisibleNote(
 	// are withheld until a verified unlock - SSR page data is visible in the
 	// HTML source, so "hidden by the UI" would not be hidden at all.
 	const cover = row.coverImage && isSafeCoverUrl(row.coverImage) ? row.coverImage : null;
+	let sourceLicense: unknown = null;
+	if (row.translatedFromNoteId && row.meta?.license == null) {
+		const [source] = await db
+			.select({ meta: notes.meta })
+			.from(notes)
+			.where(and(eq(notes.id, row.translatedFromNoteId), visibleNoteCondition(now)))
+			.limit(1);
+		sourceLicense = source?.meta?.license ?? null;
+	}
 	return {
 		id: row.id,
 		nid: row.nid,
@@ -389,6 +404,8 @@ export async function findVisibleNote(
 		coverImage: locked ? null : cover,
 		coverAlt: locked ? null : row.coverAlt,
 		emotions: locked ? null : (row.meta?.emotions ?? null),
+		license: row.meta?.license ?? null,
+		sourceLicense,
 		weatherCode: locked ? null : row.weatherCode,
 		temperatureC: locked ? null : row.temperatureC,
 		coordinates: locked ? null : row.coordinates,

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { CommentsSection, SegmentCommentLayer } from '$lib/components/comments';
+	import { ContentLicense } from '$lib/components/content';
 	import { InlineToc, createArticleLayout } from '$lib/components/content/article-layout';
 	import TranslationMenu from '$lib/components/content/TranslationMenu.svelte';
 	import { MarkdownRenderer } from '$lib/components/markdown';
@@ -8,6 +9,7 @@
 	import { SeoHead } from '$lib/components/seo';
 	import { getLocale, localizeHref } from '$lib/paraglide/runtime';
 	import { m } from '$lib/paraglide/messages';
+	import { licenseUrl } from '$lib/utils/content-license';
 	import {
 		NOTE_EMOTION_LABELS,
 		NOTE_MOOD_LABELS,
@@ -86,7 +88,8 @@
 				publishedAt: data.note.publishedAt,
 				timeRequiredSeconds: data.readingSeconds,
 				section: data.note.topic?.name ?? null,
-				authorName: data.siteOwner?.name
+				authorName: data.siteOwner?.name,
+				licenseUrl: data.license ? licenseUrl(data.license) : null
 			}}
 />
 
@@ -171,6 +174,10 @@
 								current={data.note.lang}
 								testId="note-translation"
 							/>
+						{/if}
+						{#if data.license && data.licensePlacement === 'meta'}
+							<span class="text-muted-foreground/40">·</span>
+							<ContentLicense license={data.license} />
 						{/if}
 						{#key data.note.id}
 							<span class="ml-auto">
@@ -279,12 +286,19 @@
 			{/if}
 
 			<footer class="mt-16 border-t border-border/40 pt-5">
-				<a
-					href={localizeHref('/notes')}
-					class="text-xs font-medium tracking-[2.5px] text-muted-foreground uppercase transition-colors hover:text-primary"
-				>
-					← {m.notes_back_to_all()}
-				</a>
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<a
+						href={localizeHref('/notes')}
+						class="text-xs font-medium tracking-[2.5px] text-muted-foreground uppercase transition-colors hover:text-primary"
+					>
+						← {m.notes_back_to_all()}
+					</a>
+					<!-- The header meta row is withheld while the gate is closed, so a
+					     gated note falls back to the footer even in "meta" placement. -->
+					{#if data.license && (data.licensePlacement === 'footer' || gateClosed)}
+						<ContentLicense license={data.license} />
+					{/if}
+				</div>
 			</footer>
 		</div>
 	</div>

@@ -31,6 +31,6 @@
 			{@render children()}
 		</main>
 	</div>
-	<Footer pages={data.pagesData.footerDefaults} />
+	<Footer pages={data.pagesData.footerDefaults} legal={data.legal} />
 	<PresenceHeartbeat enabled={data.presence.enabled} />
 </div>

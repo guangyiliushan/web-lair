@@ -1,235 +1,297 @@
-# Gatus 监控（箱内）
+# Gatus monitoring (in-box)
 
-监控层：Gatus 在箱子**里面**跑，负责“部分故障”（应用路由坏、PG/RustFS
-端口死、证书/域名将过期、drain 停跑）。整机/线路全灭只能由箱外的 healthchecks
-发现——两层不可互相替代。
+The monitoring layer: Gatus runs **inside** the box and covers partial failures
+(a broken app route, a dead PG/RustFS port, a certificate or domain about to
+expire, a drain that stopped ticking). A whole-box or whole-line outage can only
+be noticed by healthchecks.io outside the box — the two layers cannot replace
+each other.
 
-## 1. 文件
+## 1. Files
 
-| 文件                       | 作用                                                                                                                                                        |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gatus.yaml`               | 核心配置，永远加载：HTTP `/`、`/zh-cn/posts`、`/sitemap.xml`、`/admin`（303）、TCP PG/RustFS、Bark 告警块（`/api/ready` 在片段里，见下一行）                |
-| `fragments/domain.yaml`    | TLS 证书 + 域名到期，仅当 `SITE_DOMAIN` 非空时渲染                                                                                                          |
-| `fragments/drain.yaml`     | drain 心跳 external endpoint（**30m** 无心跳即告警，窗口须覆盖最长 tick），仅当 `DRAIN_HEARTBEAT_TOKEN` 非空时渲染                                          |
-| `fragments/app-ready.yaml` | `/api/ready` 就绪探针（Bearer），**仅当 `READY_TOKEN` 非空时渲染**：生产无 token 时该路由对所有来源 404，常驻核心配置会永久红（就绪探针随后从核心配置移出） |
-| `render-config.sh`         | 把核心 + 片段装进 `conf.d/`（gitignored）。**内容幂等**（`cmp` 后才写）：Gatus 每 30s 按 mtime 热重载，无变化写入会清空内存状态与已触发告警                 |
-| `verify-config.sh`         | 启动校验：核心 / 全量 / 两个负例 / 硬化参数，五条断言（含 app-ready 双向）                                                                                  |
-| `compose.monitoring.yaml`  | 生产 overlay：pin 镜像、`127.0.0.1:8080`、`internal`+`edge`、`read_only`、无 `depends_on: app`                                                              |
+| File                       | Role                                                                                                                                                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gatus.yaml`               | Core config, always loaded: HTTP `/`, `/zh-cn/posts`, `/sitemap.xml`, `/admin` (303), TCP PG/RustFS, the Bark alert block (`/api/ready` lives in a fragment, next row)                                                                                                                  |
+| `fragments/domain.yaml`    | TLS certificate + domain expiry, rendered only when `SITE_DOMAIN` is non-empty                                                                                                                                                                                                          |
+| `fragments/drain.yaml`     | drain heartbeat external endpoint (**30m** without a push alerts; the window must cover the longest tick), rendered only when `DRAIN_HEARTBEAT_TOKEN` is non-empty                                                                                                                      |
+| `fragments/app-ready.yaml` | `/api/ready` readiness probe (Bearer), **rendered only when `READY_TOKEN` is non-empty**: without the token the route answers 404 to every caller in production, and a permanent core-config endpoint would be red forever (the probe was moved out of the core config for that reason) |
+| `render-config.sh`         | Assembles core + fragments into `conf.d/` (gitignored). **Content-idempotent** (writes only after `cmp`): Gatus hot-reloads on mtime every 30 s, and a no-change write would clear its in-memory state and already-triggered alerts                                                     |
+| `verify-config.sh`         | Startup validation: core / full / two negative cases / hardening parameters — five assertions (including app-ready in both directions)                                                                                                                                                  |
+| `compose.monitoring.yaml`  | Production overlay: pinned image, `127.0.0.1:8080`, `internal` + `edge`, `read_only`, no `depends_on: app`                                                                                                                                                                              |
 
-为什么只有这三个需要片段：空 `SITE_DOMAIN` 会得到 `https:///` 永久红端点；external
-endpoint 的空 token 会被 Gatus 直接拒绝（panic）；`/api/ready` 在无 `READY_TOKEN` 的
-生产部署里对所有来源 404（永远红）。而 `alerting.custom.url` 为空只会 Warn 并忽略
-provider，所以 Bark 配置常驻 `gatus.yaml`——**渲染门控与容器 env 不会分歧成“片段没
-渲染但容器有值”的静默失联**。
-**P0 注意**：片段里保留字面量 `${SITE_DOMAIN}`，由 **Gatus 容器自己的 env** 展开。
-`deploy/compose-prod.sh` 在 `SITE_DOMAIN` 为空而 `DOMAIN` 有值时会继承后者，并把解析
-结果 **export 给 compose**；否则渲染出来的片段会被展开成 `https:///`，Gatus 校验失败
-exit 2 → `restart: always` 崩溃循环，而 `up -d` 仍返回 0（监控静默全灭）。
+Why only these three need fragments: an empty `SITE_DOMAIN` produces a
+permanently red `https:///` endpoint; an external endpoint with an empty token is
+rejected by Gatus outright (panic); `/api/ready` answers 404 to every caller on a
+production deploy without `READY_TOKEN` (red forever). An empty
+`alerting.custom.url` only warns and the provider is ignored, so the Bark block
+lives permanently in `gatus.yaml` — **render gating and container env cannot
+diverge into "the fragment did not render but the container has the value"**.
 
-`deploy/compose-prod.sh` 已是三文件入口，且只在 **`up` / `create`** 前调用
-`render-config.sh`（这两个命令会重建容器，配置与 env 一起更新；`restart` / `start`
-不重建容器，`run` 被 drain 定时器每分钟调用，渲染会触发无意义热重载）。渲染失败
-即中止部署（不会用空 `/config` 起一个“绿着但没监控”的容器）。
+**Watch out:** the fragments keep the literal `${SITE_DOMAIN}`, expanded by the
+**Gatus container's own env**. When `SITE_DOMAIN` is empty and `DOMAIN` is set,
+`deploy/compose-prod.sh` inherits the latter and **exports the resolved value to
+compose**; otherwise the rendered fragment expands to `https:///`, Gatus
+validation fails with exit 2 → `restart: always` crash-loops while `up -d` still
+returns 0 (monitoring silently dead).
 
-## 2. 监控清单
+`deploy/compose-prod.sh` is the entry point, and it calls `render-config.sh`
+only before **`up` / `create`** (those two rebuild the container, so config and
+env update together; `restart` / `start` do not rebuild, and `run` is called
+every minute by the drain timer, where a render would trigger a pointless hot
+reload). A failed render aborts the deploy (no container is started with an
+empty `/config` — "green but monitoring nothing").
 
-| name               | 类型     | 目标                         | 条件                                                                                    |
-| ------------------ | -------- | ---------------------------- | --------------------------------------------------------------------------------------- |
-| `site-home`        | HTTP     | `http://$MONITOR_APP_ADDR/`  | 200，`< 3000ms`                                                                         |
-| `site-posts-zh`    | HTTP     | `/zh-cn/posts`               | 200                                                                                     |
-| `site-sitemap`     | HTTP     | `/sitemap.xml`               | 200                                                                                     |
-| `site-admin-guard` | HTTP     | `/admin`                     | **303**（未登录必须跳登录页；`ignore-redirect: true`，否则跟随到登录页会看到 200）      |
-| `pg-tcp`           | TCP      | `tcp://$MONITOR_PG_ADDR`     | `[CONNECTED]`                                                                           |
-| `rustfs-tcp`       | TCP      | `tcp://$MONITOR_RUSTFS_ADDR` | `[CONNECTED]`                                                                           |
-| `app-ready`        | HTTP     | `/api/ready` + Bearer        | 200 且 `status == ready`；**仅在 `READY_TOKEN` 非空时渲染**（片段门控，见 §1）          |
-| `site-tls`         | HTTPS    | `https://$SITE_DOMAIN/`      | 200 且证书 > 720h（间隔 5m / 失败 2 次，**硬编码在片段里**）                            |
-| `domain-expiry`    | HTTPS    | `https://$SITE_DOMAIN/`      | `[DOMAIN_EXPIRATION] > 336h`（12h 一次，硬编码；Gatus 要求 ≥5m）                        |
-| `jobs-drain`       | external | 由 drain 推 `?success=true`  | **30m** 内无推送即告警（心跳窗须覆盖最长 tick：job timeout 15m）；**当前未接线**，见 §8 |
+## 2. What is monitored
 
-HTTP/TCP（含 `app-ready`）的间隔与阈值来自 `MONITOR_INTERVAL`（默认 `30s`）、
-`MONITOR_FAILURE_THRESHOLD`（默认 `3`）、`MONITOR_SUCCESS_THRESHOLD`（默认 `2`）；
-默认值下故障确认约 90s。**domain 两项不吃这三个变量**——阈值写在
-`fragments/domain.yaml` 里，要改证书窗口就改文件。
+| name               | Type     | Target                           | Condition                                                                                                                    |
+| ------------------ | -------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `site-home`        | HTTP     | `http://$MONITOR_APP_ADDR/`      | 200, `< 3000ms`                                                                                                              |
+| `site-posts-zh`    | HTTP     | `/zh-cn/posts`                   | 200                                                                                                                          |
+| `site-sitemap`     | HTTP     | `/sitemap.xml`                   | 200                                                                                                                          |
+| `site-admin-guard` | HTTP     | `/admin`                         | **303** (signed-out requests must redirect to login; `ignore-redirect: true`, otherwise following the redirect shows a 200)  |
+| `pg-tcp`           | TCP      | `tcp://$MONITOR_PG_ADDR`         | `[CONNECTED]`                                                                                                                |
+| `rustfs-tcp`       | TCP      | `tcp://$MONITOR_RUSTFS_ADDR`     | `[CONNECTED]`                                                                                                                |
+| `app-ready`        | HTTP     | `/api/ready` + Bearer            | 200 and `status == ready`; **rendered only when `READY_TOKEN` is non-empty** (fragment gating, §1)                           |
+| `site-tls`         | HTTPS    | `https://$SITE_DOMAIN/`          | 200 and certificate > 720h (interval 5m / 2 failures, **hard-coded in the fragment**)                                        |
+| `domain-expiry`    | HTTPS    | `https://$SITE_DOMAIN/`          | `[DOMAIN_EXPIRATION] > 336h` (every 12h, hard-coded; Gatus requires ≥ 5m)                                                    |
+| `jobs-drain`       | external | the drain pushes `?success=true` | **30m** without a push alerts (the heartbeat window must cover the longest tick: job timeout 15m); **not wired yet**, see §8 |
 
-直连 `app:3000` 而不是公网域名：Caddy/证书/DNS 由 `site-tls` 覆盖，箱内检查只回答
-“应用进程还能不能正确响应路由”。`/api/ready` 必须走 internal：`deploy/Caddyfile`
-已有 `respond /api/ready* 404`（已落地）并把该路径加入 `log_skip`（URI 里有 Bearer，
-不能进访问日志）；Gatus 的 `app-ready` 只在同目录里存在私网调用，不经过公网边缘。
+Intervals and thresholds for HTTP/TCP (including `app-ready`) come from
+`MONITOR_INTERVAL` (default `30s`), `MONITOR_FAILURE_THRESHOLD` (default `3`) and
+`MONITOR_SUCCESS_THRESHOLD` (default `2`); with the defaults a failure is
+confirmed in about 90 s. **The two domain checks ignore these three variables** —
+their thresholds live in `fragments/domain.yaml`; change the file to change the
+certificate window.
 
-## 3. 部署
+Checks go straight to `app:3000`, not through the public domain: Caddy,
+certificate and DNS are covered by `site-tls`; the in-box checks only answer
+"does the app process still respond correctly on its routes". `/api/ready` must
+stay internal: `deploy/Caddyfile` already carries `respond /api/ready* 404` and
+adds the path to `log_skip` (the URI carries a Bearer and must not reach the
+access log); Gatus' `app-ready` calls it only from inside the network, never
+through the public edge.
+
+## 3. Deployment
 
 ```bash
-# 生产（compose-prod.sh 在 up/create 前自动渲染 conf.d，并校验 BARK_URL 必须是 https）
+# Production (compose-prod.sh renders conf.d before up/create and validates that BARK_URL is https)
 deploy/compose-prod.sh up -d gatus
 
-# 手动/排障：同样的三文件组合，但必须先渲染（conf.d 被 gitignore，新机器上不存在）
+# Manual / troubleshooting: the explicit -f list, but render first (conf.d is
+# gitignored and absent on a new machine). Three files are enough for gatus;
+# compose-prod.sh adds the Sentinel overlay.
 bash deploy/monitoring/render-config.sh deploy/monitoring/conf.d
 docker compose --project-directory . -f compose.yaml -f compose.prod.yaml \
   -f deploy/monitoring/compose.monitoring.yaml up -d gatus
 ```
 
-UI 只绑宿主 `127.0.0.1:8080`（无鉴权）：用 SSH 隧道访问，不要开公网（`tailscale serve`
-不在本批范围——裸 loopback 绑定对 tailnet 对端不可达）。注意这只隔离公网——Gatus
-同时挂在 `internal` + `edge`，容器之间仍可直连 `gatus:8080`（app 与它同网），所以也别
-把它当成仅本机可达。
+The UI binds to host `127.0.0.1:8080` only (no authentication): reach it through
+an SSH tunnel and never expose it (`tailscale serve` is out of scope — a bare
+loopback bind is not reachable by tailnet peers). Note that this isolates the
+public internet only — Gatus sits on both `internal` and `edge`, so other
+containers can still reach `gatus:8080` directly (the app shares that network);
+do not treat it as host-only either.
 
-手工路径同样要跑 `render-config.sh`：监控 env 的全部校验（`BARK_URL` scheme/字符集、
-`SITE_DOMAIN`、drain token、`READY_TOKEN`）都在那个脚本里，它是唯一入口；绕过它直接
-`docker compose up` 会用上一轮残留的 `conf.d`。
+The manual path must also run `render-config.sh`: every monitoring env
+validation (`BARK_URL` scheme/charset, `SITE_DOMAIN`, the drain token,
+`READY_TOKEN`) lives in that script, the single entry point; skipping it and
+running `docker compose up` directly reuses whatever `conf.d` was left behind.
 
-改了 `.env` 里的监控变量后必须 `up -d`（重建容器才会拿到新 env）；`restart` 不重建
-容器，旧 env 会继续生效。
+After changing a monitoring variable in `.env`, run `up -d` (only a rebuild
+picks up the new env); `restart` does not rebuild the container, so the old env
+stays in effect.
 
-回滚：停掉 `gatus` 容器即可；Kuma 容器与 `kuma_data` 卷在切换前**不动**（见 §9）。
+Rollback: stop the `gatus` container; the Kuma container and the `kuma_data`
+volume stay untouched until the cutover (§9).
 
-## 4. 告警：Bark
+## 4. Alerts: Bark
 
-`gatus.yaml` 的 `alerting.custom` 用 Gatus 的 custom provider POST 到 `BARK_URL`。
-payload 只有三个字段：
+`alerting.custom` in `gatus.yaml` uses Gatus' custom provider to POST to
+`BARK_URL`. The payload has three fields only:
 
 ```json
 { "title": "TRIGGERED web-lair", "body": "site-home — 首页不可用", "group": "web-lair" }
 ```
 
-- `[ALERT_TRIGGERED_OR_RESOLVED]` → `TRIGGERED` / `RESOLVED`（恢复通知，`send-on-resolved: true`）
-- 不含端点 URL、错误堆栈、任何 token、访问者 IP 或页面内容。
-- **URL 形式只有一种**：`https://<bark-server>/<DEVICE_KEY>`（key 在路径里）。
-  Bark 的 `POST /push` 需要在 body 里带 `device_key`，本配置的 body 没有这个字段，
-  所以不要写成 `.../push`。`BARK_URL` 必须是 `https://` 且不含空白/引号/反斜杠/`$`：
-  这些校验在 `render-config.sh`（唯一入口，`up`/`create` 与文档里的手工路径都会跑）；
-  本地 mock 用 http 时脚本必须显式设 `BARK_ALLOW_INSECURE=1`，生产不要设。
-- **日志会带 key**：Gatus 发送失败时把 Go `url.Error` 打进容器日志，形如
-  `Post "https://api.day.app/<KEY>": ...`。所以 `docker logs gatus` 按凭据处理——
-  不要原样粘贴到 issue/notes；必要时先
-  `sed -E 's#(https?://[^/]+/)[A-Za-z0-9]+#\1<redacted>#g'`。
-- **未设置 `BARK_URL`** = provider 被忽略（启动日志一行 `Ignoring provider=custom`）；
-  检查照跑、状态照记，**不发送**。
-- 一次故障按**失败端点各发一条**：全部端点同时挂（如整机网络）默认 6 条，设
-  `SITE_DOMAIN` 后 8 条，配 `READY_TOKEN` 后 9 条，再接 drain 后 10 条；典型的应用故障
-  只命中 4–5 条（HTTP 路由 + 可能的 TLS），TCP 两项仍是绿的。Gatus 不做跨端点去重；默认没有提醒重发
-  （`minimum-reminder-interval` 未设）。如果实际太吵，先删掉冗余端点的 `alerts`
-  （sitemap / posts 这类可从 UI 看），不要为此再加一层网关。
+- `[ALERT_TRIGGERED_OR_RESOLVED]` → `TRIGGERED` / `RESOLVED` (recovery
+  notifications, `send-on-resolved: true`)
+- Contains no endpoint URL, error stack, token, visitor IP or page content.
+- **Exactly one URL form**: `https://<bark-server>/<DEVICE_KEY>` (the key is in
+  the path). Bark's `POST /push` needs `device_key` in the request body, and this
+  config's body has no such field, so do not write `.../push`. `BARK_URL` must be
+  `https://` and contain no whitespace, quotes, backslashes or `$`: these checks
+  live in `render-config.sh` (the single entry point; `up`/`create` and the
+  manual path above all run it). A local mock over http requires
+  `BARK_ALLOW_INSECURE=1` explicitly; never set it in production.
+- **Logs carry the key**: when a send fails, Gatus prints the Go `url.Error` into
+  the container log, shaped like `Post "https://api.day.app/<KEY>": ...`. Treat
+  `docker logs gatus` as credential-bearing — never paste it into an issue or
+  notes as is; redact first with
+  `sed -E 's#(https?://[^/]+/)[A-Za-z0-9]+#\1<redacted>#g'`.
+- **`BARK_URL` unset** = the provider is ignored (one startup line,
+  `Ignoring provider=custom`); checks still run and state is still recorded,
+  nothing is **sent**.
+- One incident sends **one message per failed endpoint**: with every endpoint
+  down (whole-box network loss) that is 6 by default, 8 with `SITE_DOMAIN`, 9
+  with `READY_TOKEN`, 10 once drain is wired; a typical app fault hits only 4–5
+  (HTTP routes + possibly TLS) while the two TCP checks stay green. Gatus does
+  no cross-endpoint deduplication and has no reminder re-send by default
+  (`minimum-reminder-interval` is unset). If that gets too noisy, remove
+  `alerts` from the redundant endpoints first (sitemap / posts can be read from
+  the UI) instead of adding another gateway layer.
 
-邮件兜底未在 P3 实现（Gatus email provider 需要 SMTP 凭据，属后续阶段）；
-当前单通道，`BARK_URL` 未配置时等于“只有 UI”。
+The email fallback is not implemented (Gatus' email provider needs SMTP
+credentials; later phase). Today there is a single channel, and without
+`BARK_URL` the setup is "UI only".
 
-## 5. 需要设置/替换的环境变量
+## 5. Environment variables to set or replace
 
-写在 `.env`（`chmod 600`），`.env.example` 有同名占位：
+Written in `.env` (`chmod 600`); `.env.example` carries a same-named placeholder:
 
-| 变量                        | 必填         | 未设置时          | 说明                                                                                                                                       |
-| --------------------------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BARK_URL`                  | 上线后       | 只记日志          | `https://<bark>/<DEVICE_KEY>`；**secret**，且会出现在 docker inspect / compose config / gatus 日志里                                       |
-| `SITE_DOMAIN`               | 有域名后     | 跳过 TLS/域名检查 | 纯主机名，无 scheme；为空而 `DOMAIN` 已设时 compose-prod **继承 DOMAIN 并导出给容器**（不是仅提示）                                        |
-| `DRAIN_HEARTBEAT_TOKEN`     | 接线后       | 跳过心跳端点      | 随机串（`[A-Za-z0-9._~+/=-]`）；drain 推送用它做 Bearer                                                                                    |
-| `READY_TOKEN`               | 上线前       | 不渲染 ready 端点 | `/api/ready` 的 Bearer；非空才渲染 `zz-app-ready.yaml`（生产不配 token 时该路由 404，配了却给错值会 401）                                  |
-| `MONITOR_APP_ADDR`          | 否           | `app:3000`        | 本地 mock 时覆盖                                                                                                                           |
-| `MONITOR_PG_ADDR`           | 否           | `db:5432`         | 同上                                                                                                                                       |
-| `MONITOR_RUSTFS_ADDR`       | 否           | `rustfs:9000`     | 同上                                                                                                                                       |
-| `MONITOR_INTERVAL`          | 否           | `30s`             | HTTP/TCP 检查间隔                                                                                                                          |
-| `MONITOR_FAILURE_THRESHOLD` | 否           | `3`               | 连续失败几次告警                                                                                                                           |
-| `MONITOR_SUCCESS_THRESHOLD` | 否           | `2`               | 连续成功几次算恢复                                                                                                                         |
-| `GATUS_LOG_LEVEL`           | 否           | `INFO`            | 排障时 `DEBUG`（会放大 §4 的日志暴露面）                                                                                                   |
-| `HC_DEADMAN_URL`            | healthchecks | 跳过 ping         | **已接线**：`deploy/systemd/web-lair-deadman.service` 优先读它，回退 `DEADMAN_PING_URL`                                                    |
-| `HC_BACKUP_URL`             | 无           | 跳过 ping         | **无消费者（保留位）**：备份成功 ping 由 `deploy/backup.env` 的 `BACKUP_PING_URL` 发（Backrest `SNAPSHOT_END` hook），不要把 UUID 填在这里 |
+| Variable                    | Required       | When unset             | Notes                                                                                                                                                              |
+| --------------------------- | -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BARK_URL`                  | after go-live  | log only               | `https://<bark>/<DEVICE_KEY>`; **secret**, and it appears in docker inspect / compose config / gatus logs                                                          |
+| `SITE_DOMAIN`               | with a domain  | TLS/domain checks off  | bare hostname, no scheme; when empty and `DOMAIN` is set, compose-prod **inherits DOMAIN and exports it to the container** (not just a hint)                       |
+| `DRAIN_HEARTBEAT_TOKEN`     | once wired     | heartbeat endpoint off | random string (`[A-Za-z0-9._~+/=-]`); the drain sends it as Bearer                                                                                                 |
+| `READY_TOKEN`               | before go-live | ready endpoint off     | Bearer for `/api/ready`; `zz-app-ready.yaml` is rendered only when non-empty (without the token the route 404s in production; with a wrong value it answers 401)   |
+| `MONITOR_APP_ADDR`          | no             | `app:3000`             | override for a local mock                                                                                                                                          |
+| `MONITOR_PG_ADDR`           | no             | `db:5432`              | same                                                                                                                                                               |
+| `MONITOR_RUSTFS_ADDR`       | no             | `rustfs:9000`          | same                                                                                                                                                               |
+| `MONITOR_INTERVAL`          | no             | `30s`                  | HTTP/TCP check interval                                                                                                                                            |
+| `MONITOR_FAILURE_THRESHOLD` | no             | `3`                    | consecutive failures before an alert                                                                                                                               |
+| `MONITOR_SUCCESS_THRESHOLD` | no             | `2`                    | consecutive successes before recovery                                                                                                                              |
+| `GATUS_LOG_LEVEL`           | no             | `INFO`                 | `DEBUG` while debugging (widens the log exposure of §4)                                                                                                            |
+| `HC_DEADMAN_URL`            | healthchecks   | ping skipped           | **wired**: `deploy/systemd/web-lair-deadman.service` prefers it and falls back to `DEADMAN_PING_URL`                                                               |
+| `HC_BACKUP_URL`             | no             | ping skipped           | **no consumer (reserved)**: the backup success ping is sent from `BACKUP_PING_URL` in `deploy/backup.env` (Backrest `SNAPSHOT_END` hook); do not put the UUID here |
 
-生成 token：`openssl rand -hex 32`。`BARK_URL` / `*_TOKEN` 以 env 注入，会出现在
-`docker inspect` 与 `docker compose config` 的输出里（已接受的取舍）；
-粘贴这两类输出前先只取需要的字段。任何值都不要进 git 或镜像。
+Generate tokens with `openssl rand -hex 32`. `BARK_URL` / `*_TOKEN` are injected
+as env and therefore appear in `docker inspect` and `docker compose config`
+output (an accepted trade-off); before pasting either, extract only the fields
+you need. No value ever goes into git or an image.
 
-监控变量的校验只在 `render-config.sh`（即 `up`/`create`）执行；`run`（drain 每分钟）
-与 `restart` 不再被监控配置错误拖住。反过来说，**改了监控 env 后只有 `up -d` 才会
-生效并校验**——`restart` 既不重渲染也不重建容器。
+Monitoring variables are validated only in `render-config.sh` (i.e.
+`up`/`create`); `run` (the drain, every minute) and `restart` are no longer
+blocked by a monitoring config error. The flip side: **after changing a
+monitoring env value only `up -d` applies and validates it** — `restart` neither
+re-renders nor rebuilds the container.
 
-## 6. 校验
+## 6. Validation
 
 ```bash
-# 本地（直接跑；仓库内没有 heavy.sh，它是作者协调目录里的全局锁包装）
+# Locally (run directly; there is no heavy.sh in the repo — that is the global
+# lock wrapper in the author's coordination directory)
 bash deploy/monitoring/verify-config.sh
 
-# 若与 build/check/vitest 并行，先经你所在环境的全局锁再跑。
+# If it runs in parallel with build/check/vitest, go through your environment's
+# global lock first.
 
-# CI（GitHub Actions, ubuntu-latest 自带 docker/curl）
+# CI (GitHub Actions; ubuntu-latest ships docker/curl)
 - name: Gatus config
   run: bash deploy/monitoring/verify-config.sh
 - name: .env.example must stay empty
-  # 模板入库，真值只进 .env（600）。匹配“非空引号值”，空串占位不算。
+  # The template is committed; real values go only into .env (mode 600). The
+  # pattern matches a non-empty quoted value; empty placeholders do not count.
   run: |
     ! grep -nE '^(BARK_URL|DRAIN_HEARTBEAT_TOKEN|READY_TOKEN|HC_DEADMAN_URL|HC_BACKUP_URL)="[^"]+"' .env.example
 ```
 
-脚本断言五条（每条都真的能失败）：
+The script asserts five things (each one can really fail):
 
-1. **核心**（三个片段全关）：`/health` 200、`Validated 6 endpoints / 0 external endpoints`、
-   `Ignoring provider=custom due to error=url not set`（空 `BARK_URL` = 只记日志）、
-   且日志里没有 `endpoint=app-ready`（无 `READY_TOKEN` 时该端点不渲染）；
-2. **全量**（domain + drain + app-ready + 非空 `BARK_URL`）：`/health` 200、
-   `Validated 9 endpoints / 1 external endpoints`、`configuredProviders=[custom]`，且
-   `endpoint=app-ready;` 出现（`/api/ready` 在配了 token 后必须真的被监控）；
-3. **负例 A**：端点缺 `url` → **exit 2** 且日志含 `you must specify an url`；
-4. **负例 B**：drain 片段在但 token 为空 → **exit 2** 且含 `must specify a token`；
-5. 两次正向启动都带 `--read-only --cap-drop ALL --tmpfs /tmp` 与 `GATUS_LOG_LEVEL=INFO`，
-   与生产 compose 的硬化/日志级别一致。
+1. **Core** (all three fragments off): `/health` 200,
+   `Validated 6 endpoints / 0 external endpoints`,
+   `Ignoring provider=custom due to error=url not set` (empty `BARK_URL` = log
+   only), and no `endpoint=app-ready` in the log (not rendered without
+   `READY_TOKEN`);
+2. **Full** (domain + drain + app-ready + non-empty `BARK_URL`): `/health` 200,
+   `Validated 9 endpoints / 1 external endpoints`, `configuredProviders=[custom]`,
+   and `endpoint=app-ready;` present (`/api/ready` must really be monitored once
+   the token is set);
+3. **Negative A**: an endpoint without `url` → **exit 2**, and the log contains
+   `you must specify an url`;
+4. **Negative B**: the drain fragment present with an empty token → **exit 2**,
+   and `must specify a token`;
+5. Both positive starts use `--read-only --cap-drop ALL --tmpfs /tmp` and
+   `GATUS_LOG_LEVEL=INFO`, matching the hardening and log level of the production
+   compose file.
 
-镜像 tag 的单一真源是 `compose.monitoring.yaml`（脚本从中 `sed` 出 `image:`；
-`GATUS_IMAGE` 可显式覆盖）。全量用例的 `SITE_DOMAIN=example.com` 会让 Gatus 发起
-一次真实 TLS/RDAP 请求，因此该用例需要出站网络；断网环境用 `SKIP_FULL=1`。
+The image tag's single source is `compose.monitoring.yaml` (the script `sed`s
+out `image:`; `GATUS_IMAGE` overrides it explicitly). The full case's
+`SITE_DOMAIN=example.com` makes Gatus issue a real TLS/RDAP request, so that case
+needs outbound network; use `SKIP_FULL=1` offline.
 
-## 7. healthchecks（箱外）
+## 7. healthchecks (out of the box)
 
-**未创建账号**。约定如下，真实 UUID 走 env，未设置一律跳过：
+Nothing in this repository provisions the healthchecks.io checks; the operator
+creates them. The convention below is what the env vars mean — real UUIDs go
+into env, and an unset variable always skips the ping:
 
-| check   | 语义                    | period / grace | env                             | 消费者                                                                     |
-| ------- | ----------------------- | -------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| deadman | 箱子还活着（定时 ping） | 5m / 5m        | `HC_DEADMAN_URL`                | `deploy/systemd/web-lair-deadman.service`（优先；回退 `DEADMAN_PING_URL`） |
-| backup  | 昨晚备份成功            | 1d / 6h        | `BACKUP_PING_URL`（backup.env） | `deploy/backup/hook-snapshot-end.sh`（Backrest `SNAPSHOT_END`）            |
+| check   | Meaning                       | Period / grace | Env                            | Consumer                                                                                |
+| ------- | ----------------------------- | -------------- | ------------------------------ | --------------------------------------------------------------------------------------- |
+| deadman | the box is alive (timer ping) | 5m / 5m        | `HC_DEADMAN_URL`               | `deploy/systemd/web-lair-deadman.service` (preferred; falls back to `DEADMAN_PING_URL`) |
+| backup  | last night's backup succeeded | 1d / 6h        | `BACKUP_PING_URL` (backup.env) | `deploy/backup/hook-snapshot-end.sh` (Backrest `SNAPSHOT_END`)                          |
 
-- 两个 check 都要在 healthchecks 侧配 **邮件 + Bark** 通知；这是整机死时唯一能出声的
-  通道，不能只依赖箱内 Gatus。Gatus 自己在 scratch 镜像里没有 shell，无法加
-  Docker healthcheck——它挂了只能靠这里的 deadman 发现。
-- 接线状态与切换窗口登记在仓外协调记录。
+- Both checks need **email + Bark** notifications configured on the healthchecks
+  side; it is the only channel that can make noise when the whole box is dead,
+  so do not rely on in-box Gatus alone. Gatus itself runs from a scratch image
+  with no shell, so it cannot get a Docker healthcheck — its own death is only
+  noticed by the deadman here.
+- Wiring status and the cutover window are tracked in the operator's
+  coordination notes (outside this repository).
 
-## 8. drain 心跳（接线未完成）
+## 8. Drain heartbeat (not wired yet)
 
-契约：
+Contract:
 
 ```bash
 curl -fsS -X POST -H "Authorization: Bearer $DRAIN_HEARTBEAT_TOKEN" \
   "http://127.0.0.1:8080/api/v1/endpoints/web-lair_jobs-drain/external?success=true&duration=1s"
 ```
 
-现状：`jobs/drain.ts` 仍对 `JOBS_HEARTBEAT_URL` 发 **GET**（Kuma push 形态），不会带
-Bearer，也不走这个 POST。所以：
+Current state: `jobs/drain.ts` still sends a plain **GET** to
+`JOBS_HEARTBEAT_URL` (Kuma push shape); it carries no Bearer and does not use
+this POST. So:
 
-- 在 drain 改为 POST（或在 systemd `web-lair-drain.service` 成功退出后追加上面这条
-  curl）**之前，不要设置 `DRAIN_HEARTBEAT_TOKEN`**；
-- 一旦设置，**30 分钟**内没有推送就会告警（窗口覆盖最长 tick；5m 会在健康的慢 tick 上误报）——这是 deadman 的正确行为，不是 bug。
+- **Do not set `DRAIN_HEARTBEAT_TOKEN`** before the drain is changed to POST
+  (or the curl above is appended to a successful exit of the systemd
+  `web-lair-drain.service`);
+- once set, **30 minutes** without a push alerts (the window covers the longest
+  tick; 5m would false-alarm on a healthy slow tick) — that is correct dead-man
+  behaviour, not a bug.
 
-接线登记在仓外协调记录（切换窗口与 Kuma 下线一起做）。
+Wiring is tracked in the operator's coordination notes (to be done together with
+the Kuma shutdown).
 
-## 9. Kuma 退出（未执行）
+## 9. Kuma exit (not executed)
 
-Kuma 仍在 `compose.prod.yaml`（`127.0.0.1:3001` + `kuma_data` 卷）。删除属**上线切换**
-动作，不在 P3 做。顺序不能反——**先证明新通道会响，再静音旧通道**：
+Kuma is still in `compose.prod.yaml` (`127.0.0.1:3001` + the `kuma_data`
+volume). Deleting it is a **cutover** action. The order must not be reversed —
+**prove the new channel makes noise first, then silence the old one**:
 
-1. 配好 `BARK_URL`，在 Kuma 通知仍开启时制造一次真实故障，确认设备收到
-   `TRIGGERED` 与 `RESOLVED`（此阶段重复通知是预期的）；
-2. 关闭 Kuma 的全部 Notification（它继续观察，但不再发通知）；
-3. 停 Kuma；观察 24h；
-4. 最后才删 `kuma` 服务与 `kuma_data` 卷（历史监控数据会丢，可接受）。
+1. With Kuma notifications still on, set `BARK_URL` and cause one real failure;
+   confirm the device receives `TRIGGERED` and `RESOLVED` (duplicates are
+   expected at this stage);
+2. disable every Kuma notification (it keeps observing, but no longer notifies);
+3. stop Kuma and soak for 24 h;
+4. only then delete the `kuma` service and the `kuma_data` volume (historical
+   monitoring data is lost; acceptable).
 
-登记在仓外协调记录。
+Tracked in the operator's coordination notes.
 
-## 10. 已知边界
+## 10. Known boundaries
 
-- Gatus 在箱内：整机死、网络断、Docker 挂都不会告警——这是 healthchecks 的职责。
-- Gatus 自己的 crash loop（坏配置、坏 token）只能靠箱外 deadman 发现；容器内没有
-  healthcheck（scratch 镜像无 shell）。
-- `pg-tcp`/`rustfs-tcp` 只证明端口 accept，不证明可用；可用性由应用侧
-  `/api/health`、`/api/ready` 与备份闸门覆盖。
-- `domain-expiry` 依赖 RDAP/WHOIS 出站与真实域名；无域名阶段不渲染。
-- 恢复通知（`RESOLVED`）只在 Gatus 自己观察到连续成功时发出；Gatus 重启（含热重载）
-  会清空已触发告警，因此重启期间的恢复不会补发。
-- `/admin` 的 **303** 由应用代码保证（`authz.ts` 的 `redirect(303, …)`），但 P3 只在
-  mock 上验证过（mock 固定返回 303）；真实栈的首个 `curl -i /admin` 应作为上线
-  检查项复核。
+- Gatus is in the box: a dead box, a dropped network or a dead Docker daemon
+  raises nothing — that is healthchecks' job.
+- Gatus' own crash loop (bad config, bad token) is only noticed by the
+  out-of-box deadman; the container has no healthcheck (the scratch image has no
+  shell).
+- `pg-tcp` / `rustfs-tcp` prove that the port accepts, not that the service
+  works; availability is covered by the app-side `/api/health`, `/api/ready` and
+  the backup gates.
+- `domain-expiry` depends on outbound RDAP/WHOIS and a real domain; not rendered
+  without one.
+- Recovery notifications (`RESOLVED`) are sent only when Gatus itself observes
+  consecutive successes; a Gatus restart (including a hot reload) clears
+  triggered alerts, so a recovery during the restart is not re-sent.
+- The `/admin` **303** is guaranteed by the app (`redirect(303, …)` in
+  `authz.ts`), but has so far only been verified against a mock (the mock always
+  answers 303); the first `curl -i /admin` on the real stack should be re-checked
+  as a go-live item.

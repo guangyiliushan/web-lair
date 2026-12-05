@@ -1123,6 +1123,80 @@ export const conformanceCases: ConformanceCase[] = [
 		contains: ['width="480"'],
 		notContains: ['bogus']
 	},
+	// ── Image float layout (opt-in text wrap) ──
+	{
+		id: 'l2-image-float-layout',
+		spec: '§2 image tail extension',
+		input: '![a](https://example.com/a.png) {layout=float-right width=33%}',
+		contains: ['data-layout="float-right"', 'data-width="33%"'],
+		// Space-prefixed: `data-width="33%"` contains the bare substring.
+		notContains: [' width="33%"']
+	},
+	{
+		id: 'l2-image-float-layout-default-width',
+		spec: '§2 image tail extension',
+		input: '![a](https://example.com/a.png) {layout=float-left}',
+		contains: ['data-layout="float-left"', 'data-width="33%"']
+	},
+	{
+		id: 'l2-image-float-layout-invalid',
+		spec: '§2 image tail extension',
+		input: '![a](https://example.com/a.png) {layout=center width=101%}',
+		contains: ['<img'],
+		notContains: ['data-layout', 'data-width']
+	},
+	{
+		// Review Focus 2: a pixel width cannot coexist with a layout; the layout
+		// default width wins and the pixel attribute is not emitted.
+		id: 'l2-image-float-layout-ignores-pixel-width',
+		spec: '§2 image tail extension',
+		input: '![a](https://example.com/a.png) {layout=float-right width=480}',
+		contains: ['data-layout="float-right"', 'data-width="33%"'],
+		notContains: ['width="480"']
+	},
+	{
+		// Review Focus 1: a percent width without a layout must not become a
+		// (possibly invalid) img width attribute.
+		id: 'l2-image-percent-width-requires-layout',
+		spec: '§2 image tail extension',
+		input: '![a](https://example.com/a.png) {width=33%}',
+		contains: ['<img'],
+		notContains: ['data-layout', 'data-width', 'width="33%"']
+	},
+	{
+		// Review Focus 6: an inline image cannot be wrapped by the editor; the
+		// published side must agree instead of floating it silently.
+		id: 'l2-image-layout-inline-ignored',
+		spec: '§2 image tail extension',
+		input: '文字 ![a](https://example.com/a.png) {layout=float-right width=33%} 结尾',
+		contains: ['结尾'],
+		notContains: ['data-layout', 'data-width', 'width="33%"']
+	},
+	{
+		// Review Focus 6: a link anchor is inline-block (a BFC), so a float inside
+		// it could never escape; ignore the layout instead.
+		id: 'l2-image-layout-linked-ignored',
+		spec: '§2 image tail extension',
+		input: '[![a](https://example.com/a.png) {layout=float-right width=33%}](https://example.com)',
+		contains: ['href="https://example.com"'],
+		notContains: ['data-layout', 'data-width']
+	},
+	{
+		// Review Focus 4/6: the editor imports images inside list items and
+		// blockquotes as inline nodes, so the published side must not float them.
+		id: 'l2-image-layout-list-item-ignored',
+		spec: '§2 image tail extension',
+		input: '- ![a](https://example.com/a.png) {layout=float-right width=33%}',
+		contains: ['<li', 'alt="a"'],
+		notContains: ['data-layout', 'data-width']
+	},
+	{
+		id: 'l2-image-layout-blockquote-ignored',
+		spec: '§2 image tail extension',
+		input: '> ![a](https://example.com/a.png) {layout=float-left width=33%}',
+		contains: ['<blockquote', 'alt="a"'],
+		notContains: ['data-layout', 'data-width']
+	},
 	// ── Heading id / slug / anchors (spec 3.6) ──
 	{
 		id: 'l2-heading-custom-id',

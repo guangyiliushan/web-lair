@@ -78,6 +78,7 @@ describe('options registry', () => {
 				'comments.enabled',
 				'comments.moderation',
 				'comments.privacy',
+				'content.license',
 				'friends.apply',
 				'friends.checks',
 				'friends.policy',
@@ -93,6 +94,7 @@ describe('options registry', () => {
 				'site.icon',
 				'site.info',
 				'site.languages',
+				'site.legal',
 				'site.ownerStatus',
 				'site.timezone',
 				'storage.active',
@@ -105,9 +107,19 @@ describe('options registry', () => {
 	});
 
 	it('falls back to defaults when no row exists (§3.3 ledger values)', async () => {
-		state.selectRows = [[], [], [], [], []];
+		state.selectRows = [[], [], [], [], [], []];
 		await expect(getOption('site.default_lang')).resolves.toBe('en');
 		await expect(getOption('site.timezone')).resolves.toBe('UTC');
+		await expect(getOption('site.legal')).resolves.toMatchObject({
+			enabled: true,
+			preset: 'global',
+			links: {
+				terms: { enabled: true, href: '/terms' },
+				privacy: { enabled: true, href: '/privacy' },
+				cookies: { enabled: true, href: '/cookies' },
+				imprint: { enabled: false, href: '/imprint' }
+			}
+		});
 		await expect(getOption('site.languages')).resolves.toEqual({
 			enabled: ['en', 'zh-cn', 'ja']
 		});

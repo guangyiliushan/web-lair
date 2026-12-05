@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: product-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - content-schema
   - public-routes
@@ -22,11 +22,8 @@ related:
   - markdown-cookbook
   - configuration-reference
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: product-team
 ---
 
 Web Lair is both a personal blog product and a blog framework. The model is organized around publishable content and site relationships.
@@ -90,6 +87,12 @@ Images and attachments are referenced through the media library. Check reference
 ### Subscriptions and comments
 
 Subscriptions manage notification preferences. Comments support site switches, moderation, and privacy settings.
+
+### Licensing
+
+Posts and notes can carry a license marker. Set a site-wide default under Admin → Settings → Content → Licensing, then choose where it renders: the article footer or the header info row. Each article can inherit the default, override it with another license, or turn the marker off.
+
+The picker offers a fixed preset list: CC BY-NC-SA 4.0, CC BY 4.0, CC BY-SA 4.0, CC BY-NC 4.0, CC BY-NC-ND 4.0, CC0 1.0, the MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only and AGPL-3.0-or-later licenses, and "All Rights Reserved". Indexable article pages also expose the license through the schema.org `license` field.
 
 ## Principles
 

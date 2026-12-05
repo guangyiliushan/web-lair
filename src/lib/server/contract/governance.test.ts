@@ -121,7 +121,7 @@ describe('contract freeze governance', () => {
 		for (const reference of uses) {
 			// A self-repository composite action carries its own `uses:` lines; those
 			// are the ones that must be pinned.
-			if (reference.startsWith('$/.github/actions/')) {
+			if (reference.startsWith('./.github/actions/')) {
 				const action = read(`${reference.slice(1)}/action.yml`);
 				const inner = [...action.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((match) => match[1]);
 				expect(inner.length, `${reference} must use at least one action`).toBeGreaterThan(0);

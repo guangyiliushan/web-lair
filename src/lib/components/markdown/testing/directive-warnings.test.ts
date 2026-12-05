@@ -50,3 +50,51 @@ it('warns for unknown keys on tab containers', () => {
 	expect(html).toContain('面板');
 	expect(warn.mock.calls.some((call) => String(call[0]).includes('bogus'))).toBe(true);
 });
+
+it('warns for rejected image layout tokens and keeps the image', () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	const html = renderMarkdownToHtmlSync(
+		'![a](https://example.com/a.png) {layout=center width=27%}'
+	);
+	expect(html).toContain('<img');
+	const messages = warn.mock.calls.map((call) => String(call[0]));
+	expect(messages.some((message) => message.includes('layout=center'))).toBe(true);
+	expect(messages.some((message) => message.includes('width=27%'))).toBe(true);
+});
+
+it('warns when a percent width has no layout', () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	renderMarkdownToHtmlSync('![a](https://example.com/a.png) {width=33%}');
+	expect(
+		warn.mock.calls.some((call) =>
+			String(call[0]).includes('requires layout=float-left|float-right')
+		)
+	).toBe(true);
+});
+
+it('warns when a pixel width is combined with a layout', () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	renderMarkdownToHtmlSync('![a](https://example.com/a.png) {layout=float-right width=480}');
+	expect(warn.mock.calls.some((call) => String(call[0]).includes('width=480 ignored'))).toBe(true);
+});
+
+it('warns when a layout is used on an inline image', () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	renderMarkdownToHtmlSync(
+		'文字 ![a](https://example.com/a.png) {layout=float-right width=33%} 结尾'
+	);
+	expect(warn.mock.calls.some((call) => String(call[0]).includes('standalone image blocks'))).toBe(
+		true
+	);
+});
+
+it('warns and ignores a layout on an image inside a list item', () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	const html = renderMarkdownToHtmlSync(
+		'- ![a](https://example.com/a.png) {layout=float-left width=33%}'
+	);
+	expect(html).not.toContain('data-layout');
+	expect(warn.mock.calls.some((call) => String(call[0]).includes('standalone image blocks'))).toBe(
+		true
+	);
+});

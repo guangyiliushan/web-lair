@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: security-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - configuration
   - auth
@@ -23,12 +23,9 @@ related:
   - backup-restore
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - configuration
     - deployment
-  reviewedBy: security-team
 ---
 
 本页目标是为生产环境配置必要变量，并避免真实密钥进入版本库。
@@ -55,17 +52,21 @@ verification:
 ### 认证与管理后台
 
 - `BETTER_AUTH_SECRET`
-- `ADMIN_LOGIN_SLUG`
 - `ADMIN_SETUP_TOKEN` 或对应文件配置
 
-初始化完成后，移除一次性初始化令牌来源。
+`ADMIN_LOGIN_SLUG` 为可选项（有默认值）。初始化完成后，移除一次性初始化令牌来源。
 
 ### 安全与运行
 
-- 抑制邮件所需 HMAC 密钥。
-- 加密密钥存储所需的 `SECRETS_KEYS` 和激活版本。
-- 后台任务心跳、备份健康检查和就绪探针所需变量。
-- 生产域名与监控域名保持一致。
+以下变量由系统强制校验，而不只是约定：
+
+- `SUPPRESSION_HMAC_KEY`：抑制列表哈希；生产环境缺失时拒绝启动。
+- `SUBSCRIBE_TOKEN_SECRET`：派生邮件确认令牌；生产环境缺失时拒绝启动。
+- `SECRETS_KEYS` 与 `SECRETS_KEY_ACTIVE`：已有加密密钥后，首次读写加密数据时失败关闭。
+- `READY_TOKEN`：生产环境缺失时，就绪探针对所有调用方返回 404。
+- `SENTINEL_TOKEN`：整栈 `up` 时缺失则拒绝启动。
+
+完整键列表及注释见 `.env.example`；备份凭据放在 `deploy/backup.env`，绝不放进 `.env`。
 
 ## 操作步骤
 

@@ -16,6 +16,7 @@ import {
 	readCommentAnchorDraft
 } from '$lib/server/services/comments-actions';
 import { renderDiscussion } from '$lib/server/services/comment-render';
+import { effectiveLicense, loadSiteLicenseSettings } from '$lib/server/services/content-license';
 import { visiblePostCondition } from '$lib/server/services/post-visibility';
 import { readRelatedForPublic } from '$lib/server/services/related-posts';
 import { resolveTaxonomyName } from '$lib/server/services/taxonomy';
@@ -59,6 +60,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			categorySourceLang: categories.sourceLang,
 			categoryNameI18n: categories.nameI18n,
 			allowComment: posts.allowComment,
+			meta: posts.meta,
 			translationGroup: posts.translationGroup,
 			translationOrigin: posts.translationOrigin,
 			writingOrigin: posts.writingOrigin,
@@ -120,7 +122,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	// group, in locale order — self included; x-default stays deferred.
 	const localeOrder = locales as readonly string[];
 	const sourceId = row.translatedFromPostId;
-	const needsSource = Boolean(sourceId) && (row.writingOrigin == null || row.aiHelp == null);
+	const needsSource =
+		Boolean(sourceId) &&
+		(row.writingOrigin == null || row.aiHelp == null || row.meta?.license == null);
 	// The source lookup depends only on `row`, so run it alongside the hreflang
 	// query instead of adding a second sequential round trip on translated
 	// pages. Visibility is part of the lookup: provenance is public disclosure,
@@ -130,7 +134,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			? db
 					.select({
 						writingOrigin: posts.writingOrigin,
-						aiHelp: posts.aiHelp
+						aiHelp: posts.aiHelp,
+						meta: posts.meta
 					})
 					.from(posts)
 					.where(
@@ -142,7 +147,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 					)
 					.limit(1)
 			: Promise.resolve([]);
-	const [siblings, sourceRows] = await Promise.all([
+	const [siblings, sourceRows, licenseSettings] = await Promise.all([
 		db
 			.select({
 				id: posts.id,
@@ -152,7 +157,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			})
 			.from(posts)
 			.where(and(eq(posts.translationGroup, row.translationGroup), visiblePostCondition(now))),
-		sourcePromise
+		sourcePromise,
+		loadSiteLicenseSettings()
 	]);
 	const tagRows = await db
 		.select({ name: tags.name })
@@ -195,9 +201,14 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		translationOrigin: sourceId ? row.translationOrigin : null,
 		isTranslation: Boolean(sourceId)
 	};
+	const source = sourceRows[0] as
+		| {
+				writingOrigin: string | null;
+				aiHelp: string[] | null;
+				meta?: { license?: unknown } | null;
+		  }
+		| undefined;
 	if (needsSource) {
-		const source = sourceRows[0] as
-			{ writingOrigin: string | null; aiHelp: string[] | null } | undefined;
 		const writingInherited = provenance.writingOrigin == null;
 		provenance.writingOrigin ??= source?.writingOrigin ?? null;
 		// Only inherit the detail when the effective writing claim is AI-assisted;
@@ -248,6 +259,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const readingSeconds = estimateReadingSeconds(html);
 	// OG/JSON-LD only: the body image is not promoted into a rendered hero.
 	const heroImage = firstImageFromMarkdown(row.content ?? '');
+	// Site default + this row's override. A translation with no explicit
+	// override inherits the group source's override before falling back to the
+	// site default. A hidden source yields no source row and therefore falls back.
+	const license = effectiveLicense(
+		licenseSettings,
+		row.meta?.license ?? source?.meta?.license ?? null
+	);
 
 	return {
 		seo: {
@@ -256,6 +274,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			image: heroImage,
 			imageAlt: null
 		},
+		license,
+		licensePlacement: licenseSettings.placement,
 		post: {
 			id: row.id,
 			slug: row.slug,

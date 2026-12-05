@@ -1,6 +1,6 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"timeline_empty": "まだ何もありません。",
-	"timeline_filter_all": "すべて",
-	"timeline_entry_count": "{count} 件"
+	"timeline_entry_count": "{count} 件",
+	"timeline_filter_all": "すべて"
 }

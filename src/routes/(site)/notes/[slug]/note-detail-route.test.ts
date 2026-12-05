@@ -244,6 +244,24 @@ describe('note detail load', () => {
 		});
 	});
 
+	it('inherits the group source license only when the note has no override', async () => {
+		service.findVisibleNote.mockResolvedValue({
+			...openNote,
+			license: null,
+			sourceLicense: { kind: 'spdx', id: 'MIT' }
+		});
+		const inherited = (await load(makeEvent())) as { license: unknown };
+		expect(inherited.license).toEqual({ kind: 'spdx', id: 'MIT' });
+
+		service.findVisibleNote.mockResolvedValue({
+			...openNote,
+			license: { kind: 'none' },
+			sourceLicense: { kind: 'spdx', id: 'MIT' }
+		});
+		const suppressed = (await load(makeEvent())) as { license: unknown };
+		expect(suppressed.license).toBeNull();
+	});
+
 	it('ships the explicit cover and its og:image for open notes', async () => {
 		const data = (await load(makeEvent())) as {
 			seo: { image: string | null; imageAlt: string | null };

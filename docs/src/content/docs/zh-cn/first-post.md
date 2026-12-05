@@ -7,7 +7,7 @@ audience:
   - owner
 status: published
 priority: P0
-owner: product-team
+owner: web-lair
 productVersions:
   - current
 reviewedAt: 2026-11-29
@@ -23,11 +23,8 @@ related:
   - markdown-cookbook
   - content-model
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: product-team
 ---
 
 本页目标是从初始化所有者到发布一篇前台可见的文章。

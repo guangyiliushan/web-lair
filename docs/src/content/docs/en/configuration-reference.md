@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - configuration
 translation:
@@ -21,11 +21,8 @@ related:
   - production-deployment
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - configuration
-  reviewedBy: platform-team
 ---
 
 This page is generated from the contract snapshot. Do not maintain the table by hand.
@@ -38,7 +35,7 @@ This page applies to `current`. Re-check contracts after every upgrade.
 
 - Name is the configuration key.
 - Current contract shows a default or structure description.
-- Surface identifies the admin area where the setting is normally managed.
+- Contract group is the snapshot section the key belongs to (`runtime`, `deployment` or `configuration`). The table lists keys and their current contract only; it does not say which admin page manages a setting.
 - Secret variables are not shown here; see [environment variables and secrets](./environment-and-secrets.md).
 
 <!-- generated:configuration -->

@@ -5,6 +5,7 @@ import { db } from '$lib/server/db';
 import { aiProviders } from '$lib/server/db/ai';
 import { notes, topics } from '$lib/server/db/content';
 import { requireAdminRole } from '$lib/server/authz';
+import { recordActivity } from '$lib/server/audit';
 import { getOption, OPTION_LANGS } from '$lib/server/config/options-registry';
 import {
 	createNoteTranslationDraft,
@@ -23,6 +24,11 @@ import {
 import { NOTE_MOODS } from '$lib/utils/note-meta';
 import { isSafeCoverUrl } from '$lib/utils/excerpt';
 import { isUuid } from '$lib/utils/uuid';
+import {
+	normalizeContentLicenseOverride,
+	readLicenseOverrideForm
+} from '$lib/utils/content-license';
+import { setNoteLicense } from '$lib/server/services/content-license';
 import {
 	acceptTranslation,
 	discardTranslation,
@@ -172,6 +178,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			locked: row.passwordHash !== null,
 			allowComment: row.allowComment,
 			emotions: Array.isArray(row.meta?.emotions) ? (row.meta.emotions as string[]) : [],
+			license: normalizeContentLicenseOverride(row.meta?.license ?? null),
 			placeholder: isNotePlaceholderSlug(row.slug),
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt
@@ -243,18 +250,6 @@ export const load: PageServerLoad = async ({ url }) => {
 				variant: 'outline',
 				href: '/admin/notes'
 			},
-			// Translation calls record `related_id = sourceId`, so a translation
-			// must link to its source note or the ledger looks empty.
-			...(note
-				? [
-						{
-							label: m.admin_ai_usage_action(),
-							iconName: 'chart-bar' as const,
-							variant: 'outline' as const,
-							href: `/admin/ai?relatedType=note&relatedId=${note.translatedFromNoteId ?? note.id}`
-						}
-					]
-				: []),
 			// Save/publish live in the admin header (posts parity); the page
 			// binds the ids to its autosave/publish handlers.
 			{
@@ -490,6 +485,27 @@ export const actions: Actions = {
 			return fail(404, { message: m.admin_notes_edit_err_not_found() });
 		if (result.kind === 'invalid') return fail(400, { message: result.message });
 		return { success: true };
+	},
+
+	/** License override lives in meta (inherit / none / concrete license). */
+	license: async ({ locals, request }) => {
+		await requireAdminRole();
+		const form = await request.formData();
+		const id = str(form, 'id').trim();
+		if (!id || !isUuid(id)) return fail(400, { message: m.admin_notes_edit_err_bad_id() });
+		const parsed = readLicenseOverrideForm((name) => form.get(name)?.toString() ?? null);
+		if (!parsed.ok) return fail(400, { message: m.admin_license_invalid() });
+		const ok = await setNoteLicense(id, parsed.override);
+		if (!ok) return fail(404, { message: m.admin_notes_edit_err_not_found() });
+		await recordActivity(db, {
+			event: 'note.license_update',
+			actorId: locals.admin?.userId ?? locals.user?.id ?? null,
+			refType: 'note',
+			refId: id,
+			payload: { override: parsed.override },
+			deliver: false
+		});
+		return { licenseSaved: true };
 	},
 
 	/** Password gate arm/disarm ('' clears; a change revokes every unlock). */

@@ -1,12 +1,16 @@
 # Deployment runbook (web-lair)
 
 > Target: one self-hosted Ubuntu 24.04 box behind Caddy. Branches deploy by
-> commit; the image builds on the box and is tagged with the commit SHA. Every
-> step is idempotent unless marked otherwise.
+> commit; a manual deploy builds the image on the box and tags it with the commit
+> SHA (installer deployments pull the published image instead, §9). Every step
+> is idempotent unless marked otherwise.
 
 > Scope: operational procedures only (deploy, update, rollback, backup,
 > monitoring, email ops). The security model lives in `deploy/SECRETS.md`,
 > privacy/DSR in `deploy/PRIVACY.md`, edge configuration in `deploy/EDGE.md`.
+> One-off procedures and their receipts are archived in
+> `deploy/history/one-offs.md`; the installer has its own guide in
+> `installer/docs/INSTALL.md`.
 
 > [!IMPORTANT]
 > Production commands go through `deploy/compose-prod.sh`: a bare
@@ -27,6 +31,11 @@ user: uid/gid must be 1000 to match the image `node` user, otherwise the
 bind-mounted `${DATA_DIR}` is not writable by the app.
 
 ## 1. First deploy
+
+Preferred path: the installer (`installer/docs/INSTALL.md`, §9) runs the preflight
+probes, writes the managed `.env` block, applies the plan and records a receipt.
+This section is the manual equivalent — the reference for what each step does,
+and the fallback when the installer cannot be used.
 
 Pull the monitoring image before `up` (a failed pull aborts the deploy); if the
 registry is unreachable, deploy without Gatus first
@@ -101,7 +110,7 @@ Compose mounts a file secret at `/run/secrets/<key>`, so the key must be
 
 `/run/secrets/admin-setup-token` is the default inside the container; set
 `ADMIN_SETUP_TOKEN_FILE` only if the mount lands elsewhere. Recreate the app
-container after changing the mount (`docker compose up -d --force-recreate app`).
+container after changing the mount (`deploy/compose-prod.sh up -d --force-recreate app`).
 
 Confirm the source on the next boot — one line, never the value:
 
@@ -120,6 +129,10 @@ app container so the bind mount disappears. A consumed token is not dangerous
 (the marker answers 403 first) but it should stop existing.
 
 ### 1.1 Required `.env` keys
+
+`.env.example` is the authoritative key list and carries the full comments; it is
+part of the install contract (`deploy/secret-inventory.json` lists every
+sensitive variable). This table only adds the production notes.
 
 | Key                                                    | Value                                                                                                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -225,8 +238,8 @@ Subscription tokens:
   render "link expired" and never confirm. Unsubscribe links are not TTL-bound,
   but a pending/unsubscribed resubmit outside the 15-minute resend cooldown
   rotates the token, so older mails' links stop working — the newest mail always
-  carries a valid opt-out. A stable, never-rotating unsubscribe token is a
-  registered follow-up.
+  carries a valid opt-out. A stable, never-rotating unsubscribe token is a known,
+  deliberate gap.
 - `SUBSCRIBE_HMAC_KEY` (`openssl rand -base64 32`) keys the per-address
   **5 / 24 h** cap. Empty/invalid degrades to IP-only limiting (`10 / h`) and
   logs `[email-hash] SUBSCRIBE_HMAC_KEY is missing...`; set it in production.
@@ -276,20 +289,21 @@ dump=/srv/web-lair/pre-migrate/pre-migrate-$(date +%F_%H%M%S).dump
 deploy/compose-prod.sh exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump.tmp"
 mv "$dump.tmp" "$dump"
 deploy/compose-prod.sh exec -T db pg_restore -l < "$dump" > /dev/null
-deploy/compose-prod.sh run --rm app node bin/lair db migrate-prod
-deploy/compose-prod.sh run --rm app node bin/lair site ensure-categories
-deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
-# Default maintenance schedules (idempotent; adjust in admin afterwards).
-# Seed rows are one-per-job and use options.site.timezone (fallback UTC); times
-# are not critical for maintenance, and admin-created schedules use the same tz.
-deploy/compose-prod.sh run --rm app node bin/lair site ensure-schedules
+# pre = the migration; post = the baseline gate, the fallback category, the
+# default maintenance schedules (one seed row per job, options.site.timezone,
+# fallback UTC — adjust in admin afterwards) and the suppression-version gate.
+# `--print` lists the exact commands; run them by hand to stop at a failed step.
+deploy/compose-prod.sh run --rm app node bin/lair deploy pre
+deploy/compose-prod.sh run --rm app node bin/lair deploy post
 deploy/compose-prod.sh up -d
 deploy/compose-prod.sh ps          # all healthy
 ```
 
-These four steps equal `deploy/compose-prod.sh run --rm app node bin/lair deploy post`
-(ordered in `scripts/deploy-hooks.ts`); the manual form lets you stop at the
-failed step.
+The hook order is fixed in `scripts/deploy-hooks.ts`: `deploy pre` runs
+`db migrate-prod`; `deploy post` runs `db verify-baseline`,
+`site ensure-categories`, `site ensure-schedules` and
+`db verify-suppression-version`. The manual form is the same four commands in
+that order.
 
 ### 1.5 Smoke
 
@@ -336,236 +350,18 @@ Then run the §1.4 migrate block unchanged (it is idempotent) and finish with
 `.env` so a rollback is a tag change. Never roll back a migration without
 restoring the pre-migration dump.
 
-### 2.1 Consolidated baseline rebuild (one-off, 2026-10-18)
+### 2.1 Boxes from an older schema generation
 
-A consolidation pass regenerated the single `0000_baseline.sql` in place (49 tables) instead of
-appending a migration, so `scripts/migrate.ts` **refuses to start** on a pre-consolidation
-database (`[migrate] this database predates the consolidated baseline`). Upgrade such a
-box by rebuilding the schema and restoring data. Run from the app directory
-with the target image pinned in `.env` (`APP_IMAGE=web-lair-app:<sha>`):
-
-```bash
-set -euo pipefail
-cd /srv/web-lair/app
-grep -Eq '^APP_IMAGE="?web-lair-app:' .env || { echo 'pin APP_IMAGE first' >&2; exit 1; }
-export APP_IMAGE=$(grep -E '^APP_IMAGE=' .env | cut -d= -f2- | tr -d '"')
-case "$APP_IMAGE" in *:local) echo 'APP_IMAGE=:local is overwritten per build; pin a SHA tag' >&2; exit 1;; esac
-docker image inspect "$APP_IMAGE" > /dev/null
-docker run --rm --entrypoint node "$APP_IMAGE" -e \
-  "const fs=require('node:fs'); if(!fs.readFileSync('drizzle/0000_baseline.sql','utf8').includes('CREATE TABLE \"email_suppressions\"')){console.error('image predates the consolidated baseline');process.exit(1)}"
-STAMP=$(date +%F_%H%M%S)
-BK=/srv/web-lair/pre-migrate
-mkdir -p "$BK"
-sudo systemctl stop web-lair-drain.timer || true
-sudo systemctl stop web-lair-drain.service || true
-# Pause Backrest (§4): no snapshot may capture a dropped/half-restored database.
-deploy/compose-prod.sh stop backrest || true
-docker rm -f web-lair-drain >/dev/null 2>&1 || true
-deploy/compose-prod.sh stop app
-deploy/compose-prod.sh up -d db
-for i in $(seq 1 30); do deploy/compose-prod.sh exec -T db pg_isready -h 127.0.0.1 -q && break; [ "$i" = 30 ] && { echo 'db not ready' >&2; exit 1; }; sleep 2; done
-
-# Refuse to rebuild an empty/unknown database: record the critical row count.
-USERS=$(deploy/compose-prod.sh exec -T db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from \"user\""')
-[ "${USERS:-0}" -gt 0 ] || { echo 'no user rows before rebuild; aborting' >&2; exit 1; }
-echo "pre-rebuild user rows=$USERS" | tee "$BK/pre-counts-$STAMP.txt"
-
-# Full backup first; no -t (a TTY merges pg_dump warnings into stdout).
-deploy/compose-prod.sh exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-  > "$BK/pre-consolidation-$STAMP.dump"
-deploy/compose-prod.sh exec -T db pg_restore -l < "$BK/pre-consolidation-$STAMP.dump" > /dev/null
-# TOC presence is not data: an empty dump still lists every table. Count the
-# user rows inside the archive before dropping anything.
-DUMP_USERS=$(docker exec -i db pg_restore -a -f - < "$BK/pre-consolidation-$STAMP.dump" 2>/dev/null | \
-  bash deploy/backup/count-user-rows.sh)
-[ "$DUMP_USERS" = "$USERS" ] || { echo "dump has $DUMP_USERS user rows, expected $USERS; aborting" >&2; exit 1; }
-
-# Data-only file: column lists + FK triggers disabled inside the transaction.
-{ echo 'BEGIN;'; echo 'SET LOCAL session_replication_role = replica;'; \
-  deploy/compose-prod.sh exec -T db sh -c \
-  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --data-only --column-inserts --no-owner --no-privileges -n public'; \
-  echo 'COMMIT;'; } > "$BK/pre-consolidation-data-$STAMP.sql"
-test -s "$BK/pre-consolidation-data-$STAMP.sql"
-grep -q '^INSERT INTO' "$BK/pre-consolidation-data-$STAMP.sql" || { echo 'data dump has no rows; aborting' >&2; exit 1; }
-
-# The suppression backfill runs after the drop; a bad key here would leave the
-# app stopped with an empty schema. Check it while the old database is intact.
-deploy/compose-prod.sh run --rm app node -e \
-  "const s=(process.env.SUPPRESSION_HMAC_KEY??'').trim(); if(!/^[A-Za-z0-9+/_-]+={0,2}$/.test(s)||![43,44].includes(s.length)||Buffer.from(s,'base64').length!==32){console.error('SUPPRESSION_HMAC_KEY invalid');process.exit(1)}"
-
-# Empty schema, fresh baseline, restore data. All psql runs inside the container
-# so $POSTGRES_USER/$POSTGRES_DB are expanded there, never on the host.
-deploy/compose-prod.sh exec -T db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "drop schema if exists drizzle cascade;" -c "drop schema if exists public cascade;" -c "create schema public;"'
-deploy/compose-prod.sh run --rm app node bin/lair db migrate-prod
-deploy/compose-prod.sh exec -T db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-  < "$BK/pre-consolidation-data-$STAMP.sql"
-RESTORED=$(deploy/compose-prod.sh exec -T db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from \"user\""')
-[ "$RESTORED" = "$USERS" ] || { echo "restored user rows=$RESTORED, expected $USERS; aborting" >&2; exit 1; }
-
-# Seed the fallback category only after the restore: running it before would
-# insert a row the dumped categories data may already carry.
-deploy/compose-prod.sh run --rm app node bin/lair site ensure-categories
-
-# Backfills + verification run inside the image (host has no pnpm/tsx).
-deploy/compose-prod.sh run --rm app node bin/lair db backfill-consent --apply
-deploy/compose-prod.sh run --rm app node bin/lair db backfill-suppressions --apply
-deploy/compose-prod.sh run --rm app node bin/lair db verify-suppression-version
-deploy/compose-prod.sh run --rm app node bin/lair site ensure-schedules
-deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
-deploy/compose-prod.sh up -d
-sudo systemctl start web-lair-drain.timer
-deploy/compose-prod.sh start backrest || true
-```
-
-Requirements/notes:
-
-- The backrest image must exist locally: `deploy/compose-prod.sh up` builds it
-  when missing (registry + Alpine repo access), so build it explicitly after
-  every deploy and after any `docker image prune`: `deploy/compose-prod.sh build backrest`.
-- `SUPPRESSION_HMAC_KEY` must be present in `.env` before the backfills (they
-  refuse unkeyed hashes; production boot checks it too).
-- `SET LOCAL session_replication_role = replica` requires the compose Postgres
-  superuser (the default `POSTGRES_USER` here). It disables FK triggers for the
-  restore only; `--column-inserts` makes the dump immune to the two consolidation columns.
-- The data-only restore never touches `drizzle.__drizzle_migrations`: the fresh
-  ledger written by `migrate.ts` must remain the only row.
-- **tags are ASCII-only since 2026-10-23.** Before restoring a pre-taxonomy
-  dump, audit the old rows (`select name, slug from tags where name !~ '^[A-Za-z0-9 .,+#&''()/_-]+$' or slug !~ '^[a-z0-9][a-z0-9._+~-]*$'`);
-  a legacy CJK tag name aborts the data restore _after_ the schema drop (CHECKs
-  are not disabled by `session_replication_role = replica`). Rename/drop those
-  rows in the source dump first, or the restore will fail with `23514`.
-- Verify output must match the baseline generation the image carries — the current single baseline
-  images print **60 tables / 138 indexes / 131 checks / 62 FKs / 41 uuidv7**
-  (§2.3); older images print their own generation. If anything fails after the
-  drop, **do not re-run §2.1**; restore the full `pre-consolidation-<stamp>.dump` per §3
-  and ask for review.
-
-### 2.2 Provenance baseline rebuild (one-off, 2026-10-20)
-
-The provenance window regenerated the single `0000_baseline.sql` again (six AI
-provenance columns, three CHECKs, one FK, one partial FK index). The journal
-timestamp is intentionally unchanged, so `scripts/migrate.ts` now exits 1 on a
-pre-provenance database with the `[migrate] this database predates the provenance
-baseline` message. Rebuild; do **not** hand-apply the baseline over a live schema.
-
-Use the §2.1 sequence unchanged — stop timers/drain, pre-count users, full dump,
-validate the dump, data-only dump, drop `public`/`drizzle`, `migrate.ts`, restore,
-then verify — with these differences:
-
-```bash
-# 1. The image must already contain the provenance baseline.
-docker run --rm --entrypoint node "$APP_IMAGE" -e \
-  "const fs=require('node:fs'); if(!fs.readFileSync('drizzle/0000_baseline.sql','utf8').includes('\\\"writing_origin\\\"')){console.error('image predates provenance');process.exit(1)}"
-
-# 2. After the data restore, re-apply the two test disclosures (idempotent).
-#    Replace with an authoritative backfill list before the next restore.
-psql ... -v ON_ERROR_STOP=1 -c "
-  update posts set writing_origin='none', provenance_source='author', provenance_updated_at=now()
-    where slug='welcome-to-lair' and writing_origin is distinct from 'none';
-  update posts set writing_origin='mostly_ai', provenance_source='author', provenance_updated_at=now()
-    where slug='real-data-ui' and writing_origin is distinct from 'mostly_ai';"
-
-# 3. The post-provenance gate.
-node bin/lair db verify-baseline   # the image's generation (§2.3: 60 / 138 / 131 / 62 / 41)
-```
-
-A pre-provenance full dump is a **different generation**: §3 detects it by the
-absence of `posts.writing_origin` and skips `verify-baseline`; restore it with
-the image tag that matches that dump.
-
-### 2.3 Single-baseline rebuild (one-off, 2026-11-21)
-
-This rebuild regenerated `drizzle/0000_baseline.sql` from the live schema, folding every
-migration through `0009` (the `job_scripts` table included) into one file: 60
-tables, sha256
-`f240bab8c71d627f48f5ce2d20ee57f99ab516d426eaf3ab2ecdb36b63031dea`. The journal
-keeps a single entry (`0000_baseline`) with a **new** `when` (`1795190891655`),
-and the `0000`–`0008` files are gone from `drizzle/`. The pre-regen tree — whose
-journal has **ten** entries (`0000`–`0009`) and still ships
-`0009_job_scripts.sql` — stays in git at the `pre-baseline-regen` tag
-(`a95bd462`, the last commit before the regeneration). The tag deliberately
-does **not** point at `8cb780fe`: that commit predates `0009`, so its
-nine-entry journal cannot be paired with the ten-row pre-stamp ledger (the gate
-goes red on A1 because that baseline has no `job_scripts`).
-
-Existing databases are upgraded by **stamping** the new ledger row (A′), not by
-replaying the baseline. An unstamped pre-rebuild database usually fails `migrate`
-on the first `CREATE TABLE` (relation already exists), and that is expected: do
-not drop the schema by hand and do not retry. It is not a reliable signal,
-though. The migrator compares only the newest ledger row's `created_at` with
-the journal `when`, so a database whose `0009` landed after the regeneration
-skips the baseline silently with a correct schema. `db verify-baseline` is the
-discriminator (§4.7 maps each shape to its restore path).
-
-```bash
-# A stamped database: migrate does nothing, the gate passes.
-deploy/compose-prod.sh run --rm app node bin/lair db migrate-prod   # no-op
-deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
-# → 60 tables / 138 indexes / 131 checks / 62 FKs / 41 uuidv7
-```
-
-- Stamp = one row in `drizzle.__drizzle_migrations` carrying the baseline sha256
-  and the journal `when`. Back up the old rows first; the rebuild kept its
-  pre-stamp rows in `ledger-before-*.txt` beside the backups. A copy drill and
-  the live stamp both ended with `migrate` a no-op and this gate green.
-- The baseline is frozen once stamped: editing the SQL without bumping the
-  journal `when` is silently skipped by the migrator (it compares timestamps
-  only).
-- A box whose ledger shape is unknown: rebuild with the §2.1/§2.2 sequence (full
-  dump → empty `public`/`drizzle` → `migrate-prod` → data-only restore →
-  verify). Never hand-apply the baseline over a live schema.
-- `scripts/migrate.ts` keeps its historical preflights (pre-consolidation, pre-provenance,
-  …). Decision: keep the old names for now — they still name the rebuild procedure
-  for old boxes; revisit when the 0009b cleanup ships.
-
-### 2.4 Append squash + rebuild, generic baseline name (one-off, 2026-11-28)
-
-Three v1 migration folders appended after the previous baseline
-(`20261126045112_notification_secrets`, `20261126173344_abc_night`,
-`20261128091100_note_cover`) were folded into **one** baseline folder named
-`20261129014437_baseline`. The name part is exactly `baseline` — no
-branch/task/design words. The 14-digit UTC prefix is a **v1 migrator
-requirement**, not a label: `readMigrationFiles` slices `created_at` out of
-`name.slice(0, 14)` and inserts it into a `bigint`; a folder named just
-`baseline` makes that `NaN` and `migrate` dies with `invalid input syntax for
-type bigint` (verified). Generate with `drizzle-kit generate --name baseline`
-and keep the generated prefix.
-
-Generation after the squash: **60 tables / 138 indexes / 138 checks / 63 FKs /
-40 uuidv7**, sha256
-`38f936d52f6ba3c46de31169c889575d04dc2be2a0ad738e45e0dcf20e379bac`
-(1181 lines). Counts quoted in §2.2/§2.3 are historical generations. The
-pre-squash folders are archived at
-`notes/backups/db-baseline-20261128/drizzle-pre-squash/`.
-
-**How a stale box fails.** drizzle v1 decides what to run by **ledger name**
-(`getMigrationsToRun`: local migrations whose `name` is absent from
-`__drizzle_migrations`), not by timestamp. A database stamped with an old
-baseline name does not match the new folder, so the migrator replays the
-CREATE-only baseline and fails loudly on the first `CREATE TABLE` —
-`migrate.ts` catches that and prints the rebuild pointer. The `noteCover`
-preflight (notes/drafts `cover_image` + `cover_alt`) additionally catches a box
-whose ledger was hand-stamped to the new name but whose schema predates the
-columns (42703 would otherwise only surface on the first read). Rebuild such a
-box with the §2.1 sequence; never hand-apply the baseline.
-
-Live dev rebuild (`local`): full dump + data-only dump → drop
-`public`/`drizzle` → `migrate` (ledger = 1 row, hash = baseline sha256) →
-data restore (90 rows across 16 tables at dump time, `--column-inserts`) →
-`ensure-categories` / `ensure-org` / `ensure-pages` / `ensure-schedules` →
-`db verify-baseline` phase A green, plus phase A+B on a throwaway database.
-Every public table's row count is identical before and after the restore;
-backups, row-count snapshots and the probe logs live in
-`notes/backups/db-baseline-20261128/`.
-
-`local_e2e` was rebuilt with the same sequence: ledger = 1 row, 60 tables,
-109 rows preserved (per-table identical). Its `job_schedules` stays empty (the
-specs seed and clean their own rows), `qa-seed --status` still reports the
-fixture set, and phase A + `site verify-pages` are green there too.
+The schema ships as one frozen baseline folder (`drizzle/<timestamp>_baseline`).
+`db migrate-prod` matches by ledger **name**, and `db verify-baseline` compares
+the target database against the counts pinned in the image's own
+`scripts/verify-baseline.ts` (`EXPECTED`) — read the gate output, never a number
+quoted in a document. A box whose gate stays red belongs to an older generation:
+rebuild it with the full-dump → drop → `migrate-prod` → data-only restore
+sequence recorded in [`deploy/history/one-offs.md`](history/one-offs.md)
+(§2.1–2.4 and §4.7 there), and keep the dump, its ledger rows and the image
+generation as one unit (§3). Never hand-apply the baseline over a live schema,
+and never edit the baseline SQL without generating a new folder.
 
 ## 3. Rollback
 
@@ -642,8 +438,9 @@ sudo systemctl start web-lair-drain.timer
 deploy/compose-prod.sh start backrest
 ```
 
-If §2.1 failed after the schema drop, **do not re-run it**; restore the
-`pre-consolidation-<stamp>.dump` exactly as above and ask for review. Never restore a
+If a rebuild (`deploy/history/one-offs.md` §2.1) failed after the schema drop,
+**do not re-run it**; restore the full pre-rebuild dump exactly as above and ask
+for review. Never restore a
 pre-consolidation dump into a schema that already has the consolidated tables without dropping it first:
 `pg_restore` without `--clean` fails on existing objects, and `--clean` leaves
 `email_suppressions` behind because it is absent from the old dump.
@@ -723,8 +520,8 @@ GitHub can no longer mint an admin/owner session (`user.validateUserInfo`
 rejects it with `admin_github_sign_in_blocked`; the refusal is logged as
 `[auth] admin GitHub sign-in blocked`). Email + TOTP or a passkey remain; the
 passkey sign-in UI is not shipped yet, so email + TOTP is the available admin path
-today. The tailnet owner hand-off (loopback/tailnet identity) is a separate,
-registered path.
+today. The tailnet owner hand-off (loopback/tailnet identity) is a separate path,
+tracked outside this repository.
 
 Sessions minted through GitHub **before** this deploy are not distinguishable
 after the fact (the session row stores no login method) and keep their role
@@ -761,7 +558,7 @@ state. Node 24+ is required because Argon2id uses `node:crypto` `argon2`
 
 ## 4. Backups
 
-Two repositories with two passwords (secrets register §0.1).
+Two repositories with two passwords (`deploy/SECRETS.md` §3).
 
 **Who runs what .** The schedule belongs to Backrest (the `backrest`
 service in `compose.prod.yaml`, UI on `127.0.0.1:9898`); the systemd backup
@@ -794,8 +591,8 @@ repository only fight over the lock.
 # still valid; its timer is not.
 sudo deploy/compose-prod.sh stop backrest          # never two writers on one repo
 sudo systemctl start web-lair-backup.service       # EnvironmentFile = deploy/backup.env
-# or, without systemd:
-# set -a; . deploy/backup.env; set +a; sudo deploy/backup/backup.sh
+# or, without systemd (sudo resets the environment, so load the file on its side):
+# sudo bash -c 'set -a; . /srv/web-lair/app/deploy/backup.env; set +a; exec /srv/web-lair/app/deploy/backup/backup.sh'
 sudo deploy/compose-prod.sh start backrest
 # sudo: the scheduled hook runs as root inside the container and writes
 # root-owned pg.dump into $BACKUP_DIR, so an unprivileged run cannot replace it
@@ -814,30 +611,13 @@ docker run --rm -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY
     restic/restic:0.19.1 --repo "$RESTIC_CONFIG_REPOSITORY" init )
 ```
 
-### 4.1 Migrating a pre-split repository (one-off)
+### 4.1 Repositories created before the split
 
-A repository created by the old `backup.sh` holds snapshots whose path set includes
-`/config` (`.env` in the data repository). `--group-by paths` gives that path set
-its own forget group, so the new nightly snapshots never age those old ones out —
-the historical `.env` copies would stay readable with the data-repository password.
-
-```bash
-set -a; . deploy/backup.env; set +a
-# list the path set of every snapshot; old ones show "/config"
-docker run --rm -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  restic/restic:0.19.1 --repo "$RESTIC_REPOSITORY" snapshots --json \
-  | grep -o '"paths":\[[^]]*\]'
-# after checking each id (destructive: prunes the data those snapshots own)
-docker run --rm -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-  restic/restic:0.19.1 --repo "$RESTIC_REPOSITORY" forget <ids> --prune
-```
-
-The drill below asserts "no `.env` in **any** data snapshot", so before this
-migration it fails by design — that failure is the confirmation that old snapshots
-exist, and the list above tells you which ids to forget.
-
-Credentials come from `deploy/backup.env` (mode 600, loaded by the systemd
-unit — never from `.env`, so the app container cannot read them).
+A data repository created by the old single-repository `backup.sh` keeps `.env` in
+its old snapshots, and `--group-by paths` never ages that path set out. The forget
+procedure is recorded in [`deploy/history/one-offs.md`](history/one-offs.md) §4.1.
+The drill below asserts "no `.env` in **any** data snapshot", so such a repository
+fails the drill by design until those snapshots are forgotten.
 
 The script dumps PG to a temp file, validates it with `pg_restore -l`, swaps it
 over `pg.dump` (a failed night never truncates yesterday's good copy), resolves
@@ -916,7 +696,8 @@ is in the **data** repository. Restore order matters:
    authenticate, and a webhook delivery must carry a valid signature.
 4. Keep every key version that a retained backup may still reference. Retiring
    a version makes dumps from before the rotation unreadable by design
-   (`scripts/verify-secret-key-versions.ts`, three-phase rotation).
+   (`node bin/lair secrets verify-keys --retire <n>`; three-phase rotation,
+   `deploy/SECRETS.md` §5.2).
 
 | Have                                    | Result                                                                                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -951,7 +732,7 @@ into `webhook_secrets` is not. Do it in this order:
 ```bash
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 # 1) Dump immediately before the data step (this is the only undo).
-sudo -u deploy docker compose -f compose.prod.yaml exec -T db \
+deploy/compose-prod.sh exec -T db \
   sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
   > "/srv/web-lair/pre-webhook-backfill-$STAMP.dump"
 
@@ -1038,24 +819,10 @@ volume.
 token` naming the line, so a bad edit in `entrypoint.sh` cannot silently become
   "no backups".
 
-**Switch procedure (one-off, on the target host):**
-
-```bash
-cd /srv/web-lair/app
-# The derived image is built locally (see §4.4); a bare `up` would build it too,
-# which needs registry + Alpine repo access. Do it explicitly while the old
-# schedule is still running, so a failed build changes nothing.
-deploy/compose-prod.sh build backrest
-sudo systemctl disable --now web-lair-backup.timer web-lair-backup-check.timer
-# the unit files stay in /etc/systemd/system (history); their [Timer] sections
-# are gone in the repo, so re-copying them cannot re-arm a second schedule
-deploy/compose-prod.sh up -d backrest
-deploy/compose-prod.sh logs --tail 30 backrest      # expect "rendered /config/config.json"
-curl -fsS http://127.0.0.1:9898/ > /dev/null && echo ui-ok
-# one real run, then confirm the dedicated check went green:
-curl -fsS -X POST 127.0.0.1:9898/v1.Backrest/Backup \
-  -H 'Content-Type: application/json' --data '{"value":"lair-nightly"}'
-```
+The one-off switch away from the systemd backup timers (disable them, build and
+start `backrest`, trigger one run, confirm the dedicated check) is recorded in
+[`deploy/history/one-offs.md`](history/one-offs.md) §4.4; a box installed since then
+only needs §6.
 
 **Failure semantics (why a green check means something).**
 `CONDITION_SNAPSHOT_START` is wired `ON_ERROR_CANCEL`: a dump that fails any gate
@@ -1171,94 +938,15 @@ source/key version from the page, `/i` status for one live and one deleted key,
 and how long the drill took (RTO) — the page's read-only Database block shows
 the mode, masked host and applied-migration count after the restore.
 
-### 4.7 Restoring across the baseline split
+### 4.7 Restoring across generations
 
-A dump is not only row data. `deploy/backup/backup.sh` runs `pg_dump -Fc`
-against the whole database, so every `pg.dump` carries the `public` schema
-**and** the migration ledger `drizzle.__drizzle_migrations`. The dump comes
-from Backrest's snapshot-start hook, in the same run that snapshots
-`$DATA_DIR`, so one snapshot is one consistent tuple. What the dump cannot
-carry is the image generation that wrote it, and since the single-baseline rebuild (§2.3) the ledger
-no longer matches images built before the regeneration. A restore is therefore
-a triple — dump, ledger rows, image generation — and all three must agree.
-
-Classify the restored shape with the gate, before `up` and before `migrate`:
-
-```bash
-deploy/compose-prod.sh run --rm app node bin/lair db verify-baseline
-# green                       → current shape: start the pre-rebuild image
-# A8 red, job_scripts present → 0009-era, not stamped: stamp per §2.3, then
-#                               migrate (no-op) and re-run this gate
-# job_scripts missing         → pre-0009: rebuild per the §2.3 bullet
-```
-
-A8 is what makes this reliable: it requires one ledger row per journal entry
-and the baseline hash in the ledger, so it rejects both pre-rebuild shapes.
-`migrate` alone does not, because it compares only the newest ledger row's
-`created_at` with the journal `when`; "migrate did not complain" proves nothing
-here. On the stamp itself, back up the old rows first (the §2.3 procedure).
-
-Undoing the stamp — putting a stamped box back on the 0009-era ledger so a
-pre-rebuild image can run on it — is the mirror image, and it is drill-verified
-(the receipt is kept outside this repo):
-
-1. back up the current rows (`id`, `hash`, `created_at`, ordered by `id`);
-   the single-baseline rebuild kept its pre-stamp rows in
-   `ledger-before-*.txt` (operator-side copy);
-2. restore those ten rows (`0000`–`0009`) into `drizzle.__drizzle_migrations`;
-3. check out the matching drizzle tree —
-   `git worktree add ../pre-regen pre-baseline-regen` — and run **that**
-   generation's `node bin/lair db verify-baseline`; green means the ten-row
-   ledger and the ten-entry journal agree;
-4. only then start the pre-rebuild image that matches the dump.
-
-Neither half works on its own: a stamped ledger against the tag's tree fails A8
-(ten rows, one journal entry), and `8cb780fe` against the ten-row ledger fails
-A1 (that baseline predates `job_scripts`). Dump, ledger rows and image
-generation still have to be one generation (§3).
-
-Forbidden combinations, none of them "just for a few minutes":
-
-- **Stamping a schema that is not the baseline.** The stamp rewrites the
-  ledger only. Stamp a pre-0009 dump and `job_scripts` stays missing while the
-  frozen baseline claims it: the table-set check refuses the box, and
-  `migrate` will never create the table because the ledger says it already
-  ran.
-- **Rebuilding a pre-0009 dump and starting the app without the backfill.**
-  The rebuild creates an empty `job_scripts` (it is in the baseline) and the
-  old dump has no rows for it, while `$DATA_DIR/jobs` still holds every
-  script. The image reads a script from the DB only when a row for it exists
-  and falls back to the file otherwise (`reason=fallback`), but every save
-  writes the DB, so the two copies diverge from the first edit and 0009b
-  later deletes the files. Backfill before `up`:
-
-  ```bash
-  deploy/compose-prod.sh run --rm app node bin/lair jobs import-scripts --apply
-  ```
-
-  Dry-run first (no `--apply`): a name whose file and row hash differ is a
-  conflict and aborts the whole import instead of guessing.
-
-- **A current dump on a pre-rebuild image.** The image's journal is older than the
-  ledger, so `migrate` no-ops and the app runs without touching
-  `job_scripts`: edits land in `$DATA_DIR` only, the rows stay stale, and the
-  next start on the older image reads the stale rows. Nothing errors.
-- **A dump restored over live schemas.** `pg_restore` fails on existing
-  objects; `--clean` leaves the tables the old dump does not contain. §3 drops
-  `public` and `drizzle` first for this reason.
-- **A dump paired with a different `$DATA_DIR`.** Mixing a hand-picked dump
-  with yesterday's data tree gives scripts and rows from different moments.
-  After a restore, dry-run the exporter against the live tree; it compares
-  each row's `content_hash` with the file and writes nothing:
-
-  ```bash
-  deploy/compose-prod.sh run --rm app sh -c \
-    'node bin/lair jobs export-scripts --out "$DATA_DIR/jobs"'
-  ```
-
-`deploy/restore-drill.sh` (§4.5) proves the dump's data, not its generation:
-row counts and FK orphaning can pass on a dump that will fail A8. Keep the
-gate output with the drill receipt.
+A dump is a triple — row data, `drizzle.__drizzle_migrations` rows and the image
+generation that wrote it — and all three must agree. After any restore, and before
+`migrate` or `up`, classify the shape with `node bin/lair db verify-baseline`. The
+shape table, the ledger-stamping procedure and the forbidden combinations are
+recorded in [`deploy/history/one-offs.md`](history/one-offs.md) §4.7.
+`deploy/restore-drill.sh` (§4.5) proves the data, not the generation: keep the gate
+output with the drill receipt.
 
 ## 5. Monitoring
 
@@ -1304,11 +992,6 @@ internal `/admin` 303 guard is.
 
 All five are unset-tolerant (the hook logs and skips), so a fresh install without
 healthchecks does not fail every run.
-
-**Handoff note:** the original monitoring task list said "deadman (5m), backup, optional external
-HTTP" — the backup stack alone now owns four of these, and `CHECK_PING_URL`
-changed owner (systemd weekly unit → Backrest `checkPolicy`). Do not copy the
-old timer's period; use the table above.
 
 Kuma setup: create monitors, then paste the push URL into `JOBS_HEARTBEAT_URL`
 (Kuma expects `.../api/push/<key>?status=up&msg=OK`).
@@ -1462,10 +1145,6 @@ ALLOW_GAME_DAY=1 bash deploy/game-day.sh --drill all --receipt /srv/web-lair/dri
   recovery in ~10 s: it measures the detection path, not production noise
   thresholds.
 
-Local receipt (2026-11-16):
-**pg detected 10 s / recovered 10 s · container detected 10 s / recovered 11 s**
-(gatus v5.38.0, `postgres:18`, `nginx:alpine`).
-
 ## 6. Background timers (drain)
 
 ```bash
@@ -1523,80 +1202,12 @@ a silent `200` would let the receiver drop a valid opt-out. The ordinary form
 endpoints must keep rejecting Origin-less POSTs with `403` — see
 `src/lib/server/security/csrf.ts`.
 
-### 6.2 Stop-write window drill (`job_scripts`)
+### 6.2 `job_scripts` cutover drill
 
-`0009b` makes `job_scripts` the only script source, so the cutover needs a
-short **stop-write window**: stop the drain, migrate, export the table to the
-filesystem layout as the rollback artifact, import it back, verify. Rehearse on
-a copy — never on the database the app is serving.
-
-**Expected**: no run is claimed while the window is open (the drain is the only
-claimant and schedules live in the DB), the migration is idempotent, and every
-row's `content_hash` survives export -> wipe -> import byte for byte. A second
-import reports `0 insert, 0 replace, N unchanged`.
-
-```bash
-# 0. stop writes (systemd box). The timer is the only claimant.
-sudo systemctl stop web-lair-drain.timer
-systemctl list-timers --all | grep web-lair-drain   # must print nothing
-pgrep -af 'jobs/drain.ts'                          # must print nothing
-
-# 1. copy the live database (read-only on the source)
-deploy/compose-prod.sh exec db psql -U "$POSTGRES_USER" -d postgres \
-  -c 'drop database if exists m7_drill with (force)' -c 'create database m7_drill'
-deploy/compose-prod.sh exec db bash -c \
-  'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" | pg_restore -U "$POSTGRES_USER" -d m7_drill'
-
-# 2. point the ops CLI at the copy and walk the window
-export DATABASE_URL="postgres://...@db:5432/m7_drill"
-node bin/lair db migrate-prod
-OUT=/srv/web-lair/drills/job-scripts-$(date +%F)
-node bin/lair jobs export-scripts --out "$OUT" --apply
-psql "$DATABASE_URL" -c 'delete from job_scripts'            # the cutover moment
-node bin/lair jobs import-scripts --dir "$OUT" --apply
-psql "$DATABASE_URL" -c 'select name, content_hash from job_scripts order by name'
-node bin/lair jobs import-scripts --dir "$OUT" --apply       # must be a no-op
-```
-
-`bin/lair` prints its `target:` banner from `.env`, not from a `DATABASE_URL`
-override, so during a drill that banner can name the live database while the
-command runs against the copy. Trust the `psql` counts (step 1 vs step 2), not
-the banner; the drill script prints the child's resolution
-(`child resolves: localhost:5432/m7_drill`) before migrating.
-
-Measured 2026-11-22 on the local Windows host (`local` -> `m7_drill`, 60
-tables, two seeded fixture rows — `local` ships `job_scripts` empty, so the
-drill seeds two scripts or the round trip would "pass" on zero rows). Script and log are operator-side drill artifacts.
-
-| Step                | Command                                        | Expected                                         | Measured   |
-| ------------------- | ---------------------------------------------- | ------------------------------------------------ | ---------- |
-| 0 stop drain        | no drain process alive (no systemd on Windows) | 0 processes, warning is the only thing stopping  | 0.95 s     |
-| 1 copy              | `pg_dump -Fc local \| pg_restore -d m7_drill`  | 60 tables, `job_scripts` row count preserved     | 2.31 s     |
-| 2 migrate           | `node bin/lair db migrate-prod`                | `[migrate] migrations applied`, ledger intact    | 1.70 s     |
-| 3 seed (drill only) | `jobs import-scripts --dir <fixtures> --apply` | 2 inserts                                        | 1.04 s     |
-| 4 export            | `jobs export-scripts --out <dir> --apply`      | every row verified, file sha256 = `content_hash` | 0.55 s     |
-| 5 wipe              | `delete from job_scripts`                      | 0 rows (the cutover moment)                      | 0.81 s     |
-| 6 import            | `jobs import-scripts --dir <dir> --apply`      | rows re-inserted                                 | 0.79 s     |
-| 7 verify            | hash diff + second import                      | identical hashes; `0 insert, 0 replace`          | 0.82 s     |
-| **total**           |                                                |                                                  | **9.79 s** |
-
-A second run of the same script measured **10.39 s** end to end (copy 2.64 s,
-migrate 1.77 s); per-step numbers drift by a few tenths of a second on this
-host, which is why the window is budgeted as "seconds", not as the table.
-
-On the production box the window is dominated by the dump/restore and by the
-row count of `job_scripts` (each row is read, hashed and re-written twice); the
-local copy above is the floor, not a promise. A 10 s window is enough for a
-handful of scripts — do not extrapolate it to a table of thousands.
-
-**Drill finding (fixed in this lane)**: the importer pre-serialized
-`dismissed_hashes` with `JSON.stringify`, and postgres.js serializes a jsonb
-parameter itself — the first insert of any row failed
-`job_scripts_dismissed_shape_check`. `jobs import-scripts` therefore could not
-write a single row on an older build; the fix is in `scripts/jobs-import-scripts.ts`
-with a parameter-encoding regression test in
-`src/lib/server/jobs-scripts-transfer.test.ts`. An operator running this drill
-before that build must not treat a failed import as "0 rows, nothing to do".
+The stop-write window (stop the drain, migrate, export → wipe → import, verify) and
+its measured rehearsal are recorded in
+[`deploy/history/one-offs.md`](history/one-offs.md) §6.2. Rehearse on a copy, never
+on the database the app is serving.
 
 ## 7. Troubleshooting
 
@@ -1647,8 +1258,8 @@ consent/opt-out evidence; `consent_version` records which text the reader
 agreed to (`2026-10-v1` from this release, `legacy` for rows restored from
 before the column existed). A previously subscribed address that re-submits
 re-enters `pending` with `verified_at` cleared; its earlier consent is not
-retained in this table (append-only consent
-history is a registered follow-up). Pre-consolidation pending opt-outs were deleted without a suppression row and
+retained in this table (append-only consent history is a known, deliberate gap).
+Pre-consolidation pending opt-outs were deleted without a suppression row and
 are **not recoverable** by the backfill; suppression coverage starts with the consolidated baseline.
 
 **Consent backfill (once, after restoring pre-consolidation data):**
@@ -1703,8 +1314,8 @@ deploy/compose-prod.sh up -d app
 
 **Never set the version below `max(key_version)`**: rows on a newer version
 would fall outside the read range and an opted-out address would turn mailable.
-`scripts/verify-suppression-version.ts` (run in §2 before `up -d`) exits 1 on
-that mismatch. Replacing the _master_ key is not a rotation — it makes v1 rows
+`node bin/lair db verify-suppression-version` (part of `deploy post`, §1.4) exits
+1 on that mismatch. Replacing the _master_ key is not a rotation — it makes v1 rows
 unreadable by construction; treat it as a data-loss event and keep the old key
 in the backup set if it must be retired.
 
@@ -1731,22 +1342,13 @@ Missing `MAIL_EVENTS_HMAC_KEY` makes the endpoint answer `503` (fail-closed);
 signatures older/newer than five minutes are rejected. Relay webhooks are the
 supported intake; self-hosted DSN parsing remains a later second entry point.
 
-## 9. Flaky test policy
+## 9. Installer anchors (web-lair installer)
 
-Red does not get "rerun to green" as a fix: every rerun is flake evidence, not
-a pass. When a run shows failures, rerun the whole job if several tests failed
-together (shared-root-cause clusters dominate — network/external services), and
-record each incident in the flaky registry (project `notes/`): test name, run
-id/URL, suspected class (test / environment / infrastructure), disposition.
-A red stays red at most 4 days, then exactly one of: fixed, or the test is
-isolated/quarantined with the reason written down. Retries in CI are capped at
-1 (`playwright.config.ts`); Playwright's own "flaky" label (passed on retry)
-marks the entries to log.
-
-## 10. Installer anchors (web-lair installer)
-
-The installer's error codes (`WL-<area>-<n>`) and probe `Fix` hints reference
-these anchors. Each anchor below is the operator action for that check.
+The installer (`installer/docs/INSTALL.md`) is the preferred deploy path: it
+runs the preflight probes, writes the managed `.env` block, applies the plan and
+records `install-report/v1`. Its error codes (`WL-<area>-<n>`) and probe `Fix`
+hints reference the anchors below; each anchor is the operator action for that
+check. §1 is the manual equivalent and the fallback.
 
 ### install/docker
 
@@ -1818,6 +1420,7 @@ current keys. The installer refuses (exit 2/3) rather than guessing.
 
 ### install/first-deploy
 
-Without the installer binary, the manual path is §1 (First deploy) with
-`bootstrap-secrets.sh` for the secret set; the installer automates exactly
-that flow and records `install-report/v1`.
+Without the installer binary, follow §1 (First deploy) with
+`bootstrap-secrets.sh` for the secret set and §6 for the host timers. The
+installer installs the drain and deadman units itself; a manual deploy must
+copy them.

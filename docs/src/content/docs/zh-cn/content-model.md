@@ -7,10 +7,10 @@ audience:
   - owner
 status: published
 priority: P0
-owner: product-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - content-schema
   - public-routes
@@ -22,11 +22,8 @@ related:
   - markdown-cookbook
   - configuration-reference
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - runtime
-  reviewedBy: product-team
 ---
 
 Web Lair 是个人博客站点，也提供博客框架能力。内容模型围绕可发布内容和站点关系组织。
@@ -90,6 +87,12 @@ Slug 是公开路径的稳定标识。变更 slug 时必须保留重定向，避
 ### 订阅与评论
 
 订阅管理邮件通知偏好。评论支持站点级开关、审核和隐私设置。
+
+### 版权协议
+
+文章和手记可以带有版权协议标记。在「管理后台 → 设置 → 内容设置 → 版权协议」中设置站点默认协议，并选择显示位置：文章底部或标题信息栏。每篇内容可以继承站点默认、改用其他协议，或关闭该标记。
+
+选择器提供固定预设：CC BY-NC-SA 4.0、CC BY 4.0、CC BY-SA 4.0、CC BY-NC 4.0、CC BY-NC-ND 4.0、CC0 1.0，以及 MIT、BSD-2-Clause、BSD-3-Clause、Apache-2.0、GPL-3.0-only、GPL-3.0-or-later、AGPL-3.0-only、AGPL-3.0-or-later 和「保留所有权利」。可索引的文章页还会把协议写入 schema.org 的 `license` 字段。
 
 ## 使用原则
 

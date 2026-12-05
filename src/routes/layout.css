@@ -35,7 +35,9 @@
 	   variant clears WCAG 1.4.3 (4.5:1) for 12px metadata. */
 	--primary-text: oklch(0.3 0.096 169.696);
 
-	--primary-foreground: oklch(0.979 0.021 166.113);
+	/* Labels on a --primary fill. Near-white failed 1.4.3 (2.75:1 on the fill);
+	   this dark teal clears it at 5.4:1 and keeps the fill itself unchanged. */
+	--primary-foreground: oklch(0.15 0.03 170);
 
 	--secondary: oklch(0.967 0.001 286.375);
 
@@ -43,7 +45,9 @@
 
 	--muted: oklch(0.963 0.002 197.1);
 
-	--muted-foreground: oklch(0.56 0.021 213.5);
+	/* 5.4:1 on white and 4.8:1 on the --muted tint: the old 0.56 fell to 4.15
+	   there, so secondary labels failed 1.4.3 on tinted cards. */
+	--muted-foreground: oklch(0.525 0.021 213.5);
 
 	--accent: oklch(0.963 0.002 197.1);
 
@@ -1230,4 +1234,66 @@ article.markdown-body .link-card .link-card-url,
 article.markdown-body .link-card .link-card-description {
 	color: var(--prose-fg);
 	font-weight: 400;
+}
+
+/* Image float layout — the editor figure and the published img share this
+   contract. Unlayered on purpose: typography's image margins are utilities and
+   lexical-editor.css's `.rich-editor-image` margins are unlayered too, so only
+   an unlayered rule wins on both hosts. */
+.rich-editor-image[data-layout='float-right'],
+article.markdown-body img[data-layout='float-right'] {
+	float: right;
+	margin: 0 0 0.75rem 1rem;
+}
+.rich-editor-image[data-layout='float-left'],
+article.markdown-body img[data-layout='float-left'] {
+	float: left;
+	margin: 0 1rem 0.75rem 0;
+}
+.rich-editor-image[data-layout],
+article.markdown-body img[data-layout] {
+	max-inline-size: 100%;
+	block-size: auto;
+}
+.rich-editor-image[data-layout] img {
+	inline-size: 100%;
+	block-size: auto;
+}
+.rich-editor-image[data-layout][data-width='25%'],
+article.markdown-body img[data-layout][data-width='25%'] {
+	inline-size: 25%;
+}
+.rich-editor-image[data-layout][data-width='33%'],
+article.markdown-body img[data-layout][data-width='33%'] {
+	inline-size: 33%;
+}
+.rich-editor-image[data-layout][data-width='50%'],
+article.markdown-body img[data-layout][data-width='50%'] {
+	inline-size: 50%;
+}
+.rich-editor-image[data-layout][data-width='66%'],
+article.markdown-body img[data-layout][data-width='66%'] {
+	inline-size: 66%;
+}
+.rich-editor-image[data-layout][data-width='75%'],
+article.markdown-body img[data-layout][data-width='75%'] {
+	inline-size: 75%;
+}
+/* The floated image owns its own paragraph; prose's block margin would push
+   the wrapping text away from the float. */
+article.markdown-body p:has(> img[data-layout]) {
+	margin-block: 0;
+}
+@media (max-width: 40rem) {
+	.rich-editor-image[data-layout],
+	article.markdown-body img[data-layout] {
+		float: none;
+		inline-size: 100%;
+		margin-inline: 0;
+	}
+	/* Same specificity as the width rules above so the 100% collapse wins. */
+	.rich-editor-image[data-layout][data-width],
+	article.markdown-body img[data-layout][data-width] {
+		inline-size: 100%;
+	}
 }

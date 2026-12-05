@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: security-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - configuration
   - auth
@@ -23,12 +23,9 @@ related:
   - backup-restore
   - troubleshooting
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - configuration
     - deployment
-  reviewedBy: security-team
 ---
 
 Configure production values and keep real secrets out of version control.
@@ -55,17 +52,21 @@ The production database password must be URL-safe and must match the backup conf
 ### Authentication and admin
 
 - `BETTER_AUTH_SECRET`
-- `ADMIN_LOGIN_SLUG`
 - `ADMIN_SETUP_TOKEN` or its file-based equivalent
 
-Remove the one-time setup token source after initialization succeeds.
+`ADMIN_LOGIN_SLUG` is optional (it has a default). Remove the one-time setup token source after initialization succeeds.
 
 ### Security and runtime
 
-- HMAC key for suppression hashes.
-- `SECRETS_KEYS` and active key for encrypted secret storage.
-- Background job heartbeat, backup health, and readiness variables.
-- Site and monitoring domains must agree.
+The following are enforced, not only documented:
+
+- `SUPPRESSION_HMAC_KEY` — suppression-list hashes; production boot refuses without it.
+- `SUBSCRIBE_TOKEN_SECRET` — derives the mailed confirmation token; production boot refuses without it.
+- `SECRETS_KEYS` with `SECRETS_KEY_ACTIVE` — once an encrypted secret exists, the first read or write fails closed without them.
+- `READY_TOKEN` — without it the readiness route answers 404 to everyone in production.
+- `SENTINEL_TOKEN` — a whole-stack `up` refuses without it.
+
+The full key list with its comments ships in `.env.example`; backup credentials live in `deploy/backup.env`, never in `.env`.
 
 ## Steps
 

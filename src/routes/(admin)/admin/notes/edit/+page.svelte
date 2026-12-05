@@ -20,12 +20,21 @@
 	import { MarkdownEditor } from '$lib/components/markdown';
 	import { ImageInsertDialog } from '$lib/components/markdown/toolbar';
 	import { useAdminHeaderActionRegistry } from '$lib/components/admin/admin-header-actions';
+	import LicenseFields from '$lib/components/admin/license-fields.svelte';
+	import SettingsField from '$lib/components/admin/settings-field.svelte';
+	import SettingsFieldGrid from '$lib/components/admin/settings-field-grid.svelte';
 	import TranslationDrawer, {
 		type DrawerAction
 	} from '$lib/components/admin/translation-drawer.svelte';
 	import { drawerStateFor } from '$lib/utils/translation-drawer-state';
 	import { buildLangCells, chipDotClass, type LangCell } from '$lib/utils/translation-lang-cells';
 	import { formatDateTime } from '$lib/utils/i18n';
+	import {
+		licenseForMode,
+		licenseName,
+		licenseOverrideFormMode,
+		type LicenseFormMode
+	} from '$lib/utils/content-license';
 	import { titleSlug } from '$lib/utils/slug';
 	import {
 		NOTE_EMOTIONS,
@@ -179,6 +188,24 @@
 	const passwordHandler = () => async (input: FormResultInput) => {
 		await rowActionHandler()(input);
 		if (input.result.type !== 'failure') passwordOpen = false;
+	};
+
+	let licenseOpen = $state(false);
+	const licenseMode = $derived<LicenseFormMode>(
+		licenseOverrideFormMode(data.note?.license ?? null)
+	);
+	const licenseLabel = $derived(
+		licenseMode === 'inherit'
+			? m.admin_license_mode_inherit()
+			: licenseMode === 'off'
+				? m.admin_license_mode_off()
+				: licenseMode === 'reserved'
+					? m.content_license_reserved()
+					: licenseName(licenseForMode(licenseMode) ?? { kind: 'reserved' })
+	);
+	const licenseHandler = () => async (input: FormResultInput) => {
+		await rowActionHandler()(input);
+		if (input.result.type !== 'failure') licenseOpen = false;
 	};
 
 	/** Menu items submit the hidden status/discard forms by id. */
@@ -1278,18 +1305,11 @@
 					<div class="flex flex-col gap-3 px-3 pb-3">
 						<!-- Metadata grid: label and control share one row so nine fields
 						     fit in three rows instead of three tall stacked sections. -->
-						<div
-							role="group"
-							aria-label={m.admin_notes_edit_section_basics()}
-							class="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3"
-						>
+						<SettingsFieldGrid label={m.admin_notes_edit_section_basics()}>
 							<!-- Language: only a new note chooses it; an existing row's
 							     language lives on the ruler above (immutable). -->
 							{#if !noteId}
-								<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-									<label for="settings-lang" class="pt-1.5 text-xs text-muted-foreground">
-										{m.admin_posts_edit_lang_label()}
-									</label>
+								<SettingsField label={m.admin_posts_edit_lang_label()} for="settings-lang">
 									<Select.Root type="single" bind:value={lang as never}>
 										<Select.Trigger
 											id="settings-lang"
@@ -1304,84 +1324,72 @@
 											{/each}
 										</Select.Content>
 									</Select.Root>
-								</div>
+								</SettingsField>
 							{/if}
 
 							<!-- Topic -->
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-topic" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_topics()}
-								</label>
-								<div class="flex min-w-0 flex-col gap-1">
-									<Select.Root
-										type="single"
-										value={topicId === '' ? NONE : topicId}
-										onValueChange={(v) => (topicId = v === NONE || v == null ? '' : v)}
+							<SettingsField
+								label={m.admin_notes_topics()}
+								for="settings-topic"
+								error={publishErrors.topicId}
+							>
+								<Select.Root
+									type="single"
+									value={topicId === '' ? NONE : topicId}
+									onValueChange={(v) => (topicId = v === NONE || v == null ? '' : v)}
+								>
+									<Select.Trigger
+										id="settings-topic"
+										aria-invalid={publishErrors.topicId ? true : undefined}
+										class="h-7 w-full text-xs"
 									>
-										<Select.Trigger
-											id="settings-topic"
-											aria-invalid={publishErrors.topicId ? true : undefined}
-											class="h-7 w-full text-xs"
-										>
-											{topicId
-												? (data.topics.find((t) => t.id === topicId)?.name ??
-													m.admin_notes_edit_topic_select())
-												: m.admin_notes_edit_none()}
-										</Select.Trigger>
-										<Select.Content>
-											<Select.Item value={NONE}>{m.admin_notes_edit_none()}</Select.Item>
-											{#each data.topics as topic (topic.id)}
-												<Select.Item value={topic.id}>{topic.name}</Select.Item>
-											{/each}
-										</Select.Content>
-									</Select.Root>
-									{#if publishErrors.topicId}
-										<p class="text-[11px] text-destructive">{publishErrors.topicId}</p>
-									{/if}
-								</div>
-							</div>
+										{topicId
+											? (data.topics.find((t) => t.id === topicId)?.name ??
+												m.admin_notes_edit_topic_select())
+											: m.admin_notes_edit_none()}
+									</Select.Trigger>
+									<Select.Content>
+										<Select.Item value={NONE}>{m.admin_notes_edit_none()}</Select.Item>
+										{#each data.topics as topic (topic.id)}
+											<Select.Item value={topic.id}>{topic.name}</Select.Item>
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</SettingsField>
 
 							<!-- Mood -->
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-mood" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_mood()}
-								</label>
-								<div class="flex min-w-0 flex-col gap-1">
-									<Select.Root
-										type="single"
-										value={mood === '' ? NONE : mood}
-										onValueChange={(v) => (mood = v === NONE || v == null ? '' : v)}
+							<SettingsField
+								label={m.admin_notes_edit_mood()}
+								for="settings-mood"
+								error={publishErrors.mood}
+							>
+								<Select.Root
+									type="single"
+									value={mood === '' ? NONE : mood}
+									onValueChange={(v) => (mood = v === NONE || v == null ? '' : v)}
+								>
+									<Select.Trigger
+										id="settings-mood"
+										aria-invalid={publishErrors.mood ? true : undefined}
+										class="h-7 w-full text-xs"
 									>
-										<Select.Trigger
-											id="settings-mood"
-											aria-invalid={publishErrors.mood ? true : undefined}
-											class="h-7 w-full text-xs"
-										>
-											{mood
-												? (NOTE_MOOD_LABELS[mood as (typeof NOTE_MOODS)[number]]?.[getLocale()] ??
-													mood)
-												: m.admin_notes_edit_none()}
-										</Select.Trigger>
-										<Select.Content>
-											<Select.Item value={NONE}>{m.admin_notes_edit_none()}</Select.Item>
-											{#each NOTE_MOODS as level (level)}
-												<Select.Item value={level}
-													>{NOTE_MOOD_LABELS[level][getLocale()]}</Select.Item
-												>
-											{/each}
-										</Select.Content>
-									</Select.Root>
-									{#if publishErrors.mood}
-										<p class="text-[11px] text-destructive">{publishErrors.mood}</p>
-									{/if}
-								</div>
-							</div>
+										{mood
+											? (NOTE_MOOD_LABELS[mood as (typeof NOTE_MOODS)[number]]?.[getLocale()] ??
+												mood)
+											: m.admin_notes_edit_none()}
+									</Select.Trigger>
+									<Select.Content>
+										<Select.Item value={NONE}>{m.admin_notes_edit_none()}</Select.Item>
+										{#each NOTE_MOODS as level (level)}
+											<Select.Item value={level}>{NOTE_MOOD_LABELS[level][getLocale()]}</Select.Item
+											>
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</SettingsField>
 
 							<!-- Emotions (38-token vocabulary, in a popover) -->
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<span class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_emotion()}
-								</span>
+							<SettingsField label={m.admin_notes_edit_emotion()}>
 								{#if noteId}
 									<Popover.Root bind:open={emotionsOpen}>
 										<Popover.Trigger>
@@ -1442,13 +1450,54 @@
 										{m.admin_notes_edit_emotion_hint_unsaved()}
 									</span>
 								{/if}
-							</div>
+							</SettingsField>
+
+							<!-- License override (meta.license) -->
+							<SettingsField label={m.admin_license_mode()}>
+								{#if noteId}
+									<Popover.Root bind:open={licenseOpen}>
+										<Popover.Trigger>
+											{#snippet child({ props })}
+												<Button
+													variant="outline"
+													size="sm"
+													class="h-7 w-full justify-between px-2 text-xs font-normal"
+													{...props}
+													aria-label={`${m.admin_license_mode()}: ${licenseLabel}`}
+													data-testid="note-license-trigger"
+												>
+													<span class="truncate">{licenseLabel}</span>
+													<IconChevronDown
+														class="size-3.5 shrink-0 text-muted-foreground"
+														aria-hidden="true"
+													/>
+												</Button>
+											{/snippet}
+										</Popover.Trigger>
+										<Popover.Content align="start" class="w-80 max-w-[calc(100vw-2rem)]">
+											<form
+												method="POST"
+												action="?/license"
+												use:enhance={licenseHandler}
+												class="flex flex-col gap-3"
+											>
+												<input type="hidden" name="id" value={noteId} />
+												<LicenseFields mode={licenseMode} allowInherit />
+												<Button type="submit" variant="outline" size="sm" class="w-full">
+													{m.admin_license_save()}
+												</Button>
+											</form>
+										</Popover.Content>
+									</Popover.Root>
+								{:else}
+									<span class="pt-1.5 text-[11px] text-muted-foreground">
+										{m.admin_license_save_first()}
+									</span>
+								{/if}
+							</SettingsField>
 
 							<!-- Weather -->
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-weather" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_weather()}
-								</label>
+							<SettingsField label={m.admin_notes_edit_weather()} for="settings-weather">
 								<Select.Root
 									type="single"
 									value={weatherCode === '' ? NONE : weatherCode}
@@ -1466,13 +1515,10 @@
 										{/each}
 									</Select.Content>
 								</Select.Root>
-							</div>
+							</SettingsField>
 
 							<!-- Temperature -->
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-temp" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_temp()}
-								</label>
+							<SettingsField label={m.admin_notes_edit_temp()} for="settings-temp">
 								<Input
 									id="settings-temp"
 									type="number"
@@ -1483,19 +1529,15 @@
 									class="h-7 text-xs"
 									bind:value={temperatureC}
 								/>
-							</div>
-						</div>
+							</SettingsField>
+						</SettingsFieldGrid>
 
 						<!-- Context grid: place fields belong together and fit one row. -->
-						<div
-							role="group"
-							aria-label={m.admin_notes_edit_section_context()}
-							class="grid grid-cols-1 gap-x-6 gap-y-1.5 border-t border-border/50 pt-2 sm:grid-cols-2 lg:grid-cols-3"
+						<SettingsFieldGrid
+							label={m.admin_notes_edit_section_context()}
+							class="border-t border-border/50 pt-2"
 						>
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-location" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_location()}
-								</label>
+							<SettingsField label={m.admin_notes_edit_location()} for="settings-location">
 								<Input
 									id="settings-location"
 									placeholder={m.admin_notes_edit_ph_city()}
@@ -1503,11 +1545,8 @@
 									class="h-7 text-xs"
 									bind:value={location}
 								/>
-							</div>
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-lat" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_lat()}
-								</label>
+							</SettingsField>
+							<SettingsField label={m.admin_notes_edit_lat()} for="settings-lat">
 								<Input
 									id="settings-lat"
 									placeholder="25.03"
@@ -1516,11 +1555,8 @@
 									class="h-7 text-xs"
 									bind:value={latitude}
 								/>
-							</div>
-							<div class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-2">
-								<label for="settings-lng" class="pt-1.5 text-xs text-muted-foreground">
-									{m.admin_notes_edit_lng()}
-								</label>
+							</SettingsField>
+							<SettingsField label={m.admin_notes_edit_lng()} for="settings-lng">
 								<Input
 									id="settings-lng"
 									placeholder="121.56"
@@ -1529,8 +1565,8 @@
 									class="h-7 text-xs"
 									bind:value={longitude}
 								/>
-							</div>
-						</div>
+							</SettingsField>
+						</SettingsFieldGrid>
 
 						<!-- The pair rule only matters once one half is filled. -->
 						{#if (latitude === '') !== (longitude === '')}

@@ -227,16 +227,15 @@ test('topics CRUD: create, edit, reorder, attribution refusal, delete', async ({
 	// Create (retry the click until the dialog actually opens - a
 	// pre-hydration click is a silent no-op under full-suite load).
 	await expect(async () => {
-		if (!(await page.locator('#new-topic-name').isVisible())) {
+		if (!(await page.locator('#collection-create-name').isVisible())) {
 			await page.getByRole('button', { name: '新建' }).filter({ visible: true }).first().click();
 		}
-		await expect(page.locator('#new-topic-name')).toBeVisible({ timeout: 2000 });
+		await expect(page.locator('#collection-create-name')).toBeVisible({ timeout: 2000 });
 	}).toPass({ timeout: 30000 });
-	await page.locator('#new-topic-name').fill(TOPIC2_NAME);
-	// The create form does not derive the slug from the name (no oninput
-	// handler on `new-topic-slug`), so it is typed here; the psql assertion
-	// below is what pins the stored value.
-	await page.locator('#new-topic-slug').fill(TOPIC2_SLUG);
+	await page.locator('#collection-create-name').fill(TOPIC2_NAME);
+	// The shared collection dialog does not derive the slug from the name, so
+	// it is typed here; the psql assertion below is what pins the stored value.
+	await page.locator('#collection-create-slug').fill(TOPIC2_SLUG);
 	await page.getByRole('button', { name: '创建' }).click();
 	// The name shows up in both the list row and the detail header.
 	await expect(byText(page, TOPIC2_NAME).first()).toBeVisible({ timeout: 10000 });

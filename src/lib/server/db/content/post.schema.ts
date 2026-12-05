@@ -14,11 +14,13 @@ import {
 } from 'drizzle-orm/pg-core';
 import { categories } from './category.schema.ts';
 import { user } from '../auth.schema.ts';
+import type { ContentLicenseOverride } from '../../../utils/content-license.ts';
 
 /** AI-line meta contract: per-post translation / AI settings. */
 export interface PostsMeta {
 	translate?: { mode?: 'auto' | 'review' | 'manual'; targets?: string[] };
 	aiGen?: { level: 'none' | 'assist' | 'generated' };
+	license?: ContentLicenseOverride;
 	[key: string]: unknown;
 }
 

@@ -8,6 +8,8 @@ import { isValidCidr } from '../../utils/cidr.ts';
 import { isPgAcceptableTimeZone, type PgTimeZoneExecutor } from '../pg-timezone.ts';
 import { m } from '../../paraglide/messages.js';
 import { OWNER_STATUS_DEFAULT, OWNER_STATUS_KINDS } from '../../config/owner-status.ts';
+import { DEFAULT_SITE_LICENSE, siteLicenseSettingsSchema } from '../../utils/content-license.ts';
+import { DEFAULT_SITE_LEGAL, siteLegalSchema } from '../../utils/site-legal.ts';
 import {
 	DEFAULT_NOTIFICATION_PREFERENCES,
 	notificationPreferencesSchema
@@ -114,6 +116,15 @@ export const optionRegistry = {
 			.string()
 			.refine(isValidIanaTimeZone, { error: () => m.admin_option_err_tz_invalid_iana() }),
 		default: 'UTC'
+	},
+	'site.legal': {
+		// The owner's legal footer profile: operator identity, license-aware
+		// copyright, built-in legal routes, arbitrary links and regional
+		// compliance notices. One profile per deployment; no visitor-region
+		// branching. The schema keeps disabled entries harmless and requires a
+		// value only for entries the owner actually turns on.
+		schema: siteLegalSchema,
+		default: DEFAULT_SITE_LEGAL
 	},
 	'notes.gate': {
 		// TTL of the per-row unlock
@@ -234,6 +245,14 @@ export const optionRegistry = {
 		// Two policy groups for robots.txt. These are voluntary signals (RFC
 		// 9309 §1), never access control.
 		default: { answerEngine: true, training: true }
+	},
+	'content.license': {
+		// Site-wide default license plus placement (article footer vs header
+		// meta row). `license: null` means "no site declaration": nothing is
+		// rendered until the owner opts in, and a post/note
+		// `meta.license = { kind: 'none' }` suppresses an inherited default.
+		schema: siteLicenseSettingsSchema,
+		default: DEFAULT_SITE_LICENSE
 	},
 	'comments.enabled': {
 		// Site-wide switch for NEW comments. Set false and the form

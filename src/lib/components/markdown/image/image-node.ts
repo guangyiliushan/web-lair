@@ -1,4 +1,4 @@
-import { parseImageTail } from './tail-attrs';
+import { DEFAULT_LAYOUT_WIDTH, isPercentImageWidth, parseImageTail } from './tail-attrs';
 import {
 	DecoratorNode,
 	type EditorConfig,
@@ -104,6 +104,7 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 			: 'rich-editor-image';
 		host.contentEditable = 'false';
 		host.appendChild(this.buildImage());
+		if (!this.__inline) applyTailLayout(host, this.__tailAttrs);
 
 		const editButton = document.createElement('button');
 		editButton.type = 'button';
@@ -142,6 +143,7 @@ export class ImageNode extends DecoratorNode<HTMLElement> {
 			if (this.__title) img.setAttribute('title', this.__title);
 			else img.removeAttribute('title');
 			applyTailSize(img, this.__tailAttrs);
+			if (!this.__inline) applyTailLayout(dom, this.__tailAttrs);
 			return false;
 		}
 		return true;
@@ -236,8 +238,26 @@ export function $isImageNode(node: LexicalNode | null | undefined): node is Imag
 /** Applies the size keys of a raw tail-attribute string to an editor img. */
 function applyTailSize(img: HTMLImageElement, tailAttrs: string): void {
 	const tail = parseImageTail(tailAttrs);
-	if (tail.width) img.setAttribute('width', tail.width);
+	// A preset percent width belongs to the figure's layout contract, not to the
+	// img `width` attribute (which only accepts pixels).
+	if (tail.width && !isPercentImageWidth(tail.width)) img.setAttribute('width', tail.width);
 	else img.removeAttribute('width');
 	if (tail.height) img.setAttribute('height', tail.height);
 	else img.removeAttribute('height');
+}
+
+/**
+ * Mirrors the tail layout keys onto the editor figure. layout.css floats the
+ * `data-layout` host so it paints exactly like the published img.
+ */
+function applyTailLayout(host: HTMLElement, tailAttrs: string): void {
+	const tail = parseImageTail(tailAttrs);
+	if (!tail.layout) {
+		delete host.dataset.layout;
+		delete host.dataset.width;
+		return;
+	}
+	host.dataset.layout = tail.layout;
+	host.dataset.width =
+		tail.width && isPercentImageWidth(tail.width) ? tail.width : DEFAULT_LAYOUT_WIDTH;
 }

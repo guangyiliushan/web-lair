@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - setup
   - database
@@ -27,7 +27,6 @@ verification:
     - runtime-versions
   contracts:
     - runtime
-  reviewedBy: platform-team
 ---
 
 本页目标是在本机启动 Web Lair 应用、PostgreSQL 和后台任务 worker。
@@ -73,7 +72,7 @@ pnpm dev
 4. 在第二个终端启动后台任务 worker：
 
 ```bash
-pnpm jobs:dev
+pnpm ops jobs dev
 ```
 
 ## 验证结果
@@ -83,7 +82,7 @@ pnpm jobs:dev
 ## 常见问题
 
 - 数据库连接失败时，确认 `.env` 中的数据库地址、用户、密码和端口一致。
-- 应用启动但后台任务不执行时，确认第二个终端中的 `pnpm jobs:dev` 仍在运行。
+- 应用启动但后台任务不执行时，确认第二个终端中的 `pnpm ops jobs dev` 仍在运行。
 - 管理后台无法初始化时，回到[环境变量与密钥](./environment-and-secrets.md)检查初始化令牌。
 
 ## 下一步

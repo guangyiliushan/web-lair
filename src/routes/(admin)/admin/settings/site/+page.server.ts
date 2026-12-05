@@ -33,7 +33,7 @@ import type { PageServerLoad, Actions } from './$types';
  * `WEBHOOK_EVENT_ROSTER`, so it fans out to zero deliveries.
  */
 
-type SiteOp = 'info' | 'icon' | 'timezone' | 'languages';
+type SiteOp = 'info' | 'icon' | 'timezone' | 'languages' | 'legal';
 
 /** Zod issues already carry the localized registry copy. */
 function issueText(error: z.ZodError, fallback: () => string): string {
@@ -44,14 +44,32 @@ function formText(form: FormData, key: string): string {
 	return String(form.get(key) ?? '');
 }
 
+function formChecked(form: FormData, key: string): boolean {
+	return form.get(key) !== null;
+}
+
+/** Dynamic rows travel as JSON: one hidden input keeps FormData flat. */
+function formJsonArray(form: FormData, key: string): unknown[] | null {
+	const raw = formText(form, key).trim();
+	if (raw === '') return [];
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
+}
+
 export const load: PageServerLoad = async (event) => {
 	await requireAdminRole();
-	const [info, languages, defaultLang, timezone, icon] = await Promise.all([
+	const [info, languages, defaultLang, timezone, icon, legal, license] = await Promise.all([
 		getOption('site.info'),
 		getOption('site.languages'),
 		getOption('site.default_lang'),
 		getOption('site.timezone'),
-		getOption('site.icon')
+		getOption('site.icon'),
+		getOption('site.legal'),
+		getOption('content.license')
 	]);
 	const role = event.locals.admin?.role;
 	return {
@@ -60,11 +78,14 @@ export const load: PageServerLoad = async (event) => {
 		defaultLang,
 		timezone,
 		icon,
+		legal,
+		siteLicense: license.license,
 		langs: [...OPTION_LANGS],
 		canEditInfo: settingAccess(role, 'site', 'site.info').editable,
 		canEditIcon: settingAccess(role, 'site', 'site.icon').editable,
 		canEditTimezone: settingAccess(role, 'site', 'site.timezone').editable,
 		canEditLanguages: settingAccess(role, 'site', 'site.languages').editable,
+		canEditLegal: settingAccess(role, 'site', 'site.legal').editable,
 		deployment: {
 			origin: getPublicOrigin(),
 			adminPath: ADMIN_BASE_PATH,
@@ -253,5 +274,119 @@ export const actions: Actions = {
 			op: 'languages' satisfies SiteOp,
 			message: m.admin_settings_site_saved_languages()
 		};
+	},
+
+	/**
+	 * Owner-only legal profile. Dynamic rows (custom links and regional
+	 * notices) arrive as JSON in one hidden field; the schema validates the
+	 * whole profile again on the server, so a hand-crafted POST cannot skip
+	 * the enabled-entry requirements. `updatedAt` is server-written so the
+	 * legal pages and sitemap share one freshness stamp.
+	 */
+	saveLegal: async ({ request, locals }) => {
+		await requireAdminRole();
+		assertSettingWrite(locals.admin?.role, 'site', 'site.legal');
+		const form = await request.formData();
+
+		const customLinks = formJsonArray(form, 'customLinks');
+		const notices = formJsonArray(form, 'notices');
+		if (customLinks === null || notices === null) {
+			return fail(400, {
+				op: 'legal' satisfies SiteOp,
+				error: true,
+				message: m.admin_settings_site_legal_err()
+			});
+		}
+
+		const addressLines = formText(form, 'address')
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter(Boolean);
+		const rawStartYear = formText(form, 'startYear').trim();
+		const startYear = rawStartYear === '' ? null : Number(rawStartYear);
+
+		const value = {
+			enabled: formChecked(form, 'enabled'),
+			preset: formText(form, 'preset'),
+			operator: {
+				legalName: formText(form, 'legalName'),
+				displayName: formText(form, 'displayName'),
+				addressLines,
+				country: formText(form, 'country'),
+				email: formText(form, 'email'),
+				phone: formText(form, 'phone'),
+				website: formText(form, 'website'),
+				lang: formText(form, 'lang'),
+				registerCourt: formText(form, 'registerCourt'),
+				registerNumber: formText(form, 'registerNumber'),
+				vatId: formText(form, 'vatId'),
+				supervisoryAuthority: formText(form, 'supervisoryAuthority'),
+				responsiblePerson: formText(form, 'responsiblePerson')
+			},
+			copyright: {
+				enabled: formChecked(form, 'copyrightEnabled'),
+				holder: formText(form, 'copyrightHolder'),
+				customHolder: formText(form, 'customHolder'),
+				yearMode: formText(form, 'yearMode'),
+				startYear,
+				customYear: formText(form, 'customYear'),
+				licenseMode: formText(form, 'licenseMode'),
+				customLicenseName: formText(form, 'customLicenseName'),
+				customLicenseUrl: formText(form, 'customLicenseUrl'),
+				showPoweredBy: formChecked(form, 'showPoweredBy'),
+				poweredByName: formText(form, 'poweredByName'),
+				poweredByUrl: formText(form, 'poweredByUrl'),
+				notice: formText(form, 'copyrightNotice')
+			},
+			links: {
+				terms: {
+					enabled: formChecked(form, 'termsEnabled'),
+					href: formText(form, 'termsHref')
+				},
+				privacy: {
+					enabled: formChecked(form, 'privacyEnabled'),
+					href: formText(form, 'privacyHref')
+				},
+				cookies: {
+					enabled: formChecked(form, 'cookiesEnabled'),
+					href: formText(form, 'cookiesHref')
+				},
+				imprint: {
+					enabled: formChecked(form, 'imprintEnabled'),
+					href: formText(form, 'imprintHref')
+				}
+			},
+			customLinks,
+			notices,
+			placements: {
+				links: formText(form, 'linksPlacement'),
+				notices: formText(form, 'noticesPlacement')
+			},
+			updatedAt: new Date().toISOString()
+		};
+
+		let legal;
+		try {
+			legal = validateOption('site.legal', value);
+		} catch (error) {
+			if (error instanceof z.ZodError) {
+				return fail(400, {
+					op: 'legal' satisfies SiteOp,
+					error: true,
+					message: issueText(error, () => m.admin_settings_site_legal_err())
+				});
+			}
+			throw error;
+		}
+
+		await db.transaction(async (tx) => {
+			await setOption('site.legal', legal, tx);
+			await recordActivity(tx, {
+				event: SITE_UPDATE_EVENT,
+				actorId: locals.user?.id ?? null,
+				payload: { fields: ['legal'] }
+			});
+		});
+		return { op: 'legal' satisfies SiteOp, message: m.admin_settings_site_legal_saved() };
 	}
 };

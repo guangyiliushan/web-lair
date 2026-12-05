@@ -17,11 +17,13 @@ export const PAGE_RESERVED_SLUGS: ReadonlySet<string> = new Set([
 	'admin',
 	'ai-disclosure',
 	'api',
+	'cookies', // the public cookie notice
 	'demo',
 	'en',
 	'files', // platform-reserved (asset surfaces live under /admin/files)
 	'forgot-password',
 	'i',
+	'imprint', // the public imprint
 	'invitation', // accept links mail /invitation/<id>; never a page slug
 	'ja',
 	'login',
@@ -36,6 +38,7 @@ export const PAGE_RESERVED_SLUGS: ReadonlySet<string> = new Set([
 	'rss.xml', // defensive: SLUG_RE already rejects dots
 	'sitemap.xml', // defensive: SLUG_RE already rejects dots
 	'subscribe',
+	'terms', // the public terms of service
 	'unsubscribe',
 	'verify-email',
 	'zh-cn'

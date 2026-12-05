@@ -7,10 +7,10 @@ audience:
   - operator
 status: published
 priority: P0
-owner: platform-team
+owner: web-lair
 productVersions:
   - current
-reviewedAt: 2026-11-29
+reviewedAt: 2026-12-04
 reviewTriggers:
   - release
   - database
@@ -24,12 +24,9 @@ related:
   - production-deployment
   - configuration-reference
 verification:
-  tests:
-    - runtime-versions
   contracts:
     - deployment
     - configuration
-  reviewedBy: platform-team
 ---
 
 Upgrade production while keeping a rollback path.
@@ -50,7 +47,7 @@ Upgrade production while keeping a rollback path.
 3. Record the current image tag, migration state, and configuration.
 4. Pull the new release.
 5. Compare the production Compose render.
-6. Apply database migrations.
+6. Run the deploy hooks: `bash deploy/compose-prod.sh run --rm app node bin/lair deploy pre` (the migration), then the same command with `deploy post` (gates and repairs).
 7. Update the image tag and recreate services.
 8. Start the app and background worker.
 9. Run post-upgrade checks.

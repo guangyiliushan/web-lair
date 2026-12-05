@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "productVersion": "0.0.1",
-  "sourceRevision": "6a609fae10508b17980bff8b3c2c2d462aba192a",
-  "generatedAt": "2026-11-29T09:12:42.784Z",
+  "sourceRevision": "uncommitted",
+  "generatedAt": "2026-12-04T07:33:06.973Z",
   "contracts": {
     "runtime": {
       "node": {
@@ -18,8 +18,8 @@
         "source": "compose.yaml"
       },
       "backgroundJobs": {
-        "requirement": "job drain worker",
-        "source": "package.json#scripts.jobs:dev"
+        "requirement": "job drain worker (pnpm ops jobs dev in development, a systemd timer in production)",
+        "source": "package.json#scripts.ops"
       }
     },
     "deployment": {
@@ -30,9 +30,11 @@
       "productionFiles": {
         "value": [
           "compose.yaml",
-          "compose.prod.yaml"
+          "compose.prod.yaml",
+          "deploy/monitoring/compose.monitoring.yaml",
+          "deploy/monitoring/compose.sentinel.yaml"
         ],
-        "description": "Base production Compose files"
+        "description": "Production Compose files, in the order the wrapper loads them"
       },
       "backupEntry": {
         "value": "deploy/backup/backup.sh",
@@ -88,5 +90,5 @@
       }
     }
   },
-  "digest": "sha256:644d9ad29579b7c91da2a4cde47117baaed56f2e94b7710b6bd3df4ac2b87fb5"
+  "digest": "sha256:96d8a2f87d7289cb2a2c415754e3201b11697430f0e045a7f60d906ccf1f4fba"
 }
