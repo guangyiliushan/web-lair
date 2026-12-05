@@ -86,10 +86,10 @@ test('integrations groups rich, planned and static cards with no token field', a
 
 test('content renders the real forms and no dead control', async ({ page }) => {
 	await page.goto('/admin/settings/content');
-	// Seven real forms: comments, comment privacy, friends apply, friends
-	// checks, friends policy, reading presence, notes gate.
+	// Eight real forms: license, comments, comment privacy, friends apply,
+	// friends checks, friends policy, reading presence, notes gate.
 	const forms = page.locator('main form');
-	await expect(forms).toHaveCount(7);
+	await expect(forms).toHaveCount(8);
 	// Every form has a real submit button (the bits-ui Switch is a button
 	// without an explicit type attribute, so assert per form, not globally).
 	for (const form of await forms.all()) {

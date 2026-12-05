@@ -168,7 +168,9 @@ export const auth = betterAuth({
 		// Both values come from `$env/dynamic/private`; the flag and the provider
 		// registration are decided together, and values are trimmed so a
 		// whitespace placeholder never registers a broken provider.
-		...(githubOAuthEnabled
+		// The inline value checks narrow the dynamic-env `string | undefined` for
+		// the compiler; the flag alone cannot, and both gates agree by definition.
+		...(githubOAuthEnabled && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
 			? {
 					github: {
 						clientId: env.GITHUB_CLIENT_ID.trim(),

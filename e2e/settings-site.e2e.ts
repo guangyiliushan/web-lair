@@ -67,10 +67,13 @@ test('Site identity/favicon save and read back; owner controls render', async ({
 		await iconForm.getByRole('button', { name: 'Save' }).click();
 		await expect(iconForm.getByRole('status')).toContainText(/saved/i);
 		await expect(versionRow).toHaveText(String(before + 1));
-		await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
-			'href',
-			/\/i\/e2e-favicon\.svg\?v=\d+/
-		);
+		// The root layout ships the light/dark media pair; a configured site
+		// icon overrides BOTH links with the same href, never a single one.
+		const icons = page.locator('link[rel="icon"]');
+		await expect(icons).toHaveCount(2);
+		for (const icon of await icons.all()) {
+			await expect(icon).toHaveAttribute('href', /\/i\/e2e-favicon\.svg\?v=\d+/);
+		}
 	} finally {
 		// Reload first: the successful save resets the local dirty state via an
 		// effect, so clearing the field immediately afterwards can race that
@@ -101,7 +104,7 @@ test('Site identity/favicon save and read back; owner controls render', async ({
 		'/manifest.webmanifest'
 	);
 	await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', /.+/);
-	await expect(page.locator('link[rel="icon"]')).toHaveCount(1);
+	await expect(page.locator('link[rel="icon"]')).toHaveCount(2);
 
 	// Owner-only language pair renders its real controls; no TLS input exists.
 	await page.goto('/admin/settings/site');
