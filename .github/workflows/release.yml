@@ -97,8 +97,10 @@ jobs:
           case "$TAG" in *-alpha*|*-beta*|*-rc*) args+=(--prerelease);; esac
           files=()
           while IFS= read -r -d '' file; do files+=("$file"); done < <(find dist -type f -print0)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" --clobber "${files[@]}"
+          # -R: the job downloads artifacts without a checkout, so gh has no
+          # git repo to resolve the repository from.
+          if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+            gh release upload -R "$GITHUB_REPOSITORY" "$TAG" --clobber "${files[@]}"
           else
-            gh release create "$TAG" "${args[@]}" "${files[@]}"
+            gh release create -R "$GITHUB_REPOSITORY" "$TAG" "${args[@]}" "${files[@]}"
           fi
