@@ -108,7 +108,9 @@ test('Site identity/favicon save and read back; owner controls render', async ({
 
 	// Owner-only language pair renders its real controls; no TLS input exists.
 	await page.goto('/admin/settings/site');
-	await expect(page.locator('input[name="enabled"]')).toHaveCount(3);
+	// Language checkboxes carry a value; the legal toggle does not, so the
+	// value-attribute filter stays correct as sections are added.
+	await expect(page.locator('input[name="enabled"][value]')).toHaveCount(3);
 	await expect(page.locator('#site-default-lang')).toBeVisible();
 	await expect(
 		page.locator('input[name="tls"], input[name="certificate"], input[name="acme"]')

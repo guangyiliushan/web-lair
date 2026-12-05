@@ -122,7 +122,11 @@ test.describe('admin', () => {
 		const row = page.getByRole('row').filter({ hasText: CRUD_MOMENT });
 		await expect(row.first()).toBeVisible({ timeout: 20_000 });
 		await expect(row.first().getByText('技术')).toBeVisible();
-		expect(psql(`select type from moments where content = '${CRUD_MOMENT}'`)).toBe('tech');
+		// The row is proven by the list render above; the psql read converges
+		// like the dashboard counters (concurrent workers hammer one container).
+		await expect(async () => {
+			expect(psql(`select type from moments where content = '${CRUD_MOMENT}'`)).toBe('tech');
+		}).toPass({ timeout: 15_000 });
 	});
 
 	test('dashboard quick actions carry real counters', async ({ page }) => {
