@@ -21,27 +21,32 @@ jobs:
         with:
           version: v3.16.3
       - name: helm lint
-        run: helm lint deploy/helm/web-lair \
-          --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
-          --set domain.host=lint.example.com \
-          --set domain.origin=https://lint.example.com \
-          --set domain.acmeEmail=ops@example.com \
-          --set externalPostgres.host=pg.example \
-          --set externalPostgres.secretRef=web-lair-pg \
-          --set externalS3.endpoint=https://s3.example \
-          --set externalS3.bucket=b \
-          --set externalS3.secretRef=web-lair-s3
+        # Block scalar is required: a plain multi-line scalar folds the
+        # newlines into spaces, so `\` escapes a space and every `--set`
+        # becomes a positional chart path (the 19-charts lint failure).
+        run: |
+          helm lint deploy/helm/web-lair \
+            --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set domain.host=lint.example.com \
+            --set domain.origin=https://lint.example.com \
+            --set domain.acmeEmail=ops@example.com \
+            --set externalPostgres.host=pg.example \
+            --set externalPostgres.secretRef=web-lair-pg \
+            --set externalS3.endpoint=https://s3.example \
+            --set externalS3.bucket=b \
+            --set externalS3.secretRef=web-lair-s3
       - name: helm template (fail invariants must pass with filled values)
-        run: helm template web-lair deploy/helm/web-lair \
-          --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
-          --set domain.host=lint.example.com \
-          --set domain.origin=https://lint.example.com \
-          --set domain.acmeEmail=ops@example.com \
-          --set externalPostgres.host=pg.example \
-          --set externalPostgres.secretRef=web-lair-pg \
-          --set externalS3.endpoint=https://s3.example \
-          --set externalS3.bucket=b \
-          --set externalS3.secretRef=web-lair-s3 > /dev/null
+        run: |
+          helm template web-lair deploy/helm/web-lair \
+            --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            --set domain.host=lint.example.com \
+            --set domain.origin=https://lint.example.com \
+            --set domain.acmeEmail=ops@example.com \
+            --set externalPostgres.host=pg.example \
+            --set externalPostgres.secretRef=web-lair-pg \
+            --set externalS3.endpoint=https://s3.example \
+            --set externalS3.bucket=b \
+            --set externalS3.secretRef=web-lair-s3 > /dev/null
       - name: render for kubeconform
         run: helm template web-lair deploy/helm/web-lair --set image.repository=ghcr.io/guangyiliushan/web-lair --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 --set domain.host=lint.example.com --set domain.origin=https://lint.example.com --set domain.acmeEmail=ops@example.com --set externalPostgres.host=pg.example --set externalPostgres.secretRef=web-lair-pg --set externalS3.endpoint=https://s3.example --set externalS3.bucket=b --set externalS3.secretRef=web-lair-s3 > rendered.yaml
       - name: kubeconform
