@@ -1,0 +1,6 @@
+# Disables the self-repository audit: it wants GitHub's `uses: $/...` syntax,
+# but actionlint (pinned v1.7.12) cannot parse that syntax yet
+# (rhysd/actionlint#711). Re-enable once actionlint ships support.
+rules:
+  self-repository:
+    disable: true
