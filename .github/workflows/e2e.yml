@@ -71,7 +71,7 @@ jobs:
       - name: wait for db health
         run: |
           for ((i = 0; i < 30; i++)); do
-            docker compose ps db | grep -q healthy && exit 0
+            if grep -q healthy <<< "$(docker compose ps db)"; then exit 0; fi
             sleep 2
           done
           echo "db never became healthy" >&2; exit 1

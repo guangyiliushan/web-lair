@@ -78,8 +78,8 @@ jobs:
           set -euo pipefail
           cd dist
           # basenames only: the GitHub Release flattens assets to the download root
-          (cd installer && sha256sum web-lair-installer-*) > checksums.txt
-          (cd chart && sha256sum *.tgz) >> checksums.txt
+          (cd installer && sha256sum -- web-lair-installer-*) > checksums.txt
+          (cd chart && sha256sum -- *.tgz) >> checksums.txt
           cat checksums.txt
 
       - name: create or update release
@@ -103,7 +103,7 @@ jobs:
                 web-lair-*|checksums.txt|release-image.json) ;;
                 *) continue ;;
               esac
-              if ! printf '%s\n' "$names" | grep -qxF -- "$asset"; then
+              if ! grep -qxF -- "$asset" <<< "$names"; then
                 gh release delete-asset -R "$GITHUB_REPOSITORY" "$TAG" "$asset" --yes
               fi
             done < <(gh release view -R "$GITHUB_REPOSITORY" "$TAG" --json assets --jq '.assets[].name')

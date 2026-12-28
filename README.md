@@ -86,7 +86,7 @@ It is not in CI — run it by hand when changing titles or adding pages.
 | `deploy/EDGE.md`                                    | operators                  | Cloudflare/Caddy baseline, rate-limit buckets, verification                             |
 | `deploy/host-requirements.md`, `deploy/contract.md` | operators, installer       | what the host must provide; the install contract                                        |
 | `deploy/monitoring/README.md`                       | operators                  | Gatus, Bark alerts, healthchecks, drain heartbeat                                       |
-| `installer/docs/INSTALL.md`                         | operators, desktop users   | installer quick start (desktop + CLI/TUI) and lifecycle commands                         |
+| `installer/docs/INSTALL.md`                         | operators, desktop users   | installer quick start (desktop + CLI/TUI) and lifecycle commands                        |
 | `deploy/history/one-offs.md`                        | reference                  | executed one-off procedures and rehearsals                                              |
 
 Public documentation lives in `docs/` and uses Astro Starlight. From the app root:

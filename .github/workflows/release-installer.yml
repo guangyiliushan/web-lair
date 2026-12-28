@@ -93,6 +93,7 @@ jobs:
           GOARCH: ${{ matrix.GOARCH }}
         run: |
           set -euo pipefail
+          mkdir -p dist
           tar -xzf "core-artifact/web-lair-installer-linux-${GOARCH}.tar.gz" -C core-artifact
           cp "core-artifact/web-lair-installer-linux-${GOARCH}/web-lair-installer" "dist/web-lair-installer-linux-${GOARCH}"
           # keep the old output path for nfpm's contents stanza

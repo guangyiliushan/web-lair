@@ -169,15 +169,15 @@ jobs:
 
           # The values become build args and then labels, so they may not carry
           # whitespace or shell/JSON punctuation.
-          if [ -n "$schema" ] && ! printf '%s' "$schema" | grep -Eq '^[0-9A-Za-z.]{1,32}$'; then
+          if [ -n "$schema" ] && ! grep -Eq '^[0-9A-Za-z.]{1,32}$' <<< "$schema"; then
             echo "::error::schemaVersion '$schema' is not [0-9A-Za-z.] (max 32)"
             exit 1
           fi
-          if [ -n "$version" ] && ! printf '%s' "$version" | grep -Eq '^[0-9A-Za-z.+-]{1,64}$'; then
+          if [ -n "$version" ] && ! grep -Eq '^[0-9A-Za-z.+-]{1,64}$' <<< "$version"; then
             echo "::error::contractVersion '$version' is not semver-shaped (max 64)"
             exit 1
           fi
-          if [ -n "$sha256" ] && ! printf '%s' "$sha256" | grep -Eq '^[0-9a-f]{64}$'; then
+          if [ -n "$sha256" ] && ! grep -Eq '^[0-9a-f]{64}$' <<< "$sha256"; then
             echo "::error::contract sha256 '$sha256' is not a digest"
             exit 1
           fi
@@ -539,7 +539,7 @@ jobs:
                 ;;
             esac
             digest="$(tr -d '[:space:]' < "$entry")"
-            if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            if ! grep -Eq '^sha256:[0-9a-f]{64}$' <<< "$digest"; then
               echo "::error::digest file for $arch is not a sha256 digest ('$digest')"
               exit 1
             fi
@@ -715,7 +715,7 @@ jobs:
         run: |
           set -euo pipefail
           digest="$(cat digests/digest-amd64)"
-          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+          if ! grep -Eq '^sha256:[0-9a-f]{64}$' <<< "$digest"; then
             echo "::error::no amd64 leg digest to verify ('$digest')"
             exit 1
           fi
