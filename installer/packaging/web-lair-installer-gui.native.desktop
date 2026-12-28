@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=web-lair installer
+Comment=Install and manage a web-lair host
+Exec=/usr/bin/web-lair-installer-gui --core /usr/bin/web-lair-installer --app-dir /opt/web-lair
+Icon=web-lair-installer-gui
+Terminal=false
+Categories=System;

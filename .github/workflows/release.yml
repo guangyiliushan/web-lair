@@ -64,27 +64,22 @@ jobs:
           CONTRACT_VERSION: ${{ needs.image.outputs.contract_version }}
           COMMIT: ${{ github.sha }}
         run: |
+          set -euo pipefail
           mkdir -p dist
-          cat > dist/release-image.json <<EOF
-          {
-            "tag": "$TAG",
-            "image": "$IMAGE",
-            "manifest_digest": "$MANIFEST",
-            "platforms": {
-              "linux/amd64": "$AMD64",
-              "linux/arm64": "$ARM64"
-            },
-            "contract_version": "$CONTRACT_VERSION",
-            "commit": "$COMMIT"
-          }
-          EOF
+          jq -n --arg tag "$TAG" --arg image "$IMAGE" --arg manifest "$MANIFEST" \
+            --arg amd64 "$AMD64" --arg arm64 "$ARM64" \
+            --arg contract "$CONTRACT_VERSION" --arg commit "$COMMIT" \
+            '{tag: $tag, image: $image, manifest_digest: $manifest,
+              platforms: {"linux/amd64": $amd64, "linux/arm64": $arm64},
+              contract_version: $contract, commit: $commit}' > dist/release-image.json
 
       - name: checksums
         run: |
           set -euo pipefail
           cd dist
-          find installer -type f -name 'web-lair-installer-*' -print0 | sort -z | xargs -0 sha256sum > checksums.txt
-          sha256sum chart/*.tgz >> checksums.txt
+          # basenames only: the GitHub Release flattens assets to the download root
+          (cd installer && sha256sum web-lair-installer-*) > checksums.txt
+          (cd chart && sha256sum *.tgz) >> checksums.txt
           cat checksums.txt
 
       - name: create or update release
@@ -100,6 +95,18 @@ jobs:
           # -R: the job downloads artifacts without a checkout, so gh has no
           # git repo to resolve the repository from.
           if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+            # --clobber only replaces same-name assets. Delete assets this build
+            # no longer ships so a re-run cannot leave a stale format behind.
+            names="$(printf '%s\n' "${files[@]##*/}")"
+            while IFS= read -r asset; do
+              case "$asset" in
+                web-lair-*|checksums.txt|release-image.json) ;;
+                *) continue ;;
+              esac
+              if ! printf '%s\n' "$names" | grep -qxF -- "$asset"; then
+                gh release delete-asset -R "$GITHUB_REPOSITORY" "$TAG" "$asset" --yes
+              fi
+            done < <(gh release view -R "$GITHUB_REPOSITORY" "$TAG" --json assets --jq '.assets[].name')
             gh release upload -R "$GITHUB_REPOSITORY" "$TAG" --clobber "${files[@]}"
           else
             gh release create -R "$GITHUB_REPOSITORY" "$TAG" "${args[@]}" "${files[@]}"

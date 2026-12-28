@@ -1,0 +1,43 @@
+# nFPM config: one file builds both the .deb and the .rpm (the workflow passes
+# --packager deb|rpm). VERSION and GOARCH come from the release step env;
+# contents entries set expand: true so ${GOARCH} is substituted.
+# The package is the whole desktop install: core CLI/TUI + Fyne GUI, the deploy
+# tree (GUI loads <app-dir>/deploy/contract*.json) and the desktop entry.
+name: web-lair-installer
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: web-lair maintainers <maintainers@users.noreply.github.com>
+description: |
+  web-lair installer - one command to a working web-lair host, with the full
+  install/verify/upgrade/rollback/repair/restore/uninstall lifecycle. Includes
+  the CLI/TUI core and the Fyne desktop GUI.
+vendor: web-lair
+homepage: https://github.com/${GITHUB_REPOSITORY}
+contents:
+  - src: dist/web-lair-installer-linux-${GOARCH}
+    dst: /usr/bin/web-lair-installer
+    expand: true
+    file_info:
+      mode: 0755
+  - src: dist/web-lair-installer-gui-linux-${GOARCH}
+    dst: /usr/bin/web-lair-installer-gui
+    expand: true
+    file_info:
+      mode: 0755
+  - src: deploy
+    dst: /opt/web-lair/deploy
+  - src: installer/packaging/web-lair-installer-gui.native.desktop
+    dst: /usr/share/applications/web-lair-installer-gui.desktop
+    file_info:
+      mode: 0644
+  - src: installer/internal/gui/Icon.png
+    dst: /usr/share/icons/hicolor/256x256/apps/web-lair-installer-gui.png
+    file_info:
+      mode: 0644
+  - src: installer/docs/INSTALL.md
+    dst: /usr/share/doc/web-lair-installer/INSTALL.md
+    file_info:
+      mode: 0644

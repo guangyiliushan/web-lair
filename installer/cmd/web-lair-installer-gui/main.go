@@ -3,14 +3,24 @@ package main
 import (
 	"flag"
 	"log"
+	"os/exec"
 
 	"web-lair/installer/internal/gui"
 )
 
 var version = "0.1.0-dev"
 
+// defaultCorePath lets a native package install the core in /usr/bin (on PATH)
+// while keeping the historic /usr/local/bin fallback.
+func defaultCorePath() string {
+	if path, err := exec.LookPath("web-lair-installer"); err == nil {
+		return path
+	}
+	return "/usr/local/bin/web-lair-installer"
+}
+
 func main() {
-	core := flag.String("core", "/usr/local/bin/web-lair-installer", "absolute path to web-lair-installer core")
+	core := flag.String("core", defaultCorePath(), "absolute path to web-lair-installer core")
 	lang := flag.String("lang", "zh", "wizard language (zh/en)")
 	secrets := flag.String("secrets-file", "", "user-owned 0600 KEY=VALUE file for external/integration secrets")
 	theme := flag.String("theme", "system", "color theme: light | dark | system")

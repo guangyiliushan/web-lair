@@ -1,6 +1,9 @@
 # Installer build, called by release.yml on v* tags (one release chain).
 # Strategy note: raw `go build` instead of GoReleaser — CGO (Fyne GUI)
 # is simpler on native runners than through goreleaser crossbuild config.
+# Every binary also ships as a .tar.gz (the lowest-common-denominator Linux
+# package); one nFPM config builds the .deb/.rpm desktop bundle, and the GUI
+# also gets an AppImage.
 # The GUI job always builds now that the Fyne front-end has landed.
 name: release-installer
 
@@ -29,6 +32,8 @@ jobs:
         with:
           go-version-file: installer/go.mod
           cache-dependency-path: installer/go.sum
+      - name: set SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: build
         working-directory: installer
         env:
@@ -40,6 +45,18 @@ jobs:
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o \
             "../dist/web-lair-installer-${GOOS}-${GOARCH}" \
             ./cmd/web-lair-installer
+      - name: package tar.gz
+        working-directory: installer
+        env:
+          GOOS: ${{ matrix.GOOS }}
+          GOARCH: ${{ matrix.GOARCH }}
+        run: |
+          set -euo pipefail
+          name="web-lair-installer-${GOOS}-${GOARCH}"
+          bash packaging/make-tarball.sh \
+            "../dist/${name}.tar.gz" "${name}" "../dist/${name}" web-lair-installer \
+            docs/INSTALL.md=INSTALL.md
+          rm -f "../dist/${name}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-${{ matrix.GOOS }}-${{ matrix.GOARCH }}
@@ -48,6 +65,7 @@ jobs:
   # GUI build: Fyne needs CGO; linux/arm64 uses the free arm runner.
   build-gui:
     name: build gui (linux/${{ matrix.GOARCH }})
+    needs: build-core
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +73,7 @@ jobs:
           - { os: ubuntu-latest, GOARCH: amd64 }
           - { os: ubuntu-24.04-arm, GOARCH: arm64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +82,22 @@ jobs:
         with:
           go-version-file: installer/go.mod
           cache-dependency-path: installer/go.sum
+      - name: set SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-linux-${{ matrix.GOARCH }}
+          path: core-artifact
+      - name: unpack core artifact
+        env:
+          GOARCH: ${{ matrix.GOARCH }}
+        run: |
+          set -euo pipefail
+          tar -xzf "core-artifact/web-lair-installer-linux-${GOARCH}.tar.gz" -C core-artifact
+          cp "core-artifact/web-lair-installer-linux-${GOARCH}/web-lair-installer" "dist/web-lair-installer-linux-${GOARCH}"
+          # keep the old output path for nfpm's contents stanza
       - name: install Fyne build deps
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libgl1-mesa-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgl1-mesa-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev squashfs-tools desktop-file-utils
       - name: build
         working-directory: installer
         env:
@@ -76,6 +108,65 @@ jobs:
           go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o \
             "../dist/web-lair-installer-gui-linux-${GOARCH}" \
             ./cmd/web-lair-installer-gui
+      - name: package AppImage
+        working-directory: installer
+        env:
+          GOARCH: ${{ matrix.GOARCH }}
+        run: |
+          set -euo pipefail
+          case "$GOARCH" in
+            amd64) appimage_arch=x86_64 appimagetool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 appimage_runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+            arm64) appimage_arch=aarch64 appimagetool_sha256=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 appimage_runtime_sha256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+            *) echo "unsupported GOARCH: $GOARCH" >&2; exit 1 ;;
+          esac
+          appdir="$RUNNER_TEMP/web-lair-installer-gui.AppDir"
+          rm -rf "$appdir"
+          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/web-lair"
+          cp "../dist/web-lair-installer-gui-linux-${GOARCH}" "$appdir/usr/bin/web-lair-installer-gui"
+          cp "../dist/web-lair-installer-linux-${GOARCH}" "$appdir/usr/bin/web-lair-installer"
+          cp -R ../deploy "$appdir/usr/share/web-lair/deploy"
+          cp internal/gui/Icon.png "$appdir/web-lair-installer-gui.png"
+          cp internal/gui/Icon.png "$appdir/usr/share/icons/hicolor/256x256/apps/web-lair-installer-gui.png"
+          cp packaging/web-lair-installer-gui.desktop "$appdir/web-lair-installer-gui.desktop"
+          cp packaging/web-lair-installer-gui.desktop "$appdir/usr/share/applications/web-lair-installer-gui.desktop"
+          cp packaging/AppRun "$appdir/AppRun"
+          chmod 0755 "$appdir/AppRun"
+          ln -s web-lair-installer-gui.png "$appdir/.DirIcon"
+          tool="$RUNNER_TEMP/appimagetool-${appimage_arch}.AppImage"
+          curl -fsSL -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${appimage_arch}.AppImage"
+          echo "${appimagetool_sha256}  ${tool}" | sha256sum -c -
+          chmod +x "$tool"
+          runtime="$RUNNER_TEMP/appimage-runtime-${appimage_arch}"
+          curl -fsSL -o "$runtime" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${appimage_arch}"
+          echo "${appimage_runtime_sha256}  ${runtime}" | sha256sum -c -
+          ARCH="$appimage_arch" "$tool" --appimage-extract-and-run --no-appstream --runtime-file "$runtime" \
+            "$appdir" "../dist/web-lair-installer-gui-linux-${GOARCH}.AppImage"
+      - name: install nfpm
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+      - name: package nfpm (.deb + .rpm)
+        env:
+          GOARCH: ${{ matrix.GOARCH }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          export VERSION
+          nfpm_bin="$(go env GOPATH)/bin/nfpm"
+          "$nfpm_bin" package --config installer/packaging/nfpm.yaml --packager deb \
+            --target "dist/web-lair-installer-linux-${GOARCH}.deb"
+          "$nfpm_bin" package --config installer/packaging/nfpm.yaml --packager rpm \
+            --target "dist/web-lair-installer-linux-${GOARCH}.rpm"
+          rm -f "dist/web-lair-installer-linux-${GOARCH}"
+      - name: package tar.gz
+        working-directory: installer
+        env:
+          GOARCH: ${{ matrix.GOARCH }}
+        run: |
+          set -euo pipefail
+          name="web-lair-installer-gui-linux-${GOARCH}"
+          bash packaging/make-tarball.sh \
+            "../dist/${name}.tar.gz" "${name}" "../dist/${name}" web-lair-installer-gui \
+            internal/gui/Icon.png=web-lair-installer-gui.png docs/INSTALL.md=INSTALL.md
+          rm -f "../dist/${name}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gui-linux-${{ matrix.GOARCH }}

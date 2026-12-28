@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=web-lair installer
+Comment=Install and manage a web-lair host
+Exec=web-lair-installer-gui
+Icon=web-lair-installer-gui
+Terminal=false
+Categories=System;

@@ -2,12 +2,45 @@
 
 > Target hosts: Ubuntu 24.04 LTS / Debian 12 (Docker CE), Rocky 9 (Podman rootful + Quadlet)
 
-## Quick install
+## Desktop install (graphical)
+
+For a graphical host, install the Fyne desktop wizard from the GitHub Release
+(`<arch>` is `amd64` or `arm64`):
+
+```bash
+# AppImage - single file, no package manager needed
+chmod +x web-lair-installer-gui-linux-<arch>.AppImage
+./web-lair-installer-gui-linux-<arch>.AppImage
+
+# Ubuntu / Debian
+sudo apt install ./web-lair-installer-linux-<arch>.deb
+
+# Rocky 9
+sudo dnf install ./web-lair-installer-linux-<arch>.rpm
+```
+
+Then start **web-lair installer** from the applications menu (or run
+`web-lair-installer-gui`). The package bundles the GUI, the core CLI/TUI and the
+`deploy/` tree; the AppImage copies `deploy/` to `$XDG_DATA_HOME/web-lair/app`
+on first launch (override with `WEB_LAIR_APP_DIR`), while `.deb`/`.rpm` use
+`/opt/web-lair`. Without FUSE, run the AppImage with
+`--appimage-extract-and-run`.
+
+Before running, verify the download against `checksums.txt` (pick the line for
+the file you downloaded):
+
+```bash
+curl -fsSL -O https://github.com/<owner>/<repo>/releases/download/v0.1.0/checksums.txt
+grep ' web-lair-installer-gui-linux-amd64.AppImage$' checksums.txt | sha256sum -c -
+```
+
+## Quick install (CLI / TUI)
 
 ```bash
 # 1. Download the installer (from the GitHub Release)
-curl -fsSL -o web-lair-installer https://github.com/<owner>/<repo>/releases/download/installer-v0.1.0/web-lair-installer-linux-amd64
-chmod +x web-lair-installer && sudo mv web-lair-installer /usr/local/bin/
+curl -fsSL -O https://github.com/<owner>/<repo>/releases/download/v0.1.0/web-lair-installer-linux-amd64.tar.gz
+tar -xzf web-lair-installer-linux-amd64.tar.gz
+sudo install -m 0755 web-lair-installer-linux-amd64/web-lair-installer /usr/local/bin/web-lair-installer
 
 # 2. Host preflight
 web-lair-installer preflight
@@ -39,6 +72,7 @@ sudo web-lair-installer apply --op reconfigure --answers /srv/web-lair/answers.j
 `--app-dir` is the repository checkout (the directory that contains `deploy/`),
 not the install target; the install paths come from `answers.json`
 (`paths.appDir`, `paths.dataDir`, `paths.backupDir`).
+
 
 ## Prerequisites
 

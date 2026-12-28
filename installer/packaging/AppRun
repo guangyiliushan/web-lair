@@ -1,0 +1,18 @@
+#!/bin/sh
+# AppImage entry point: run the Fyne GUI against the core and deploy tree that
+# are bundled in this AppImage. The deploy tree is copied to a writable user
+# data dir because the AppImage mount is read-only and the installer writes
+# .env / deploy/backup.env there.
+set -eu
+
+APPDIR="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
+work="${WEB_LAIR_APP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/web-lair/app}"
+
+if [ ! -f "$work/deploy/contract.json" ]; then
+  mkdir -p "$work"
+  cp -a "$APPDIR/usr/share/web-lair/." "$work/"
+fi
+
+exec "$APPDIR/usr/bin/web-lair-installer-gui" \
+  --core "$APPDIR/usr/bin/web-lair-installer" \
+  --app-dir "$work" "$@"

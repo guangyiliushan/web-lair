@@ -82,13 +82,51 @@ jobs:
         with:
           go-version-file: installer/go.mod
           cache-dependency-path: installer/go.sum
-      # GUI compilation is covered by the release workflow; unit tests use the
+      # GUI compilation is covered by installer-package below; unit tests use the
       # CGO-off stub so host GL/X11 headers are not required.
       - name: go test ./installer
         working-directory: installer
         env:
           CGO_ENABLED: '0'
         run: go test -count=1 ./...
+  # Packaging smoke: release packaging (CGO/Fyne GUI build, nFPM .deb/.rpm and
+  # the AppImage desktop layout) otherwise only runs on a v* tag in
+  # release-installer.yml, so a broken config would only show up at release.
+  installer-package:
+    name: installer (package smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: installer/go.mod
+          cache-dependency-path: installer/go.sum
+      - name: install Fyne build deps
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgl1-mesa-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev squashfs-tools desktop-file-utils
+      - name: build + package smoke
+        env:
+          GOARCH: amd64
+          VERSION: 0.0.0
+          SOURCE_DATE_EPOCH: 0
+        run: |
+          set -euo pipefail
+          cd installer
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../dist/web-lair-installer-gui-linux-amd64 ./cmd/web-lair-installer-gui
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../dist/web-lair-installer-linux-amd64 ./cmd/web-lair-installer
+          cd ..
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          "$(go env GOPATH)/bin/nfpm" package --config installer/packaging/nfpm.yaml --packager deb --target dist/web-lair-installer-linux-amd64.deb
+          "$(go env GOPATH)/bin/nfpm" package --config installer/packaging/nfpm.yaml --packager rpm --target dist/web-lair-installer-linux-amd64.rpm
+          dpkg-deb -c dist/web-lair-installer-linux-amd64.deb | grep 'usr/bin/web-lair-installer-gui'
+          dpkg-deb -c dist/web-lair-installer-linux-amd64.deb | grep 'opt/web-lair/deploy/contract.json'
+          desktop-file-validate installer/packaging/web-lair-installer-gui.desktop
+          desktop-file-validate installer/packaging/web-lair-installer-gui.native.desktop
+          bash -n installer/packaging/AppRun
+          bash -n installer/packaging/make-tarball.sh
+          bash installer/packaging/make-tarball.sh dist/web-lair-installer-linux-amd64.tar.gz web-lair-installer-linux-amd64 dist/web-lair-installer-linux-amd64 web-lair-installer installer/docs/INSTALL.md=INSTALL.md
   verify:
     name: verify
     runs-on: ubuntu-latest

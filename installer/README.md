@@ -87,6 +87,7 @@ internal/doctor/            doctor composite view
 internal/receipt/           install-report/v1
 internal/collect/           support bundle (zip, zero secrets)
 testdata/answers.json       example answers (placeholder paths); local answers-*.json files stay out of git
+packaging/                  nFPM config, AppImage AppRun/.desktop, tar helper
 ```
 
 ## Error codes → RUNBOOK anchors
@@ -102,4 +103,4 @@ testdata/answers.json       example answers (placeholder paths); local answers-*
 | Keyring mismatch (restore / upgrade)      | `install/keys`                         |
 | Manual deployment path                    | `install/first-deploy`                 |
 
-Operator guide: `docs/INSTALL.md`.
+Installation guide (desktop + CLI/TUI): `docs/INSTALL.md`.
